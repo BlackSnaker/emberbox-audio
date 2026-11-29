@@ -16,6 +16,12 @@ def pixbuf(svg, width, height):
     loader.close()
     return loader.get_pixbuf()
 
+def fit_sprite(pixels, height):
+    if height is None or pixels.get_height()<=height:
+        return pixels
+    width=max(1,round(pixels.get_width()*height/pixels.get_height()))
+    return pixels.scale_simple(width,height,GdkPixbuf.InterpType.BILINEAR)
+
 
 def knob_size(compact, large):
     return (88, 94) if large else (38, 42) if compact else (48, 52)
@@ -137,9 +143,10 @@ def switch_frame(index, compact):
 
 
 class VolumeKnob(Gtk.EventBox):
-    def __init__(self, changed, *, large=False):
+    def __init__(self, changed, *, large=False, sprite_height=None):
         super().__init__()
         self.changed = changed
+        self.sprite_height = sprite_height
         self.set_visible_window(False)
         self.set_can_focus(True)
         self.image = Gtk.Image()
@@ -183,7 +190,7 @@ class VolumeKnob(Gtk.EventBox):
         index = round(max(0,min(1,self.shown))*200)
         key = (index,self.compact,self.large)
         if key != self.frame:
-            self.image.set_from_pixbuf(knob_frame(*key));self.frame = key
+            self.image.set_from_pixbuf(fit_sprite(knob_frame(*key),self.sprite_height));self.frame = key
 
     def _animate(self, _widget, clock):
         now = clock.get_frame_time()
@@ -231,10 +238,11 @@ class VolumeKnob(Gtk.EventBox):
 
 
 class MuteToggle(Gtk.Button):
-    def __init__(self, changed):
+    def __init__(self, changed, *, sprite_height=None):
         super().__init__()
         self.get_style_context().add_class('hardware-toggle')
         self.image = Gtk.Image();self.add(self.image)
+        self.sprite_height = sprite_height
         self.set_valign(Gtk.Align.CENTER)
         self.compact=False;self.position=self.target=0.0;self.tick=0;self.last_frame=None
         self.start_position=0.0;self.elapsed=0.0
@@ -258,7 +266,7 @@ class MuteToggle(Gtk.Button):
             self.last_frame=None;self.tick=self.add_tick_callback(self._animate)
 
     def _render(self):
-        self.image.set_from_pixbuf(switch_frame(round(self.position*100),self.compact))
+        self.image.set_from_pixbuf(fit_sprite(switch_frame(round(self.position*100),self.compact),self.sprite_height))
 
     def _animate(self,_widget,clock):
         now=clock.get_frame_time()

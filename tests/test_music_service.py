@@ -79,15 +79,23 @@ class Adapters(unittest.TestCase):
 
     def test_whole_album_keeps_release_order_and_rejects_partial_paging(self):
         repository=MusicRepository(host())
-        release={'kind':'library-albums','id':'l.demo','title':'Record','trackCount':2}
+        saved={'kind':'library-albums','id':'l.demo','title':'Record','trackCount':1}
+        release={'kind':'albums','id':'123','title':'Record','trackCount':2}
         provider=repository.host.apple_web.request
-        provider.side_effect=[{'tracks':[song('A')],'next':100},{'tracks':[song('B')],'next':None}]
-        result=repository.load('apple-music','whole-album',collection=release)
+        provider.side_effect=[{'release':release,'items':[song('A')],'next':1},
+                              {'items':[song('B')],'next':None}]
+        result=repository.load('apple-music','whole-album',collection=saved)
         self.assertEqual([item['uri'] for item in result['items']],['spotify:track:A','spotify:track:B'])
-        self.assertEqual([access.kwargs['offset'] for access in provider.call_args_list],[0,100])
-        provider.side_effect=[{'tracks':[song('A')],'next':None}]
+        self.assertEqual([(access.args[0],access.kwargs['id'],access.kwargs['offset'])
+                          for access in provider.call_args_list],[('release','l.demo',0),('release','123',1)])
+        provider.side_effect=[{'release':release,'items':[song('A')],'next':None}]
         with self.assertRaises(ValueError):
-            repository.load('apple-music','whole-album',collection=release)
+            repository.load('apple-music','whole-album',collection=saved)
+        provider.side_effect=[{'libraryOnly':True,'items':[],'next':None}]
+        with self.assertRaises(ValueError):
+            repository.load('apple-music','whole-album',collection=saved)
+        provider.side_effect=[{'libraryOnly':True,'items':[],'next':None}, {'tracks':[song('A')]}]
+        self.assertEqual(repository.load('apple-music','release',collection=saved)['items'],[song('A')])
 
 
 class QueueSnapshot(unittest.TestCase):
@@ -132,6 +140,65 @@ class Playback(unittest.TestCase):
         self.assertFalse(s.album_listening)
         self.assertIs(s.book,ordinary)
         self.assertEqual([item['id'] for _,item in s.book.upcoming('spotify')],['D','E'])
+
+    def test_album_license_failure_retries_the_same_track_and_keeps_next(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        h.apple_web.state={'id':'101','spatial':{'phase':'playing'}}
+        tracks=[{'uri':f'apple:songs:{i}','title':f'Track {i}'} for i in (101,102,103)]
+        calls=[]
+        def play(item,alive,**options):
+            calls.append((item['id'],options))
+            return {'preparing':True} if item['id']=='102' and not options else {}
+        s.repository.play=play
+        s.play_album('Record',tracks);self.assertTrue(drain(lambda:not s.loading))
+        album_book=s.book
+        s.poll()
+        h.playing=False;h.position=h.length;h.apple_web.state['ended']=True;s.poll()
+        self.assertTrue(drain(lambda:s.awaiting_native is not None))
+        h.apple_web.state={'id':'101','spatial':{'phase':'idle','error':'SPATIAL_LICENSE_REJECTED',
+                                               'switchError':{'id':'102'}}}
+        s.poll();self.assertTrue(drain(lambda:not s.loading))
+        s.poll() # The last native status can linger while the web bridge starts.
+        self.assertIs(s.book,album_book);self.assertIsNone(s.playback_failed_at)
+        self.assertEqual(calls,[('101',{}),('102',{}),('102',{'web_fallback':True,'position':0.})])
+        h.apple_web.state={'id':'102','spatial':{'phase':'idle','error':'SPATIAL_LICENSE_REJECTED'}}
+        h.playing=True;h.position=10_000_000;s.poll()
+        h.playing=False;h.position=25_000_000;s.poll()
+        self.assertEqual(s.book.indices[h.source],1)
+        h.position=h.length;h.apple_web.state['ended']=True;s.poll()
+        self.assertTrue(drain(lambda:not s.loading));self.assertEqual(calls[-1],('103',{}))
+
+    def test_album_recovery_preserves_position_and_allows_manual_retry(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        h.apple_web.state={'id':'101','spatial':{'phase':'playing'}}
+        calls=[]
+        def play(item,alive,**options):
+            calls.append(options)
+            if options.get('web_fallback'):raise RuntimeError('Playback interrupted')
+            return {'preparing':True} if options.get('position') else {}
+        s.repository.play=play
+        s.play_album('Record',[{'uri':'apple:songs:101','title':'Track 101'}]);drain(lambda:not s.loading)
+        h.position=54_000_000;s.poll()
+        h.playing=False;h.position=0;h.apple_web.state['spatial']={'phase':'idle','error':'SPATIAL_LICENSE_REJECTED'}
+        s.poll();self.assertTrue(drain(lambda:s.playback_failed_at is not None))
+        self.assertEqual(s.playback_failed_at,54.);self.assertEqual(len(calls),2)
+        self.assertTrue(s.resume_interrupted());self.assertTrue(drain(lambda:s.awaiting_native is not None))
+        self.assertEqual(calls[-1],{'web_fallback':False,'position':54.})
+        s.poll();self.assertTrue(drain(lambda:s.playback_failed_at is not None))
+        self.assertEqual(calls[-1],{'web_fallback':True,'position':54.})
+
+    def test_ordinary_album_keeps_its_queue_on_a_native_error(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        h.apple_web.state={'id':'101','spatial':{'phase':'playing'}}
+        calls=[]
+        s.repository.play=lambda item,alive,**options:calls.append((item['id'],options))
+        s.play_all([{'uri':f'apple:songs:{i}','title':f'Track {i}'} for i in (101,102)],album=True)
+        self.assertTrue(drain(lambda:not s.loading));s.poll()
+        h.playing=False;h.apple_web.state['spatial']={'phase':'idle','error':'SPATIAL_LICENSE_REJECTED'}
+        s.poll();self.assertTrue(drain(lambda:not s.loading))
+        self.assertFalse(s.album_listening);self.assertEqual(s.book.active,'apple-music')
+        self.assertEqual([item['id'] for _,item in s.book.upcoming(h.source)],['102'])
+        self.assertEqual(calls[-1],('101',{'web_fallback':True,'position':12.}))
     def test_next_and_natural_playlist_end_start_its_wave(self):
         s=self.service;h=self.host;h.source='yandex-music';h.yandex_web.state={}
         s.source_changed()

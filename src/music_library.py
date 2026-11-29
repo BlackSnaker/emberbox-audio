@@ -26,6 +26,12 @@ class MusicRepository:
         h=self.host;native=h.apple_mode=='native'
         player=h.apple_web if native else h.apple
         if category=='release' and (collection or {}).get('kind')=='library-albums':
+            if native:
+                release=ArtistRepository(h).load('apple-music',category,collection,offset)
+                if not release.get('libraryOnly'):return release
+            if collection.get('catalogOnly'):
+                raise ValueError(text('Apple Music could not identify the complete album in its catalogue.',
+                                      'Apple Music не нашла полное издание этого альбома в каталоге.'))
             result=player.request('tracks',kind='library-albums',id=collection['id'],offset=offset)
             return {'release':collection,'items':result.get('tracks',[]),'next':result.get('next')}
         if category in ('artist','artist-section','release'):
@@ -54,7 +60,7 @@ class MusicRepository:
                     if category=='search':return player.request('search',term=term)
                     return player.request('browse',category='albums' if category=='albums' else 'home',offset=offset)
                 with LocalSpotify() as client:
-                    if collection:return client.tracks(collection)
+                    if collection:return client.tracks(collection,offset=offset)
                     if category=='search':return client.search(term)
                     if category=='albums':return client.saved_albums()
                     data=client.home()
@@ -93,12 +99,17 @@ class MusicRepository:
         ref = release_reference(source, collection)
         if not ref:
             raise ValueError(text('This source does not identify the album.', 'Источник не указал точное издание альбома.'))
-        offset, items, expected = 0, [], int(ref.get('trackCount') or 0)
+        ref['catalogOnly'] = True
+        offset, items = 0, []
+        expected = 0 if source=='apple-music' else int(ref.get('trackCount') or 0)
         for _ in range(40):
             result = self.load(source, 'release', collection=ref, offset=offset)
             values = result.get('items', result.get('tracks', []))
             items.extend(values or [])
-            expected = max(expected, int(result.get('total') or (result.get('release') or {}).get('trackCount') or 0))
+            release = result.get('release') or {}
+            expected = max(expected, int(result.get('total') or release.get('trackCount') or 0))
+            if source=='apple-music' and release.get('kind')=='albums':
+                ref = release_reference(source, release) or ref
             next_offset = result.get('next')
             if next_offset is None and len(items) >= expected:
                 return {'title': ref['title'], 'items': items}
@@ -107,7 +118,7 @@ class MusicRepository:
             offset = next_offset
         raise ValueError(text('Could not load the complete track list. Try again.', 'Не удалось загрузить альбом целиком. Попробуй ещё раз.'))
 
-    def play(self,item,alive):
+    def play(self,item,alive,*,web_fallback=False,position=0.):
         source=item['source'];h=self.host
         if source=='spotify':
             if getattr(h,'spotify_mode','desktop')=='native':
@@ -122,8 +133,10 @@ class MusicRepository:
             # Catalogue reads never own the transport. A slow artist or
             # discography request must not delay Next or Previous.
             player=h.apple_web if h.apple_mode=='native' else h.apple
+            options={'position':position} if position else {}
+            if web_fallback:options['webFallback']=True
             if alive():return player.request('play',kind='songs' if item.get('catalogId') else item['kind'],
-                                              id=item.get('catalogId') or item['id'])
+                                              id=item.get('catalogId') or item['id'],**options)
             return
         with self.locks[source]:
             if not alive():return
@@ -166,6 +179,8 @@ class MusicService:
         self.host=host;self.repository=MusicRepository(host)
         self.book=QueueBook(path or CONFIG_DIR/'listening-queue.json');self.watch=EndWatch()
         self.saved_book=None;self.album_title=''
+        self.playback_retry_at=self.playback_failed_at=None
+        self.release_queue=False
         self.listeners=[];self.closed=False;self.browse_generation=0;self.play_generation=0
         self.loading=False;self.error='';self.started=0.;self.source=host.source
         self.browse_future=None;self.play_future=None
@@ -268,10 +283,33 @@ class MusicService:
         return len(songs)
 
     def restore_queue(self):
+        self.playback_retry_at=self.playback_failed_at=None
+        self.release_queue=False
         if self.album_listening:
             self.book=self.saved_book
             self.book.active=None
             self.saved_book=None;self.album_title=''
+
+    def resume_interrupted(self):
+        """Retry the interrupted track on an explicit press of Play."""
+        if self.playback_failed_at is None:
+            return False
+        source=self.host.source
+        self._start(self.book.indices[source],position=self.playback_failed_at)
+        return True
+
+    def recover_playback(self,message,*,native=False,position=None):
+        if not (self.album_listening or self.release_queue):return False
+        if self.playback_retry_at is None:
+            self._start(self.book.indices[self.host.source],retry=True,web_fallback=native,position=position or 0.)
+        else:
+            self.loading=False;self.awaiting_native=None;self.playback_failed_at=self.playback_retry_at;self.error=message
+            self.changed()
+        return True
+
+    def fail_pending_playback(self,message,*,native=False,position=None):
+        if self.recover_playback(message,native=native,position=position):return
+        self.stop();self.error=message;self.changed()
 
     def exit_album(self):
         if not self.album_listening:return
@@ -296,11 +334,11 @@ class MusicService:
             return False
         self.prime_timer=GLib.timeout_add(180,prepare)
 
-    def play_now(self,item,context=None):
+    def play_now(self,item,context=None,*,album=False):
         source=self.host.source;value=track(item,source)
         if not value:return
         self.restore_queue()
-        if context is not None and self.play_context(item,context):return
+        if context is not None and self.play_context(item,context,album=album):return
         self.book.compact(source,reserve=1)
         current=self.book.current(source)
         found=self.book.indices[source] if current and current['uri']==value['uri'] else next(
@@ -312,7 +350,7 @@ class MusicService:
             self.book.queues[source]=self.book.queues[source][:200]
         self.start(found)
 
-    def play_context(self,item,context):
+    def play_context(self,item,context,*,album=False):
         """Continue the clicked result's visible list, retaining explicit additions."""
         source=self.host.source;raw=list(context)
         index=next((i for i,v in enumerate(raw) if v is item),None)
@@ -343,10 +381,12 @@ class MusicService:
         room-=len(after);before=values[:chosen][-room:] if room else []
         self.play_generation+=1;self.loading=False;self.watch.reset()
         self.book.replace(source,before+[selected]+manual+after)
+        self.release_queue=album
         self.start(len(before));return True
 
-    def play_all(self,items):
+    def play_all(self,items,*,album=False):
         self.restore_queue()
+        self.release_queue=album
         self.play_generation+=1;self.loading=False;self.watch.reset()
         self.book.replace(self.host.source,[dict(item,origin='context') for item in items])
         if self.book.queues[self.host.source]:self.start(0)
@@ -428,7 +468,7 @@ class MusicService:
     def start(self,index=None):
         if not self.album_listening:self._start(index)
 
-    def _start(self,index=None):
+    def _start(self,index=None,*,retry=False,web_fallback=False,position=0.):
         self.cancel_prime()
         self.transition_preview=None
         self.flow.cancel(preserve_apple=True)
@@ -443,6 +483,7 @@ class MusicService:
             index=self.book.indices[source] if self.error and self.book.current(source) else pending[0][0] if pending else max(0,self.book.indices[source])
         item=self.book.select(source,index)
         if not item:return
+        self.playback_retry_at=position if retry else None;self.playback_failed_at=None
         if getattr(self.host, 'exit_apple_podcast', None):self.host.exit_apple_podcast()
         self.play_generation+=1;generation=self.play_generation
         if self.play_future:self.play_future.cancel()
@@ -451,7 +492,8 @@ class MusicService:
         if source=='youtube':
             video=dict(item,channel=item['artist'],duration=item['duration_ms']/1000)
             self.host.play_youtube(video,[video],managed=True);self.loading=False;self.changed();return
-        future=self.play_pool.submit(self.repository.play,item,alive);self.play_future=future
+        options={'web_fallback':web_fallback,'position':position} if web_fallback or position else {}
+        future=self.play_pool.submit(self.repository.play,item,alive,**options);self.play_future=future
         def complete(result):
             if self.closed:return False
             if not alive():
@@ -463,8 +505,9 @@ class MusicService:
             try:
                 ack=result.result()
                 if source=='apple-music' and self.host.apple_mode=='native' and isinstance(ack,dict) and 'preparing' in ack:
-                    self.awaiting_native=(generation,item);self.loading=True
+                    self.awaiting_native=(generation,item,position);self.loading=True
             except Exception as error:
+                if self.recover_playback(str(error),position=position):return False
                 self.restore_queue()
                 self.error=str(error);self.book.active=None
             self.changed();return False
@@ -525,22 +568,32 @@ class MusicService:
         if self.closed:return False
         if self.source!=self.host.source:self.source_changed()
         source=self.host.source
+        if self.playback_failed_at is not None:return True
         if source=='apple-music' and self.host.apple_mode=='native':
             failed=self.host.apple_web.state.get('spatial',{}).get('switchError')
             item=self.book.current(source)
-            if isinstance(failed,dict) and item and self.book.active==source and failed.get('id')==item['id']:
-                self.stop();self.error=text('This track could not start. Try it again; your previous song is still available.',
-                    'Не удалось включить этот трек. Попробуй ещё раз — предыдущая песня остаётся доступной.');self.changed();return True
             pending=self.awaiting_native
+            if (isinstance(failed,dict) and failed.get('id') and item and self.book.active==source and
+                    failed['id'] in (item['id'],item.get('catalogId')) and
+                    not (self.playback_retry_at is not None and self.awaiting_native is None)):
+                self.fail_pending_playback(text('Could not switch tracks. Press Play to retry.',
+                                           'Не удалось переключить трек. Нажми «Играть», чтобы повторить.'),
+                                           native=True,position=pending[2] if pending else 0.)
+                return True
             if pending and pending[0]==self.play_generation:
                 state=snapshot(self.host);spatial=self.host.apple_web.state.get('spatial') or {}
                 if spatial.get('error') and spatial.get('phase')!='playing' and not spatial.get('switching'):
-                    self.stop();self.error=text('This track could not be prepared. Try it again.',
-                                               'Не удалось подготовить трек. Попробуй включить его ещё раз.');self.changed();return True
+                    self.fail_pending_playback(text('Could not prepare the track. Press Play to retry.',
+                                               'Не удалось подготовить трек. Нажми «Играть», чтобы повторить.'),
+                                               native=True,position=pending[2])
+                    return True
                 if matches(pending[1],state) and not spatial.get('switching') and spatial.get('phase')=='playing':
                     self.awaiting_native=None;self.loading=False;self.changed()
                 elif time.monotonic()-self.started>25:
-                    self.stop();self.error=text('Playback was not confirmed. Try this track again.','Запуск трека не подтверждён. Попробуй включить его ещё раз.');self.changed();return True
+                    self.fail_pending_playback(text('Playback timed out. Press Play to retry.',
+                                               'Трек долго не запускается. Нажми «Играть», чтобы повторить.'),
+                                               native=True,position=pending[2])
+                    return True
         if self.previous_restart:
             item=self.book.current(source);state=snapshot(self.host)
             if item and matches(item,state) and state['position']<=3:self.previous_restart=None
@@ -551,13 +604,23 @@ class MusicService:
             self.poll_transition_preview(state)
         if self.flow.busy:return True
         if self.book.active==source and not self.loading:
-            item=self.book.current(source);result=self.watch.observe(item,state) if item else None
+            item=self.book.current(source);previous=self.watch.previous
+            result=self.watch.observe(item,state) if item else None
             if result=='next':
                 if self.album_listening:self.step(1,automatic=True)
                 else:self.step(1)
+            elif ((self.album_listening or self.release_queue) and self.playback_retry_at is None and not state['playing'] and
+                  (previous.get('playing') or not self.watch.seen and result is None) and
+                  source=='apple-music' and self.host.apple_mode=='native' and
+                  self.host.apple_web.state.get('spatial',{}).get('error')):
+                position=previous.get('position',0.) if previous.get('playing') else 0.
+                self.recover_playback(text('Playback stopped. Press Play to retry.',
+                                                'Воспроизведение прервалось. Нажми «Играть», чтобы повторить.'),
+                                           native=True,position=position)
             elif result=='external':self.stop()
             elif not self.watch.seen and time.monotonic()-self.started>20:
-                self.stop();self.error=text('Playback was not confirmed. Try this track again.','Запуск трека не подтверждён. Попробуй включить его ещё раз.');self.changed()
+                self.fail_pending_playback(text('Playback timed out. Press Play to retry.',
+                                                'Трек долго не запускается. Нажми «Играть», чтобы повторить.'))
         return True
 
     def close(self):

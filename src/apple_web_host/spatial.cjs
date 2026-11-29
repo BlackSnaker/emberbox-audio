@@ -484,6 +484,16 @@ class SpatialPlayback {
   if(['play','transport','seek','enable','spatial'].includes(request.method))this.revision++;
   if(request.method==='spatial')return this.configure(request.params?.enabled);
   const r=this.session,p=request.params||{};
+  if(request.method==='play'&&p.webFallback===true&&['songs','library-songs'].includes(p.kind)&&/^\w[\w.-]{0,199}$/.test(String(p.id))){
+   // Let MusicKit recover this recording after a confirmed native failure.
+   this.switchError=null;
+   const stopping=this.stop(false),revision=this.revision;
+   await stopping;
+   if(this.session||this.revision!==revision)return {ok:true,superseded:true};
+   this.blocked.add(String(p.id));
+   if(this.blocked.size>32)this.blocked.delete(this.blocked.values().next().value);
+   return null;
+  }
   if((!r||!r.mixer||!r.active.quality)&&this.enabled&&runtime()&&request.method==='play'&&['songs','library-songs'].includes(p.kind)&&/^\w[\w.-]{0,199}$/.test(String(p.id))&&p.paused!==true){
    // Start the chosen native asset directly. Warming a second browser AAC
    // queue first adds a network/DRM startup and can stall setQueue/play.

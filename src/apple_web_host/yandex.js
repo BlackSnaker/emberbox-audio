@@ -203,7 +203,7 @@ async function emberboxYandexCommand(request) {
     });
   }
   const listRoot=()=>document.querySelector('main')||document;
-  function items(root=listRoot()) {
+  function items(root=listRoot(),limit=50) {
     const result=[];const seen=new Set();state.items.clear();
     for(const node of root.querySelectorAll('[data-test-id$="TRACK_TITLE"], [class*="titleLink"][href*="/track/"], a[href*="/track/"]')) {
       const link=node.matches('a[href]')?node:node.querySelector('a[href]');
@@ -214,7 +214,7 @@ async function emberboxYandexCommand(request) {
       const id=match[1],name=text(node);if(!name)continue;seen.add(id);
       const artists=artistLinks(row);
       const image=row.querySelector('img');const item={id,kind:'track',title:name,artist:artists.map(a=>a.name).join(', '),artists,image:cover(image?.src),uri:'yandex:track:'+id};
-      state.items.set(id,row);result.push(item);if(result.length>=50)break;
+      state.items.set(id,row);result.push(item);if(result.length>=limit)break;
     }
     return result;
   }
@@ -319,9 +319,11 @@ async function emberboxYandexCommand(request) {
     if(!/^\d{1,20}$/.test(id))throw Error('INVALID_ARGUMENTS');
     await navigate('/album/'+id,true);await wait(()=>listRoot().querySelector(trackSelector)||emptyTracks());
     const root=listRoot(),artists=artistLinks(root.querySelector('[class*="PageHeader"], [class*="AlbumHeader"], header'));
+    const values=items(root,Infinity),offset=Math.max(0,Math.floor(Number(p.offset)||0)),end=offset+100;
     return {release:{id,kind:'album',uri:'yandex:album:'+id,title:text(root.querySelector('h1')),
       artist:artists.map(a=>a.name).join(', '),artists,image:cover(root.querySelector('[class*="AlbumPage"] img, [class*="PageHeader"] img')?.src),
-      description:String(root.querySelector('[class*="AlbumDescription"]')?.textContent||'').trim().slice(0,14000)},items:items(),next:null};
+      description:String(root.querySelector('[class*="AlbumDescription"]')?.textContent||'').trim().slice(0,14000)},
+      items:values.slice(offset,end),next:end<values.length?end:null,total:values.length};
   }
   if(request.method==='tracks') {
     const route=playlistRoute(p.id);if(!route)throw Error('INVALID_ARGUMENTS');

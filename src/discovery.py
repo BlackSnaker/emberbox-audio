@@ -65,6 +65,7 @@ HOME_SCRIPT = r'''(() => {
 })()'''
 
 TRACKS_SCRIPT = r'''(() => {
+  const offset = OFFSET;
   const rows = Array.from(document.querySelectorAll('main [data-testid="tracklist-row"]'));
   if (!rows.length) return null;
   function fiber(el) { return el[Object.keys(el).find(k => k.startsWith('__reactFiber'))]; }
@@ -76,21 +77,24 @@ TRACKS_SCRIPT = r'''(() => {
   }
   if (context && context !== EXPECTED) return null;
   const total = Number(cache?.nrValidItems || rows.length);
-  let items = cache ? cache.getItems(0, Math.min(99, total - 1), {cachedOnly: true}) : [];
+  const end = Math.min(offset + 100, total);
+  if (offset >= end) return null;
+  let items = cache ? cache.getItems(offset, end - 1, {cachedOnly: true}) : [];
   if (!cache) {
-    items = rows.map(row => {
+    items = rows.slice(offset, end).map(row => {
       for (let f = fiber(row), n = 0; f && n < 35; f = f.return, n++) {
         if (f.memoizedProps?.item?.uri) return f.memoizedProps.item;
       }
       return null;
     });
   }
-  if (cache && items.filter(Boolean).length < Math.min(total, 100)) {
-    cache.getItems(0, Math.min(99, total - 1));
+  const loaded = items.filter(Boolean).length;
+  if (cache && loaded < end - offset) {
+    cache.getItems(offset, end - 1);
   }
   return {
     title: document.querySelector('main h1')?.innerText || '',
-    context, total,
+    context, total, loaded, expected: end - offset, next: end < total ? end : null,
     tracks: items.filter(Boolean).map(t => t.track || t).filter(t => t.uri?.startsWith('spotify:track:')).map(t => ({
       uri: t.uri, title: t.name || '',
       artist: (t.artists || []).map(a => a.name).join(', '),
@@ -215,12 +219,12 @@ class LocalSpotify:
             time.sleep(.12)
         return {'items':[]}
 
-    def tracks(self, item, deadline=None):
+    def tracks(self, item, deadline=None, offset=0):
         href = item.get('href', '')
         if not re.fullmatch(r'/(playlist|album)/[A-Za-z0-9]+', href):
             raise ValueError('Could not open this collection.')
         expected = 'spotify:' + href.strip('/').replace('/', ':')
-        script = TRACKS_SCRIPT.replace('EXPECTED', json.dumps(expected))
+        script = TRACKS_SCRIPT.replace('EXPECTED', json.dumps(expected)).replace('OFFSET',str(max(0,int(offset))))
         current = self.evaluate(script)
         if not current:
             found = self.evaluate(f'''(() => {{
@@ -242,7 +246,7 @@ class LocalSpotify:
             data = self.evaluate(script)
             if data and data.get('tracks'):
                 best = data
-                if len(data['tracks']) >= min(data.get('total', 0), 100):
+                if data.get('loaded',len(data['tracks'])) >= data.get('expected',min(data.get('total',0),100)):
                     break
             time.sleep(0.2)
         if not best:

@@ -23,6 +23,7 @@ from quality_badge import QualityBadge,CSS as QUALITY_CSS
 from credits_view import TrackCredits,CSS as CREDITS_CSS
 from karaoke import KaraokeView,CSS as KARAOKE_CSS
 from artist_catalog import artist_ref,album_ref
+from album_shelf import AlbumRoom
 from artist_view import ArtistView,CSS as ARTIST_CSS
 from artist_glass import CSS as ARTIST_GLASS_CSS
 from dj_service import DJService
@@ -236,7 +237,7 @@ class FullscreenPlayer:
         navigation=Gtk.Box(spacing=2);navigation.get_style_context().add_class('stage-nav')
         navigation.get_style_context().add_class('stage-top-nav')
         navigation.set_halign(Gtk.Align.CENTER);self.page_tabs={}
-        for key,name in [('playing',text('Listening','Слушать')),('library',text('Collection','Коллекция')),('queue',text('Queue','Очередь')),('podcasts',text('Podcasts','Подкасты')),('dj','DJ'),('mashup',text('Mashups','Мешапы')),('karaoke',text('Karaoke','Караоке'))]:
+        for key,name in [('playing',text('Listening','Слушать')),('library',text('Collection','Коллекция')),('room',text('Room','Комната')),('queue',text('Queue','Очередь')),('podcasts',text('Podcasts','Подкасты')),('dj','DJ'),('mashup',text('Mashups','Мешапы')),('karaoke',text('Karaoke','Караоке'))]:
             b=Gtk.ToggleButton(label=name);b.get_style_context().add_class('stage-tab');b.set_has_tooltip(False)
             b.connect('clicked',lambda _b,k=key:self.show_page(k) if not self.nav_sync else None)
             navigation.pack_start(b,False,False,0);self.page_tabs[key]=b
@@ -353,8 +354,10 @@ class FullscreenPlayer:
         self.pages.set_transition_type(Gtk.StackTransitionType.NONE)
         self.pages.add_named(self.body,'playing')
         self.library_view=LibraryView(self.music,self.artwork,self.open_accounts,self.open_artist,self.show_album)
+        self.album_shelf=AlbumRoom(self.music,self.artwork,self.show_album)
         self.queue_view=QueueView(self.music,self.artwork,self.open_artist)
         self.pages.add_named(self.library_view,'library');self.pages.add_named(self.queue_view,'queue')
+        self.pages.add_named(self.album_shelf,'room')
         self.podcasts=PodcastView(self.host,self.artwork,self.open_accounts)
         self.pages.add_named(self.podcasts,'podcasts')
         self.artist_view=ArtistView(self.music,self.artwork,lambda:self.show_page(self.artist_return),self.open_accounts,self.search_artist)
@@ -374,6 +377,9 @@ class FullscreenPlayer:
         self.album_mode_text.set_ellipsize(Pango.EllipsizeMode.END)
         self.album_mode.pack_start(self.album_mode_text,True,True,0)
         self.album_mode.pack_end(self.button(text('Exit album mode','Выйти из режима'),self.music.exit_album,'stage-tab'),False,False,0)
+        self.return_to_room=self.button(text('Back to the turntable','Вернуться к проигрывателю'),self.reopen_album_room,'stage-accent')
+        self.return_to_room.set_no_show_all(True)
+        self.album_mode.pack_end(self.return_to_room,False,False,0)
         self.album_mode.show_all();self.album_mode.set_no_show_all(True)
         footer.pack_start(self.album_mode,False,False,0)
         self.yandex_controls=Gtk.Box(spacing=12);self.yandex_controls.set_no_show_all(True)
@@ -435,12 +441,34 @@ class FullscreenPlayer:
             self.winter_surface.snow.set_targets(lambda:[self.art_shell,self.console,self.source_button,self.settings_button,self.exit_button])
             self.theme_unsubscribe=self.appearance.subscribe(self.theme_changed)
             self.theme_changed()
+        self.album_shelf.cue.mount_controls(
+            self.equalizer,lambda:self.action('toggle'),self.set_volume,self.toggle_mute)
+        self.album_shelf.mount_room(overlay,self.set_album_room)
         self.source_picker=SourcePicker(self.select_source,lambda:None,self.open_accounts)
         self.layout.show_all()
         self.set_lyrics_visible(False)
         self.music_unsubscribe=self.music.subscribe(self.music_changed)
         self.music_changed()
         self.follow.hide();self.retry_button.hide()
+
+    def set_album_room(self, visible):
+        if visible:
+            self.pending_page=None
+            self.page_transition.finish()
+        if self.winter_surface:
+            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic):
+                surface.set_suspended(visible)
+        self.background.set_visible(not visible)
+        self.layout.set_visible(not visible)
+        if visible:
+            self.update()
+        else:
+            self.music_changed()
+
+    def reopen_album_room(self):
+        if not self.album_shelf.can_return():return
+        if self.page!='room':self.show_page('room',force=True)
+        self.album_shelf.return_to_record()
 
     def theme_changed(self):
         if self.closed:return
@@ -476,6 +504,7 @@ class FullscreenPlayer:
         count=len(self.music.book.upcoming(source))
         self.page_tabs['queue'].set_label(text('Queue','Очередь')+(f' · {count}' if count else ''))
         self.album_mode.set_visible(self.music.album_listening)
+        self.return_to_room.set_visible(self.album_shelf.can_return())
         if self.music.album_listening:
             index=self.music.book.indices[source]+1
             total=len(self.music.book.queues[source])
@@ -498,6 +527,7 @@ class FullscreenPlayer:
         if not force and (self.reveal.active or page==self.page):
             self.music_changed();return
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
+        self.album_shelf.deactivate()
         if self.page=='dj':self.dj_view.deactivate()
         if self.page=='karaoke':self.karaoke.deactivate()
         if self.page=='mashup':self.mashups.deactivate()
@@ -508,6 +538,7 @@ class FullscreenPlayer:
         self.lyrics_button.set_no_show_all(page!='playing');self.lyrics_button.set_visible(page=='playing')
         self.playing_caption.set_visible(page!='playing')
         if page=='library':self.library_view.activate()
+        elif page=='room':self.album_shelf.activate()
         elif page=='queue':self.queue_view.activate()
         elif page=='artist':self.artist_view.activate()
         elif page=='dj':self.dj_view.activate()
@@ -530,7 +561,7 @@ class FullscreenPlayer:
 
     def open_artist(self,item=None):
         if self.reveal.active:return
-        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','queue','dj') else 'playing'
+        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','room','queue','dj') else 'playing'
         self.artist_view.set_reference(artist_ref(self.host,item))
         self.show_page('artist',force=True)
 
@@ -548,7 +579,7 @@ class FullscreenPlayer:
         elif not self.reveal.active:self.show_album(ref)
 
     def show_album(self,ref):
-        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','queue','dj') else 'playing'
+        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','room','queue','dj') else 'playing'
         self.artist_view.set_release_reference(ref)
         self.show_page('artist',force=True)
 
@@ -625,6 +656,7 @@ class FullscreenPlayer:
         self.credits.dismiss()
         self.suspend_desktop_visuals(False)
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
+        self.album_shelf.deactivate()
         self.karaoke.deactivate();self.dj_view.deactivate();self.mashups.deactivate()
         self.track=None
         self.lyrics.set_track('','')
@@ -638,6 +670,7 @@ class FullscreenPlayer:
 
     def dismiss(self):
         if not self.visible:return
+        self.album_shelf.close_cue(restore_focus=False)
         self.pending_page=None;self.page_transition.finish()
         self.glass_navigation.finish()
         if getattr(self.host,'settings',None):self.host.settings.dismiss_for(self.window)
@@ -971,9 +1004,12 @@ class FullscreenPlayer:
         if reader and reader.get_mapped():
             if key=='Escape':reader.popdown();return True
             return False
-        if key=='Escape' and self.page=='library' and self.library_view.shelf.inspector_open:
-            self.library_view.shelf.close_inspector();return True
+        if key=='Escape' and self.page=='room':
+            shelf=self.album_shelf
+            if shelf.cue_open:shelf.close_cue();return True
+            if shelf.inspector_open:shelf.close_inspector();return True
         if key in ('Escape','F11'):self.dismiss();return True
+        if self.album_shelf.cue_open and event.state&Gdk.ModifierType.CONTROL_MASK and key.lower()=='f':return True
         if key=='Left' and event.state&Gdk.ModifierType.MOD1_MASK and self.page=='artist':self.artist_view.back();return True
         if event.state&Gdk.ModifierType.CONTROL_MASK and key.lower()=='f':
             if self.page=='podcasts':self.podcasts.entry.grab_focus();return True
@@ -982,6 +1018,9 @@ class FullscreenPlayer:
         focus=self.window.get_focus()
         local_keys=getattr(focus,'ember_key_handler',None)
         if local_keys and local_keys(focus,event):return True
+        if self.album_shelf.cue_open and key in ('space','XF86AudioPlay'):
+            if self.album_shelf.cue.transport.is_sensitive():self.action('toggle')
+            return True
         if focus and (isinstance(focus,Gtk.ListBoxRow) or focus.get_ancestor(Gtk.ListBox)):
             if isinstance(focus,Gtk.ListBoxRow) and key in ('space','Return','KP_Enter'):
                 focus.activate();return True
@@ -1001,7 +1040,17 @@ class FullscreenPlayer:
     def update(self):
         if not self.visible or self.closed:return False
         h=self.host
-        episode = snapshot(h).get('kind') == 'episode'
+        state = snapshot(h)
+        episode = state.get('kind') == 'episode'
+        if self.page=='room':
+            if self.album_shelf.source!=h.source:self.album_shelf.activate()
+            self.album_shelf.update_album_cue(state)
+        if self.album_shelf.cue_open:
+            active=self.music.album_listening and self.album_shelf.cue_committed
+            index=self.music.book.indices[h.source]+1 if active else 0
+            total=len(self.music.book.queues[h.source]) if active else 0
+            self.album_shelf.cue.update_hardware(self.album_shelf.cue.playing,active and not self.music.loading,
+                                               h.sound.volume,h.sound.muted,h.sound.available,index,total)
         apple_podcast = getattr(getattr(h, 'podcast_audio', None), 'enabled', False)
         self.cover_change.observe()
         width,height=self.window.get_size()
@@ -1214,13 +1263,17 @@ class FullscreenPlayer:
         muted=self.mashups.client.muted if self.mashup_active() else self.host.sound.muted
         active=playing and not muted and time.monotonic()-meter.last_sample<.35
         targets=meter.levels if active else (0.,)*9
-        self.volume_meter.advance(getattr(meter,'rms_level',0.) if active else 0.,dt)
+        if not self.album_shelf.cue_open:
+            self.volume_meter.advance(getattr(meter,'rms_level',0.) if active else 0.,dt)
         for i,(old,target) in enumerate(zip(self.levels,targets)):
             rate=24. if target>old else 11.
             offset=old-target;momentum=self.velocities[i]+rate*offset;decay=math.exp(-rate*dt)
             self.levels[i]=max(0,min(1,target+(offset+momentum*dt)*decay))
             self.velocities[i]=(self.velocities[i]-rate*momentum*dt)*decay
-        self.equalizer.set_levels(self.levels)
+        if self.album_shelf.cue_open:
+            cue=self.album_shelf.cue
+            cue.update_lamps(self.levels if cue.playing else (0.,)*9)
+        else:self.equalizer.set_levels(self.levels)
         if self.page=='playing' and self.lyrics_visible and self.scroll_target is not None and time.monotonic()>=self.manual_until:
             adjustment=self.lyrics_scroll.get_vadjustment();current=adjustment.get_value()
             difference=self.scroll_target-current

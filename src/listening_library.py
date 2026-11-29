@@ -8,7 +8,8 @@ from music_library import NAMES,snapshot
 from track_list import RecordList,RecordRow,CSS as RECORD_CSS
 from flow_editor import FlowEditor,CSS as FLOW_CSS
 from flow_plans import playlist_key
-from album_shelf import AlbumShelf,CSS as SHELF_CSS
+from album_shelf import CSS as SHELF_CSS
+from album_shelf_data import release_reference
 
 CSS=b'''
 .stage-nav { background-color: rgba(13,21,16,.48); border-radius: 21px; padding: 3px; }
@@ -124,7 +125,7 @@ class LibraryView(Gtk.Box):
     def __init__(self,service,artwork,accounts,open_artist=None,open_album=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=13)
         self.service,self.artwork,self.accounts=service,artwork,accounts
-        self.open_artist=open_artist
+        self.open_artist,self.open_album=open_artist,open_album
         self.source=service.host.source;self.category='home';self.selected=None;self.items=[]
         self.cache={};self.next_offset=None;self.busy=False;self.active=False;self.updating=False
         self.editor=None;self.card_size=160;self.request=0;self.song_buttons=[];self.album_buttons=[]
@@ -167,12 +168,6 @@ class LibraryView(Gtk.Box):
         self.pack_start(self.context,False,False,0)
         self.content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=9)
         self.scroll=scroll(self.content);self.pack_start(self.scroll,True,True,0)
-        persisted_book=service.saved_book or service.book
-        self.shelf = AlbumShelf(artwork,persisted_book.path.with_name('album-wishlist.json'),
-                                open_album or self.open_collection,self.play_whole_album,
-                                lambda:self.load(append=True),lambda:self.load(refresh=True))
-        self.shelf.set_no_show_all(True);self.shelf.hide()
-        self.pack_start(self.shelf,True,True,0)
         foot=Gtk.Box(spacing=12);self.notice=label('','stage-library-note',95)
         self.notice.set_line_wrap(True);self.notice.set_lines(2)
         self.notice.set_no_show_all(True)
@@ -202,8 +197,8 @@ class LibraryView(Gtk.Box):
         self.load()
 
     def deactivate(self):
+        if not self.active:return
         self.close_editor(render=False)
-        self.shelf.preparing=False;self.shelf.update_controls()
         self.active=False;self.request+=1;self.busy=False;self.spinner.stop();self.service.cancel_browse()
 
     def select(self,category):
@@ -226,8 +221,6 @@ class LibraryView(Gtk.Box):
 
     def load(self,refresh=False,append=False):
         if not self.active:return
-        if self.shelf.preparing:
-            self.shelf.preparing=False;self.shelf.message.set_text('');self.shelf.update_controls()
         if self.category=='favorites':
             values=list(self.service.favorites.items.values())[::-1]
             if self.rendered_key==self.key() and self.favorite_revision==self.service.favorites.revision and self.items==values:
@@ -245,40 +238,33 @@ class LibraryView(Gtk.Box):
             values,self.next_offset,note=self.cache[key]
             unchanged=self.rendered_key==key and self.items==values
             self.items=values
-            if unchanged:
-                if self.category=='albums' and not self.selected:
-                    self.shelf.feed(self.source,self.items,self.next_offset is not None)
-                else:self.update_playback()
+            if unchanged:self.update_playback()
             else:self.render()
             self.notice.set_text(note);return
         self.request+=1;request=self.request
         self.busy=True;self.spinner.start();self.notice.set_text(text('Finding your music…','Ищу твою музыку…'))
         self.connect_button.hide()
-        shelf_open=self.category=='albums' and not self.selected
         if key!=self.rendered_key:
             self.items=[];self.next_offset=None;self.render()
-        elif shelf_open:self.shelf.feed(self.source,self.items,False,True)
         elif not self.items:self.render()
         def done(result,error):
             if not self.active or request!=self.request or key!=self.key():return
             self.busy=False;self.spinner.stop()
             if error:
-                if shelf_open:
-                    self.shelf.feed(self.source,self.items,self.next_offset is not None,error=str(error))
-                elif not self.items:
+                if not self.items:
                     self.show_load_error(error)
                 self.notice.set_text(str(error) if self.items else '')
                 self.connect_button.set_visible(getattr(error,'code',None) not in ('TIMEOUT','NETWORK_ERROR'))
                 return
             values=result.get('tracks',result.get('items',[]))
             self.items=(self.items if append else [])+values
-            if shelf_open:self.next_offset=result.get('next')
+            if self.category=='albums' and not self.selected:self.next_offset=result.get('next')
             else:
                 self.items=self.items[:LIMIT];self.next_offset=result.get('next') if len(self.items)<LIMIT else None
             note=result.get('note','')
             if result.get('total',len(self.items))>len(self.items) and self.next_offset is None:
                 note=text(f"Showing {len(self.items)} of {result['total']} loaded tracks",f"Показано треков: {len(self.items)} из {result['total']}")
-            elif not shelf_open and result.get('next') is not None and len(self.items)>=LIMIT:
+            elif self.next_offset is None and result.get('next') is not None and len(self.items)>=LIMIT:
                 note=text(f'Showing the first {LIMIT} tracks',f'Показаны первые {LIMIT} треков')
             self.cache[key]=(list(self.items),self.next_offset,note)
             self.render();self.notice.set_text(note)
@@ -296,26 +282,12 @@ class LibraryView(Gtk.Box):
         self.content.pack_start(box,False,False,0);box.show_all()
 
     def open_collection(self,item):
+        ref=release_reference(self.source,item)
+        if (self.category=='albums' and self.open_album and ref and
+                (self.source!='apple-music' or self.service.host.apple_mode=='native')):
+            self.open_album(ref)
+            return
         self.selected=item;self.load();self.scroll.get_vadjustment().set_value(0)
-
-    def play_whole_album(self, album):
-        self.request+=1;generation=self.request
-        def done(result,error):
-            if not self.active or generation!=self.request or not self.shelf.preparing:
-                return
-            self.shelf.preparing=False;self.shelf.update_controls()
-            if error:
-                self.shelf.message.set_text(str(error));return
-            values=result.get('items',[])
-            count=self.service.play_album(result.get('title') or album['title'],values)
-            if not count:
-                message=text('No tracks are playable with this connection.','В этом подключении нет доступных треков альбома.')
-            elif count<len(values):
-                message=text(f'Playing {count} of {len(values)} available tracks.',f'Доступно для прослушивания: {count} из {len(values)}.')
-            else:
-                message=text('Playing in album order.','Альбом играет по порядку.')
-            self.shelf.message.set_text(message)
-        self.service.load('whole-album',done,collection=album)
 
     def back(self):self.selected=None;self.load()
 
@@ -352,16 +324,9 @@ class LibraryView(Gtk.Box):
         self.rendered_key=self.key()
         self.close_editor(render=False)
         self.hero.show();self.filters.show()
-        shelf_visible=self.category=='albums' and not self.selected
-        self.shelf.set_visible(shelf_visible)
-        self.scroll.set_no_show_all(shelf_visible);self.scroll.set_visible(not shelf_visible)
         if self.category=='favorites':self.render_favorites();return
         self.favorite_tables=[];self.source_badge.set_text(NAMES[self.source].upper())
         clear(self.content);self.song_buttons=[];self.album_buttons=[];self.track_table=None;self.playback_key=None
-        if shelf_visible:
-            self.hero.hide();self.hero_image.hide();self.context.hide()
-            self.shelf.feed(self.source,self.items,self.next_offset is not None,self.busy)
-            return
         if self.selected:
             self.artwork.load(self.hero_image,self.selected.get('image',''),68,10,
                               on_loaded=lambda pixels:fit_art(self.hero_image,48 if self.dense else 68,pixels));self.hero_image.show()
@@ -498,7 +463,8 @@ class LibraryView(Gtk.Box):
         self.update_playback()
 
     def service_changed(self):
-        if self.active and self.service.error:self.notice.set_text(self.service.error)
+        if self.active and self.service.error:
+            self.notice.set_text(self.service.error)
         if self.active:self.update_playback()
 
     def close(self):self.deactivate();self.unsubscribe();self.unsubscribe_favorites()

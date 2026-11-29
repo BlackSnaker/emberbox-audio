@@ -48,6 +48,8 @@ def image_load(loader,image,url,size,radius=8,preserve=False,on_loaded=None,**op
 
 
 entered,release=threading.Event(),threading.Event();calls=[];plays=[]
+album_entered,album_release=threading.Event(),threading.Event()
+album_release.set()
 block=[False]
 failure=set()
 def load(source,category,term='',collection=None,offset=0):
@@ -57,7 +59,13 @@ def load(source,category,term='',collection=None,offset=0):
         error=RuntimeError('Fixture timeout')
         error.code='TIMEOUT'
         raise error
-    if category=='whole-album':return {'items':tracks}
+    if category=='whole-album':
+        album_entered.set()
+        if not album_release.wait(6):
+            raise RuntimeError('Blocked album fixture')
+        return {'items':tracks}
+    if category=='release':
+        return {'release':collection,'items':tracks}
     if category=='albums' and not collection:
         return {'items':[dict(album,id=str(i),uri=f'spotify:album:{i}',title=album['title']+f' · {i+1}')
                          for i,album in enumerate(albums*10)]}
@@ -138,7 +146,7 @@ def check_sleeve(stage,shelf):
     wait(lambda:canvas.disc_position<.05)
     f.key(stage.window,'Escape')
     wait(lambda:not shelf.inspector_open and shelf.preview_key.get_mapped())
-    assert stage.page=='library' and stage.window.get_visible()
+    assert stage.page=='room' and stage.window.get_visible()
     assert len(calls)==request_count and len(plays)==play_count,'Inspecting must leave playback and browsing alone'
 
 
@@ -153,7 +161,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         failure.add('home')
         stage.page_tabs['library'].clicked();view=stage.library_view
         wait(lambda:view.active and not view.busy)
-        assert not view.shelf.get_mapped() and view.scroll.get_mapped()
+        assert not stage.album_shelf.get_mapped() and view.scroll.get_mapped()
         assert not view.connect_button.get_visible()
         shot(stage,'collection-unavailable')
         failure.clear();view.refresh_button.clicked()
@@ -253,15 +261,15 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             fits(stage,[queue.play_button,queue.clear_button,queue.scroll,stage.knob,stage.page_tabs['library']])
             if width==1024:shot(stage,'queue-1024')
             stage.page_tabs['library'].clicked();f.settle(.25)
-        failure.add('albums');view.select('albums')
-        shelf=view.shelf
-        wait(lambda:shelf.get_mapped() and not view.busy)
+        failure.add('albums');stage.page_tabs['room'].clicked()
+        shelf=stage.album_shelf
+        wait(lambda:shelf.get_mapped() and not shelf.loading)
         assert shelf.status.get_mapped() and shelf.status_retry.get_mapped()
         assert not shelf.scene.get_mapped() and not shelf.play_key.get_mapped()
-        fits(stage,[view.tabs['albums'], view.refresh_button, shelf.status, stage.knob, stage.play_button])
+        fits(stage,[stage.page_tabs['room'], shelf.status, stage.knob, stage.play_button])
         shot(stage,'shelf-unavailable')
         failure.clear();shelf.status_retry.clicked()
-        wait(lambda:bool(shelf.spines) and shelf.get_mapped() and not view.busy)
+        wait(lambda:bool(shelf.spines) and shelf.get_mapped() and not shelf.loading)
         assert len(shelf.items)==60
         assert shelf.page==0 and shelf.following.get_sensitive() and not shelf.previous.get_sensitive()
         shelf.following.clicked();f.settle(.2)
@@ -287,7 +295,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         shelf.details_key.clicked()
         wait(lambda:stage.page=='artist' and not stage.artist_view.busy)
         stage.artist_view.back()
-        wait(lambda:stage.page=='library' and shelf.get_mapped())
+        wait(lambda:stage.page=='room' and shelf.get_mapped())
         stage.window.resize(1024,600);f.settle(.3)
         assert stage.window.get_size()==(1024,600)
         fits(stage,[shelf.canvas,shelf.play_key,shelf.details_key,stage.knob])
@@ -315,20 +323,125 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert stage.window.get_focus() is shelf.sleeve_key
         normal_book=service.book
         normal_queue=list(normal_book.upcoming('spotify'))
+        old_plays=list(plays)
+        failure.add('whole-album')
         shelf.play_key.clicked()
+        wait(lambda:shelf.cue.status.get_text()=='Fixture timeout')
+        wait(lambda:shelf.cue.landed)
+        assert shelf.cue.status.get_text()=='Fixture timeout' and plays==old_plays
+        failure.remove('whole-album')
+        assert f.key(stage.window,'Escape') and not shelf.cue_open
+
+        # A fast catalogue reply must wait for the cue and can still be cancelled.
+        shelf.play_key.grab_focus()
+        assert f.key(stage.window,'space')
+        wait(lambda:shelf.pending_play is not None)
+        assert shelf.cue_open and not shelf.cue.landed and plays==old_plays
+        duplicate_requests=len(calls)
+        shelf.play_key.clicked()
+        assert len(calls)==duplicate_requests
+        assert f.key(stage.window,'Escape') and stage.page=='room' and not shelf.cue_open
+        assert stage.window.get_focus() is shelf.play_key
+
+        settings.set_property('gtk-enable-animations',False)
+        album_entered.clear();album_release.clear()
+        try:
+            shelf.play_key.clicked()
+            wait(album_entered.is_set)
+            assert shelf.cue.landed and shelf.cue.progress==1 and not shelf.cue.tick
+            assert not service.album_listening
+            shelf.cue.back.clicked()
+        finally:
+            album_release.set()
+            settings.set_property('gtk-enable-animations',animations)
+        f.settle(.2)
+        assert plays==old_plays and not service.album_listening
+
+        album_entered.clear();album_release.clear()
+        shelf.sleeve_key.clicked()
+        wait(lambda:shelf.inspector_open)
+        inspector.play_button.clicked()
+        wait(lambda:shelf.cue_open and shelf.cue.progress>.28)
+        assert shelf.cue.renderer.arm is not None,'The packaged turntable must use the native tonearm atlas'
+        assert not stage.header.get_mapped() and not stage.console.get_mapped()
+        fits(stage,[shelf.cue.canvas,shelf.cue.back,shelf.cue.hardware,shelf.cue.lamps,
+                    shelf.cue.transport,shelf.cue.mute,shelf.cue.volume])
+        for part in (shelf.cue.lamps,shelf.cue.transport,shelf.cue.mute,shelf.cue.volume):
+            x,y=part.translate_coordinates(shelf.cue.hardware,0,0)
+            assert x>=0 and y>=0 and y+part.get_allocated_height()<=shelf.cue.hardware.get_allocated_height()+1
+        assert tuple(shelf.cue.canvas.translate_coordinates(stage.window,0,0))==(0,0)
+        assert (shelf.cue.canvas.get_allocated_width(),shelf.cue.canvas.get_allocated_height())==(1024,600)
+        assert not shelf.cue.transport.get_sensitive()
+        shot(stage,'shelf-turntable-moving-1024')
+        wait(lambda:shelf.cue.landed)
+        assert album_entered.is_set() and not shelf.cue.tick
+        assert shelf.preparing and service.book is normal_book and plays==old_plays
+        shot(stage,'shelf-turntable-seated-1024')
+        stage.window.resize(1920,1080);f.settle(.3)
+        fits(stage,[shelf.cue.canvas,shelf.cue.back,shelf.cue.hardware,shelf.cue.volume])
+        shot(stage,'shelf-turntable-seated-1920')
+        album_release.set()
         wait(lambda:service.album_listening and not service.loading)
         stage.update()
+        assert plays==old_plays+['spotify:track:A']
         assert service.album_title==shelf.current['title']
-        assert stage.album_mode.get_mapped()
+        assert not stage.album_mode.get_mapped() and shelf.cue.transport.get_sensitive()
         assert not stage.progress.get_sensitive() and not stage.next_button.get_sensitive()
         assert [item['id'] for item in service.book.queues['spotify']]==['A','B','C','D']
         before=list(host.calls)
         stage.request_seek(30);stage.action('next')
         assert host.calls==before and service.book.indices['spotify']==0
+        host.title.set_text(tracks[0]['title']);host.artist.set_text(tracks[0]['artist'])
+        host.length=tracks[0]['duration_ms']*1000;host.position=2_000_000;host.playing=True
+        import time
+        host.meter.last_sample=time.monotonic()+2
+        stage.update()
+        wait(lambda:shelf.cue.playing and shelf.cue.spin>0)
+        assert max(shelf.cue.levels)>.2
+        shot(stage,'shelf-turntable-playing-1920')
+        shelf.cue.transport.clicked()
+        assert host.calls[-1]==('spotify','toggle')
+        shelf.cue.volume.grab_focus()
+        assert f.key(stage.window,'Right') and host.sound.calls[-1][0]=='volume'
+        shelf.cue.mute.clicked()
+        assert host.sound.calls[-1][0]=='mute'
+        host.playing=False;stage.update()
+        assert not shelf.cue.playing and not shelf.cue.tick,'Paused music must stop the platter animation'
+        assert f.key(stage.window,'Escape') and not shelf.cue_open
+        assert stage.page=='room' and service.album_listening
+        wait(lambda:stage.console.get_mapped() and shelf.play_key.get_mapped())
+        assert stage.album_mode.get_mapped() and stage.return_to_room.get_mapped()
+        room_state=(len(calls),list(plays),list(host.calls),host.position,service.book)
+        stage.return_to_room.clicked()
+        assert shelf.cue_open and shelf.cue.landed and not shelf.cue.playing
+        assert room_state==(len(calls),list(plays),list(host.calls),host.position,service.book)
+        assert f.key(stage.window,'Escape')
+        stage.show_page('queue',force=True)
+        host.playing=True;host.position=12_000_000;stage.update()
+        stage.return_to_room.clicked()
+        wait(lambda:shelf.cue_open and shelf.cue.playing)
+        assert stage.page=='room' and host.position==12_000_000 and plays==room_state[1]
+        assert f.key(stage.window,'Escape')
         stage.hide()
+        assert not shelf.cue_open and not shelf.cue.tick
         assert service.book.active=='spotify','Leaving fullscreen must preserve queue playback'
         service.exit_album()
         assert service.book is normal_book and normal_book.upcoming('spotify')==normal_queue
+        assert not shelf.can_return()
+        stage.open();f.wait_transition(stage)
+        stage.show_page('library',force=True);view.select('albums')
+        wait(lambda:bool(view.album_buttons) and not view.busy)
+        assert not shelf.get_mapped()
+        view.album_buttons[0][0].clicked()
+        wait(lambda:stage.page=='artist' and stage.artist_view.release_tracks is not None)
+        ordinary_plays=len(plays)
+        stage.artist_view.play_all_button.clicked()
+        wait(lambda:len(plays)>ordinary_plays and not service.loading)
+        stage.update()
+        assert not service.album_listening and service.book is normal_book and not shelf.cue_open
+        assert stage.progress.get_sensitive() and stage.next_button.get_sensitive()
+        stage.request_seek(42);stage.action('next');stage.action('previous')
+        assert host.calls[-3:]==[('spotify','seek',42),('spotify','next'),('spotify','previous')]
         stage.close()
         assert service.closed
         print('PASS fullscreen collection, responsive album loading, in-player search, queue edits/playback and source isolation')

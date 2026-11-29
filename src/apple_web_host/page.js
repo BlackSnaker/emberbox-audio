@@ -376,6 +376,17 @@ async function emberboxAppleCommand(request) {
     const sf=storefront(),deadline=Date.now()+6500;
     const read=(path,query)=>artistApi(path,query,deadline);
     let albumId=id;
+    if(/^l\.[\w.-]{1,198}$/.test(albumId)){
+      // Saving a song can create a library album with only that song. Follow
+      // Apple's exact library-to-catalogue relationship before reading tracks.
+      const libraryPath=`/v1/me/library/albums/${encodeURIComponent(albumId)}/catalog`;
+      const result=await read(libraryPath,{limit:1});
+      if(!Array.isArray(result?.data)||result.errors?.length)throw Error('NOT_FOUND');
+      if(!result.data.length)return {libraryOnly:true,items:[],next:null};
+      const resource=result.data[0];
+      if(resource?.type!=='albums'||!/^\d{1,20}$/.test(String(resource.id)))throw Error('NOT_FOUND');
+      albumId=String(resource.id);
+    }
     if(!albumId){
       const songId=String(params.songId||'');let song;
       if(/^\d{1,20}$/.test(songId))song=(await read(`/v1/catalog/${sf}/songs/${songId}`,{include:'albums'})).data?.[0];

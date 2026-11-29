@@ -427,7 +427,7 @@ class ArtistView(Gtk.Box):
         if self.next_offset is not None:value['partial']=True
         prose=plain(value.get('description') or '')
         hero=self.release_hero=AlbumHeader(value,NAMES[self.source],self.artwork,self.artwork.pool,
-            lambda:self.service.play_all(self.songs()),lambda:self.add(self.songs()),
+            lambda:self.service.play_all(self.songs(),album=True),lambda:self.add(self.songs()),
             artist=self.album_artist if value.get('artist') else None,notes=self.toggle_album_notes if prose else None,
             width=self.list_width,height=self.height)
         self.play_all_button=hero.play_button;self.add_all_button=hero.queue_button
@@ -451,7 +451,7 @@ class ArtistView(Gtk.Box):
             self.release_tracks.header.set_no_show_all(self.height<680)
             self.release_tracks.header.set_visible(self.height>=680)
             for i,item in enumerate(self.items):
-                play=lambda v=item:self.service.play_now(v,context=context)
+                play=lambda v=item:self.service.play_now(v,context=context,album=True)
                 row=RecordRow(item,i,self.source,self.artwork,play,None,
                     [('list-add-symbolic',text('Add to queue: ','В очередь: ')+item.get('title',''),lambda v=item:self.add([v]),bool(track(item,self.source)))],show_art=False)
                 prime_on_hover(row,self.service,item);prime_on_hover(row.play_button,self.service,item)

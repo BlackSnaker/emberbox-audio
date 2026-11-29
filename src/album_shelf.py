@@ -3,13 +3,17 @@ import ctypes as C
 from ctypes.util import find_library
 from functools import lru_cache
 import hashlib
+import math
 from pathlib import Path
 
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from album_shelf_data import AlbumWishlist, edition_links, release_reference
 from cover_pause_paint import bindings, gradient, rounded
+from hardware_controls import MuteToggle, VolumeKnob, pixbuf
+from listening_queue import matches
 from record_inspector import CSS as INSPECTOR_CSS, INSPECT_ART_SIZE, RecordInspector, keyboard_click
+from record_turntable import TurntablePaint
 from source_picker import text
 
 
@@ -49,7 +53,68 @@ CSS = b'''
   background: #231a14; border: none; box-shadow: none; }
 .record-detail-scroll scrollbar slider { min-width: 4px; border-radius: 4px;
   background-color: rgba(206,164,116,.43); }
+.record-turntable { background-color: #1e1714; }
+.record-room-heading { padding: 7px 12px; border-radius: 12px; border: 1px solid rgba(237,197,146,.24);
+  background-image: linear-gradient(150deg,rgba(57,42,31,.95),rgba(28,22,19,.94));
+  box-shadow: inset 0 1px rgba(251,218,173,.13); }
+.record-turntable-title { color: #f7e7cb; font-size: 17px; font-weight: bold; }
+.record-turntable-status { color: #ddbd92; font-size: 12px; }
+.record-deck-controls { background: none; border: none; box-shadow: none; }
+.record-deck-readout { padding: 1px 5px 2px; border-radius: 3px;
+  color: #e9bd83; font-family: monospace; font-size: 10px; font-weight: bold;
+  background-image: linear-gradient(#160e09,#382419 86%,#654025);
+  box-shadow: inset 0 2px 3px rgba(8,5,3,.89), 0 1px rgba(198,132,77,.52);
+  text-shadow: 0 0 3px rgba(234,141,60,.44); }
+.ember-stage button.record-deck-play { min-width: 25px; min-height: 25px; padding: 0;
+  color: #302016; font-size: 11px; border-radius: 50%; border: 1px solid transparent;
+  background-image: radial-gradient(circle at 46% 53%,#b5916a 13%,#a17c53 36%,
+                      #7a5637 44%,#100905 49%,#241208 56%,transparent 70%),
+                    linear-gradient(rgba(28,13,8,.89),rgba(45,21,10,.69) 53%,rgba(184,111,60,.58));
+  box-shadow: inset 0 2px 3px rgba(24,10,5,.82), inset 0 -1px rgba(211,148,94,.52);
+  text-shadow: 0 1px rgba(221,177,128,.45); }
+.ember-stage button.record-deck-play:hover {
+  background-image: radial-gradient(circle at 46% 53%,#c6a37e 13%,#af8860 36%,
+                      #825b3a 44%,#100905 49%,#241208 56%,transparent 70%),
+                    linear-gradient(rgba(28,13,8,.89),rgba(45,21,10,.69) 53%,rgba(184,111,60,.58)); }
+.ember-stage button.record-deck-play:active {
+  background-image: radial-gradient(circle at 46% 56%,#9a7857 13%,#866243 36%,
+                      #5d3d28 43%,#100905 49%,#241208 56%,transparent 70%),
+                    linear-gradient(rgba(28,13,8,.89),rgba(45,21,10,.69) 53%,rgba(184,111,60,.58)); }
+.ember-stage button.record-deck-play:disabled { opacity: .77; }
+.record-deck-volume-well, .ember-stage .record-deck-controls button.record-deck-mute {
+  padding: 1px 2px; border-radius: 50%;
+  background-image: radial-gradient(ellipse at 49% 43%,rgba(14,7,4,.98) 40%,
+                     rgba(33,15,8,.86) 58%,rgba(99,51,25,.44) 68%,transparent 75%); }
+.record-deck-volume-well { padding-left: 3px; padding-right: 3px;
+  background-image: radial-gradient(ellipse at 49% 44%,#140a05 50%,
+                     rgba(42,19,9,.95) 62%,rgba(158,94,51,.58) 71%,transparent 79%); }
+.ember-stage button.record-deck-play:focus, .record-deck-volume:focus,
+.ember-stage .record-deck-controls button.hardware-toggle:focus {
+  outline: 1px solid rgba(233,184,126,.78); outline-offset: -1px; border-radius: 50%; }
 '''+INSPECTOR_CSS
+
+
+@lru_cache(maxsize=1)
+def lamp_socket():
+    # The tinted bevel lets the wood underneath show through along the cut.
+    return pixbuf('''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 58">
+      <defs>
+        <linearGradient id="cut" x2=".19" y2="1">
+          <stop stop-color="#140a05" stop-opacity=".84"/>
+          <stop offset=".35" stop-color="#2b150a" stop-opacity=".55"/>
+          <stop offset=".77" stop-color="#a5673a" stop-opacity=".52"/>
+          <stop offset="1" stop-color="#d9a372" stop-opacity=".69"/>
+        </linearGradient>
+        <linearGradient id="wall" x1=".25" x2=".76" y2="1">
+          <stop stop-color="#0e0704"/><stop offset=".41" stop-color="#281409"/>
+          <stop offset=".78" stop-color="#60361e"/><stop offset="1" stop-color="#8a5834"/>
+        </linearGradient>
+      </defs>
+      <rect x="2.3" y=".25" width="31.4" height="57.5" rx="15.7" fill="url(#cut)"/>
+      <rect x="4.15" y="1.4" width="27.7" height="54.1" rx="13.85" fill="url(#wall)"/>
+      <rect x="6.5" y="5.1" width="23.8" height="48.2" rx="11.9" fill="#140e09"/>
+      <path d="M8 49q6 7 16.5 4" fill="none" stroke="#d39053" stroke-opacity=".37" stroke-width=".65"/>
+    </svg>''',72,116)
 
 
 def caption(value, style, wrap=False):
@@ -316,18 +381,226 @@ class Sleeve(ShelfDrawing):
         return False
 
 
+class RecordCue(Gtk.Overlay):
+    """Keep the cue on the GTK clock and signal after its seated frame paints."""
+
+    def __init__(self, close, landed):
+        super().__init__()
+        self.get_style_context().add_class('record-turntable')
+        self.set_halign(Gtk.Align.FILL)
+        self.set_valign(Gtk.Align.FILL)
+        self.landed_callback = landed
+        self.progress = 0.
+        self.landed = self.armed = self.playing = False
+        self.started = self.last_frame = None
+        self.tick = 0
+        self.spin = 0.
+        self.art = None
+        self.hardware = None
+        self.canvas = ShelfDrawing(self.paint)
+        self.canvas.set_size_request(-1,120)
+        self.add(self.canvas)
+        header = Gtk.Box(spacing=9,halign=Gtk.Align.START,valign=Gtk.Align.START,margin=18)
+        self.back = keyboard_click(key('',close,'record-inspector-key'))
+        self.back.set_valign(Gtk.Align.CENTER)
+        header.pack_start(self.back,False,False,0)
+        plaque = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+        plaque.get_style_context().add_class('record-room-heading')
+        self.title = caption('','record-turntable-title')
+        self.title.set_ellipsize(Pango.EllipsizeMode.END)
+        self.title.set_max_width_chars(25)
+        plaque.pack_start(self.title,False,False,0)
+        self.status = caption('','record-turntable-status')
+        self.status.set_max_width_chars(32)
+        self.status.set_line_wrap(True)
+        self.status.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.status.set_lines(2)
+        self.status.set_ellipsize(Pango.EllipsizeMode.END)
+        plaque.pack_start(self.status,False,False,0)
+        header.pack_start(plaque,False,False,0)
+        self.add_overlay(header)
+        self.renderer = TurntablePaint(self.canvas)
+        self.connect('map',lambda *_:self.start_motion())
+        self.connect('unmap',lambda *_:self.stop_clock())
+        self.connect('destroy',lambda *_:self.clear())
+
+    def mount_controls(self, spectrum, play, volume, mute):
+        self.spectrum = spectrum
+        self.levels = (0.,)*9
+        self.hardware = Gtk.Box(spacing=8)
+        self.hardware.get_style_context().add_class('record-deck-controls')
+        self.lamp_socket = lamp_socket()
+        self.lamps = ShelfDrawing(self.paint_lamps)
+        self.lamps.set_size_request(84,22)
+        spectrum.connect('ready',lambda *_:self.lamps.queue_draw())
+        self.hardware.pack_start(self.lamps,True,True,1)
+        self.counter = caption('','record-deck-readout')
+        self.counter.set_valign(Gtk.Align.CENTER)
+        self.hardware.pack_start(self.counter,False,False,2)
+        self.transport = keyboard_click(key('▶',play,'record-deck-play'))
+        self.transport.set_valign(Gtk.Align.CENTER)
+        self.hardware.pack_start(self.transport,False,False,0)
+        self.mute = keyboard_click(MuteToggle(mute,sprite_height=33))
+        self.mute.set_compact(True)
+        self.mute.get_style_context().add_class('record-deck-mute')
+        self.mute.get_accessible().set_name(text('Mute','Отключить звук'))
+        self.hardware.pack_start(self.mute,False,False,0)
+        self.volume = VolumeKnob(volume,sprite_height=34)
+        self.volume.set_compact(True)
+        self.volume.get_style_context().add_class('record-deck-volume')
+        self.volume.ember_key_handler = self.volume._key
+        volume_well = Gtk.Box(valign=Gtk.Align.CENTER)
+        volume_well.get_style_context().add_class('record-deck-volume-well')
+        volume_well.pack_start(self.volume,False,False,0)
+        self.hardware.pack_start(volume_well,False,False,0)
+        self.add_overlay(self.hardware)
+        self.connect('get-child-position',self.position_hardware)
+        self.hardware.show_all()
+
+    def position_hardware(self, _overlay, widget, area):
+        if widget is not self.hardware:
+            return False
+        area.x,area.y,area.width,area.height = self.renderer.controls_bounds(
+            self.get_allocated_width(),self.get_allocated_height())
+        return True
+
+    def paint_lamps(self, cr):
+        width,height = self.lamps.get_allocated_width(),self.lamps.get_allocated_height()
+        slot = width/len(self.levels)
+        tube_height = min(height-4,slot*1.6,40)
+        tube_width = tube_height*.625
+        if tube_height <= 0:
+            return
+        frames = self.spectrum.full_frames
+        y = (height-tube_height)/2
+        for index,level in enumerate(self.levels):
+            x = (index+.5)*slot-tube_width/2
+            picture = frames[round(level*(len(frames)-1))]
+            self.lamps.paint_pixbuf(cr,self.lamp_socket,x,y,tube_width,tube_height)
+            self.lamps.paint_pixbuf(cr,picture,x+tube_width*.075,y+tube_height*.077,
+                                    tube_width*.88,tube_height*.86)
+
+    def update_lamps(self, levels):
+        levels = tuple(round(level*95)/95 for level in levels)
+        if self.hardware and levels != self.levels:
+            self.levels = levels
+            self.lamps.queue_draw()
+
+    def update_hardware(self, playing, enabled, volume, muted, sound_available, index, total):
+        if self.hardware is None:
+            return
+        icon = 'Ⅱ' if playing else '▶'
+        if self.transport.get_label() != icon:
+            self.transport.set_label(icon)
+        name = text('Pause','Пауза') if playing else text('Play','Воспроизвести')
+        if self.transport.get_accessible().get_name() != name:
+            self.transport.get_accessible().set_name(name)
+        self.transport.set_sensitive(enabled)
+        self.mute.set_state(volume,muted,sound_available)
+        self.mute.get_accessible().set_description(text('Unmute','Включить звук') if muted else text('Mute','Отключить звук'))
+        self.volume.set_state(volume,muted,sound_available)
+        count = f'{index:02d}/{total:02d}' if total else '–'
+        if self.counter.get_text() != count:
+            self.counter.set_text(count)
+
+    def paint(self, cr):
+        self.renderer.paint(cr,self.canvas.get_allocated_width(),self.canvas.get_allocated_height(),
+                            self.progress,self.spin)
+
+    def prepare(self, album, pixels):
+        self.clear()
+        self.armed = True
+        self.title.set_text(album['title'])
+        self.back.set_label(text('Esc · Cancel','Esc · Отмена'))
+        self.status.set_text(text('Cueing the record…','Ставлю пластинку…'))
+        self.set_art(pixels)
+
+    def set_art(self, pixels):
+        if pixels is not self.art or self.renderer.stage is None:
+            self.art = pixels
+            self.renderer.set_art(pixels)
+            self.canvas.queue_draw()
+
+    def start_motion(self):
+        if not self.armed or not self.get_mapped():
+            return
+        if not self.get_settings().get_property('gtk-enable-animations'):
+            if not self.landed:
+                self.progress = 1.
+                self.canvas.queue_draw()
+                self.mark_landed()
+            return
+        if not self.tick and (not self.landed or self.playing):
+            self.tick = self.add_tick_callback(self.frame)
+
+    def mark_landed(self):
+        self.landed = True
+        self.landed_callback()
+
+    def frame(self, _widget, clock):
+        now = clock.get_frame_time()
+        if self.landed and self.playing:
+            if self.last_frame is not None:
+                self.spin = (self.spin+(now-self.last_frame)*3.49e-6)%math.tau
+            self.last_frame = now
+            self.canvas.queue_draw_area(*self.renderer.label_damage(
+                self.canvas.get_allocated_width(),self.canvas.get_allocated_height()))
+            return True
+        elif not self.landed and self.progress < 1.:
+            if self.started is None:
+                self.started = now
+            previous = self.progress
+            self.progress = min(1.,(now-self.started)/1_350_000)
+            self.canvas.queue_draw_area(*self.renderer.cue_damage(
+                self.canvas.get_allocated_width(),self.canvas.get_allocated_height(),
+                previous,self.progress))
+        elif not self.landed:
+            self.mark_landed()
+        if self.landed and not self.playing:
+            self.tick = 0
+            return False
+        return True
+
+    def set_playing(self, playing):
+        if self.playing != playing:
+            self.playing = playing
+            self.last_frame = None
+            if playing:
+                self.start_motion()
+            elif self.landed:
+                self.stop_clock()
+
+    def stop_clock(self):
+        if self.tick:
+            self.remove_tick_callback(self.tick)
+            self.tick = 0
+        self.last_frame = None
+
+    def clear(self):
+        self.stop_clock()
+        self.renderer.clear()
+        self.art = None
+        self.progress = self.spin = 0.
+        self.landed = self.armed = self.playing = False
+        self.started = None
+
+
 class AlbumShelf(Gtk.Box):
-    def __init__(self, artwork, wishlist_path, details, play, load_more, retry):
+    def __init__(self, artwork, wishlist_path, details, play, cancel_play, load_more, retry):
         super().__init__(spacing=13)
         self.artwork = artwork
         self.wishlist = AlbumWishlist(wishlist_path)
-        self.details, self.play, self.load_more = details, play, load_more
+        self.details, self.play, self.cancel_play, self.load_more = details, play, cancel_play, load_more
         self.source = ''
         self.albums, self.items, self.spines = [], [], []
         self.capacity, self.page = 18, 0
         self.spine_room = 0
         self.spine_height = 130
         self.current = None
+        self.pending_play = None
+        self.cue_committed = False
+        self.cue_seen_playing = False
+        self.cue_origin = None
         self.more = self.saved = self.loading = self.preparing = False
         self.error = ''
         self.fit_idle = 0
@@ -337,13 +610,16 @@ class AlbumShelf(Gtk.Box):
         self.inspection_photo = Gtk.Image()
         self.preview_size = 92
         self.connect('destroy',self.dispose)
-        self.connect('unmap',lambda *_:self.close_inspector(restore_focus=False))
+        self.connect('unmap',self.hide_scene)
         self.stack = Gtk.Stack(hhomogeneous=False,vhomogeneous=False)
         self.pack_start(self.stack,True,True,0)
         self.scene = Gtk.Box(spacing=13)
         self.stack.add_named(self.scene,'shelf')
-        self.inspector = RecordInspector(self.close_inspector,self.open_inspected_details)
+        self.inspector = RecordInspector(self.close_inspector,self.open_inspected_details,self.play_selected)
         self.stack.add_named(self.inspector,'inspect')
+        self.cue = RecordCue(self.close_cue,self.start_when_ready)
+        self.room_visibility = None
+        self.stack.add_named(self.cue,'turntable')
         self.stack.connect('size-allocate',self.fit_inspector)
         cabinet = Gtk.Overlay()
         cabinet.get_style_context().add_class('record-cabinet')
@@ -398,7 +674,7 @@ class AlbumShelf(Gtk.Box):
         self.metadata = caption('','record-muted',True)
         self.detail.pack_start(self.title,False,False,0)
         self.detail.pack_start(self.metadata,False,False,0)
-        self.play_key = key('▶ '+text('Play full album','Слушать целиком'),self.play_selected,'stage-accent')
+        self.play_key = keyboard_click(key('▶ '+text('Play full album','Слушать целиком'),self.play_selected,'stage-accent'))
         self.play_key.get_accessible().set_name(text('Play full album','Слушать альбом целиком'))
         self.details_key = key(text('Album details','Об альбоме')+'  ›',self.open_selected)
         self.actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -548,6 +824,7 @@ class AlbumShelf(Gtk.Box):
 
     def feed(self, source, values, more, loading=False, error=''):
         if self.source != source:
+            self.close_cue(restore_focus=False)
             self.close_inspector(restore_focus=False)
             self.source, self.saved, self.current, self.page = source, False, None, 0
         albums = {}
@@ -650,8 +927,8 @@ class AlbumShelf(Gtk.Box):
         if old_key != release.get('uri'):
             self.close_inspector(restore_focus=False)
         if old_key != release.get('uri') or animate:
+            self.close_cue(restore_focus=False)
             self.message.set_text('')
-            self.preparing = False
         for spine,item in self.spines:
             spine.set_selected(bool(value and item['uri']==value['uri']))
         self.title.set_text(release.get('title') or (text('Loading albums…','Загружаю альбомы…') if self.loading
@@ -674,6 +951,8 @@ class AlbumShelf(Gtk.Box):
         self.sleeve.art = pixels
         self.sleeve.queue_draw()
         self.update_preview(pixels)
+        if self.cue_open:
+            self.cue.set_art(pixels)
 
     def update_preview(self, pixels):
         if pixels:
@@ -719,6 +998,86 @@ class AlbumShelf(Gtk.Box):
         self.close_inspector(restore_focus=False)
         self.open_selected()
 
+    @property
+    def cue_open(self):
+        if self.room_visibility:
+            return self.cue.get_visible()
+        return self.stack.get_visible_child() is self.cue
+
+    def mount_room(self, overlay, visibility):
+        self.room_visibility = visibility
+        self.cue.hide()
+        self.cue.set_no_show_all(True)
+        self.stack.remove(self.cue)
+        overlay.add_overlay(self.cue)
+
+    def hide_scene(self, _widget):
+        if not self.room_visibility:
+            self.close_cue(restore_focus=False)
+        self.close_inspector(restore_focus=False)
+
+    def close_cue(self, restore_focus=True):
+        if not self.cue_open:
+            return
+        if self.preparing:
+            self.preparing = False
+            self.cancel_play()
+        self.pending_play = None
+        self.cue_committed = self.cue_seen_playing = False
+        if self.room_visibility:
+            self.cue.hide()
+            self.room_visibility(False)
+        else:
+            self.stack.set_visible_child(self.scene)
+        self.cue.clear()
+        self.update_controls()
+        if restore_focus:
+            origin = self.cue_origin
+            (origin if origin and origin.get_mapped() and origin.get_can_focus()
+             else self.play_key).grab_focus()
+        self.cue_origin = None
+
+    def start_when_ready(self, action=None):
+        if action is not None:
+            self.pending_play = action
+        elif self.preparing and self.pending_play is None:
+            self.cue.status.set_text(text('Loading album tracks…','Загружаю треки альбома…'))
+        if not (self.preparing and self.cue.landed and self.pending_play and self.cue.get_mapped()):
+            return
+        play = self.pending_play
+        self.pending_play = None
+        self.preparing = False
+        self.cue_committed = True
+        self.cue.back.set_label(text('Esc · Back to shelf','Esc · На полку'))
+        self.cue.status.set_text(text('Starting playback…','Запускаю воспроизведение…'))
+        self.update_controls()
+        play()
+
+    def album_error(self, message):
+        self.pending_play = None
+        self.preparing = self.cue_committed = False
+        self.cue.back.set_label(text('Esc · Back to shelf','Esc · На полку'))
+        self.cue.status.set_text(message)
+        self.update_controls()
+
+    def update_cue(self, album_active, loading, playing, confirmed, error=''):
+        if not (self.cue_open and self.cue_committed):
+            return
+        self.cue_seen_playing |= confirmed and playing
+        self.cue.set_playing(album_active and not loading and confirmed and playing)
+        if error and not loading and not self.cue.playing:
+            status = error
+        elif not album_active:
+            status = error or text('Album playback ended.','Прослушивание альбома завершено.')
+        elif loading or not self.cue_seen_playing:
+            status = text('Starting playback…','Запускаю воспроизведение…')
+        elif self.cue.playing:
+            status = self.message.get_text() or text('Playing the album in order','Альбом играет по порядку')
+        else:
+            status = text('Paused','Пауза')
+        if self.cue.status.get_text() != status:
+            self.cue.status.set_text(status)
+
     def update_controls(self):
         self.play_key.set_sensitive(bool(self.current) and not (self.preparing or self.loading))
         for control in (self.preview_key,self.details_key,self.format,self.want,*self.shops.values()):
@@ -742,10 +1101,26 @@ class AlbumShelf(Gtk.Box):
         if self.current:self.details(self.current)
 
     def play_selected(self):
-        if self.current:
-            self.preparing = True;self.update_controls()
-            self.message.set_text(text('Loading the full track list…','Загружаю альбом целиком…'))
-            self.play(self.current)
+        if not self.current or self.preparing or self.cue_open or self.loading or not self.get_mapped():
+            return
+        self.cue_origin = self.get_toplevel().get_focus()
+        pixels = self.inspection_photo.get_pixbuf() if self.inspector_open else None
+        self.close_inspector(restore_focus=False)
+        self.preparing = True
+        self.update_controls()
+        self.message.set_text('')
+        self.cue.prepare(self.current,pixels or self.photo.get_pixbuf())
+        self.show_cue()
+        self.play(self.current)
+
+    def show_cue(self):
+        if self.room_visibility:
+            self.cue.show()
+            self.room_visibility(True)
+        else:
+            self.stack.set_visible_child(self.cue)
+        self.cue.set_can_focus(True)
+        self.cue.grab_focus()
 
     def open_shop(self, vendor):
         if not self.current:return
@@ -753,3 +1128,121 @@ class AlbumShelf(Gtk.Box):
         if uri:
             try:Gtk.show_uri_on_window(self.get_toplevel(),uri,Gdk.CURRENT_TIME)
             except GLib.Error:self.message.set_text(text('Could not open the store.','Не удалось открыть магазин.'))
+
+
+class AlbumRoom(AlbumShelf):
+    """The record shelf and its dedicated, ordered listening session."""
+
+    def __init__(self, service, artwork, details):
+        book = service.saved_book or service.book
+        super().__init__(artwork,book.path.with_name('album-wishlist.json'),details,
+                         self.play_release,service.cancel_browse,
+                         lambda:self.load(append=True),self.load)
+        self.service = service
+        self.active = self.loaded = False
+        self.next_offset = None
+        self.playing_record = None
+        refresh = keyboard_click(key('↻',self.load,'record-plaque-key'))
+        refresh.get_accessible().set_name(text('Refresh albums','Обновить альбомы'))
+        self.pager.pack_start(refresh,False,False,0)
+
+    def activate(self):
+        self.active = True
+        if not self.loaded or self.source != self.service.host.source:
+            self.load()
+
+    def can_return(self):
+        if not self.playing_record:
+            return False
+        book,source,_,_ = self.playing_record
+        if self.service.book is not book or self.service.host.source != source:
+            self.playing_record = None
+            return False
+        return self.service.album_listening and not self.cue_open
+
+    def return_to_record(self):
+        if not self.active or not self.can_return():
+            return
+        _,_,album,art = self.playing_record
+        self.cue_origin = self.get_toplevel().get_focus()
+        self.close_inspector(restore_focus=False)
+        self.cue.prepare(album,art)
+        self.cue.progress = 1.
+        self.cue.landed = self.cue_committed = True
+        self.cue_seen_playing = not self.service.loading
+        self.cue.back.set_label(text('Esc · Back to shelf','Esc · На полку'))
+        self.show_cue()
+
+    def deactivate(self):
+        if not self.active:
+            return
+        self.active = False
+        self.close_cue(restore_focus=False)
+        self.service.cancel_browse()
+        if self.loading:
+            self.loaded = self.loading = False
+
+    def load(self, append=False):
+        if not self.active or append and (self.loading or self.next_offset is None):
+            return
+        self.close_cue(restore_focus=False)
+        source = self.service.host.source
+        if source != self.source:
+            self.next_offset, self.loaded = None, False
+        existing = self.albums if source == self.source else []
+        self.feed(source,existing,False,loading=True)
+
+        def done(result,error):
+            if not self.active or self.service.host.source != source:
+                return
+            if error:
+                self.feed(source,existing,self.next_offset is not None,error=str(error))
+                return
+            self.loaded = True
+            self.next_offset = result.get('next')
+            items = (existing if append else [])+result.get('items',[])
+            self.feed(source,items,self.next_offset is not None)
+
+        self.service.load('albums',done,offset=self.next_offset if append else 0)
+
+    def play_release(self, album):
+        source = self.source
+
+        def current():
+            return (self.active and self.service.host.source == source and self.cue_open
+                    and (self.current or {}).get('uri') == album['uri'])
+
+        def done(result,error):
+            if not current() or not self.preparing:
+                return
+            if error:
+                self.album_error(str(error))
+                return
+            values = result.get('items',[])
+
+            def start():
+                if not current():
+                    self.close_cue(restore_focus=False)
+                    return
+                count = self.service.play_album(result.get('title') or album['title'],values)
+                if not count:
+                    self.album_error(text('No tracks are playable with this connection.',
+                                          'В этом подключении нет доступных треков альбома.'))
+                    return
+                self.playing_record = self.service.book,source,dict(album),self.cue.art
+                if count < len(values):
+                    self.message.set_text(text(f'Playing {count} of {len(values)} available tracks.',
+                                              f'Доступно для прослушивания: {count} из {len(values)}.'))
+
+            self.start_when_ready(start)
+
+        self.service.load('whole-album',done,collection=album)
+
+    def update_album_cue(self, state):
+        if not self.cue_open or not self.cue_committed:
+            return
+        service = self.service
+        active = service.album_listening and self.source == service.host.source
+        current = service.book.current(self.source) if active else None
+        self.update_cue(active,service.loading,state['playing'],
+                        bool(current and matches(current,state)),service.error)

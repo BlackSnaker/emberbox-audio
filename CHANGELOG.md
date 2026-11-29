@@ -2,6 +2,12 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 0.40.0 — 2026-11-29 · The Vinyl Room
+
+- Give the record shelf its own Room tab and a fullscreen turntable with a moving tonearm, the album cover on the record label and audio-reactive tubes recessed into the wood.
+- Return to the same room after Esc while the album keeps playing. Regular album playback retains seek, previous and next.
+- Resolve saved Apple Music albums to their full catalogue release. Preserve the album queue and recover the current position through the standard Apple Music engine if native playback fails.
+
 ## 0.39.0 — 2026-11-27 · The Record Shelf
 
 - Browse saved albums on an interactive shelf, turn jackets over and slide out the vinyl.

@@ -535,7 +535,7 @@ class Jacket(Gtk.DrawingArea):
 
 
 class RecordInspector(Gtk.Box):
-    def __init__(self, close, details):
+    def __init__(self, close, details, play=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         self.compact = False
         self.get_style_context().add_class('record-inspector')
@@ -577,6 +577,9 @@ class RecordInspector(Gtk.Box):
         self.actions.pack_start(self.disc_button, True, True, 0)
         self.actions.pack_start(control(text('Album details', 'Об альбоме')+'  ›', details), True, True, 0)
         rail.pack_start(self.actions, False, False, 0)
+        if play:
+            self.play_button = control('▶ '+text('Play full album','Слушать целиком'),play)
+            rail.pack_start(self.play_button,False,False,0)
         hint = label(text('Drag the jacket to turn it.', 'Потяни конверт, чтобы повернуть его.'),
                      'record-inspector-hint', 2)
         rail.pack_start(hint, False, False, 0)

@@ -133,14 +133,14 @@ class SpotifyArtist:
                     raise RuntimeError(text('Spotify did not supply the album for this recording. Retry while the song is selected.',
                         'Spotify не передал альбом этой записи. Повтори, пока выбрана эта песня.'))
             self.navigate('/album/'+ident)
-            data=self.client.tracks({'href':'/album/'+ident})
+            data=self.client.tracks({'href':'/album/'+ident},offset=offset)
             info=self.read()
             artists=info.get('artists') or []
             return {'release':{'id':ident,'kind':'album','uri':'spotify:album:'+ident,
                     'title':data.get('title') or info['name'],'image':image_url(info.get('image','')),
                     'artist':', '.join(person['name'] for person in artists),'artists':artists,
                     'artistId':artists[0]['id'] if len(artists)==1 else '',
-                    'description':info.get('bio','')},'items':data.get('tracks',[]),'total':data.get('total'),
+                    'description':info.get('bio','')},'items':data.get('tracks',[]),'total':data.get('total'),'next':data.get('next'),
                     'note':text('Loaded tracks from the Spotify desktop client','Треки, загруженные настольным клиентом Spotify')}
         if not ident:
             choices=self.client.evaluate(REFERENCES.replace('URI',json.dumps(str(ref.get('songUri') or ''))).replace('CURRENT','true' if ref.get('current') else 'false')) or []

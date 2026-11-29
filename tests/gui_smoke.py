@@ -80,6 +80,8 @@ print('Desktop construction before background lamps:',round(time.monotonic()-sta
 try:
     settle()
     from gi.repository import Gdk
+    wait(lambda: app.welcome is not None and app.welcome.get_mapped(),
+         lambda: 'The welcome tour did not open on first launch')
     tour = app.welcome
     assert tour.get_mapped() and tour.get_transient_for() is app.window
     assert not app.accounts_visible and not widget.WELCOME_SEEN.exists()

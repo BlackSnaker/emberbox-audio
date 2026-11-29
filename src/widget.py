@@ -1439,6 +1439,8 @@ class Widget:
 
     def on_action(self, _button, action):
         if self.music.album_listening and action in ('next','previous'):return
+        if action=='toggle' and getattr(self.music,'playback_failed_at',None) is not None:
+            if self.music.resume_interrupted():return
         if self.podcast_audio.enabled:
             if action=='open':self.show_podcasts()
             elif action in ('toggle', 'previous', 'next'):self.podcast_audio.action('transport', action=action)

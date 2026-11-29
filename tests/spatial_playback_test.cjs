@@ -233,6 +233,12 @@ p.loadDeck=async(r,deck,prepared)=>{deck.context=prepared.contextId;deck.child=c
  p.source=oldSource;p.dropDeck(r,parked);assert.equal(kept.killed,false);assert.equal(r.idle[1],parked);assert.equal(parked.generation,0);
  parked.loads=8;r.idle[1]=null;r.decks[1]=parked;p.dropDeck(r,parked);
  assert.equal(kept.killed,true,'An exhausted host was retained without a capacity bound');
+ p.error='SPATIAL_LICENSE_REJECTED';p.switchError={id:'456',code:p.error};
+ const web=await p.intercept(win,{method:'play',params:{kind:'songs',id:'456',webFallback:true,position:42}});
+ assert.equal(web,null,'Explicit recovery must reach MusicKit');
+ assert.equal(p.session,null);assert.equal(p.switchError,null);
+ p.merge(win,{...next,playing:true,authorized:true,position:42});
+ assert.equal(p.session,null,'The recovered recording must stay on the working web player');
  await p.stop(false);
  console.log('PASS spatial lifecycle and native Flow: quality evidence, output-clock promotion, release, cancellation, pause, seek, fallback and stale recovery');
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>{p.stop(false);fs.rmSync(root,{recursive:true,force:true});});
