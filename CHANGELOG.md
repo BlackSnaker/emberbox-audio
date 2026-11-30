@@ -2,6 +2,11 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.0 — 2026-11-30 · Your music, a little warmer
+
+- First stable Linux release. The tested RC3 player ships with versioned installer archives, SHA-256 checksums and the source revision.
+- Make the stable archive the primary installation path in both languages. [Release notes](docs/releases/1.0.0.md)
+
 ## 1.0.0-rc.3 — 2026-11-30 · The needle finds its groove
 
 - Move the Vinyl Room’s tonearm across the record with album playback. Hold its position on pause and restore the correct groove when returning to the room.

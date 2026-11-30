@@ -6,13 +6,15 @@
 
 ## Начать слушать
 
-Нужен современный Linux с PipeWire и **X11 либо Wayland с XWayland**. Запускай установщик от обычного пользователя:
+Нужен современный Linux с PipeWire и **X11 либо Wayland с XWayland**.
+
+Скачай архив **tar.gz** или **zip**, распакуй его и запусти установщик из распакованной папки от обычного пользователя. [Стабильный релиз Emberbox Audio](https://github.com/BlackSnaker/emberbox-audio/releases/latest)
 
 ```sh
-git clone https://github.com/BlackSnaker/emberbox-audio.git
-cd emberbox-audio
-./install.sh --autostart
+bash install.sh --autostart
 ```
+
+Репозиторий можно клонировать, если нужны самые свежие изменения в ветке `main`.
 
 Открой **Emberbox Audio** в меню приложений. Без `--autostart` плеер запускается по желанию. Установка не включает музыку сама.
 

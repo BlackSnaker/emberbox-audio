@@ -6,13 +6,15 @@
 
 ## Get started
 
-Use a recent Linux desktop with PipeWire and **X11 or Wayland with XWayland**. Run the installer as your normal user:
+Use a recent Linux desktop with PipeWire and **X11 or Wayland with XWayland**.
+
+Download the **tar.gz** or **zip** installer bundle, extract it, and run the installer from the extracted folder as your normal user. [Latest stable release](https://github.com/BlackSnaker/emberbox-audio/releases/latest)
 
 ```sh
-git clone https://github.com/BlackSnaker/emberbox-audio.git
-cd emberbox-audio
-./install.sh --autostart
+bash install.sh --autostart
 ```
+
+Clone the repository if you want the latest changes on `main`.
 
 Open **Emberbox Audio** from your applications menu. Omit `--autostart` to launch whenever you want. Installation does not start a song.
 

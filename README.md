@@ -2,9 +2,21 @@
   <img src="assets/icon.svg" width="72" alt="Emberbox Audio icon">
   <h1>Emberbox Audio</h1>
   <p><strong>Your music, a little warmer.</strong></p>
-  <p>Linux · GTK 3 · PipeWire · MIT · Early release</p>
+  <p>Linux · GTK 3 · PipeWire · MIT · 1.0</p>
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
+
+<a id="emberbox-1-0"></a>
+
+## Emberbox Audio 1.0 · Your music, a little warmer
+
+![Emberbox Audio 1.0 release artwork with a walnut turntable, glowing tubes and a bronze volume dial](assets/updates/emberbox-audio-1.0.jpg)
+
+**Ember’s first stable release for Linux is here.** Pick an album off the shelf, watch the needle drop, and let the record play. Or stay in the compact player while you work, with nine little tubes that glow to the music.
+
+Apple Music, Spotify, Yandex Music and YouTube share the same player. Explore a spoken request with Ember DJ, shape transitions with EmberFlow, or sing along with timed lyrics and local vocal reduction. The Vinyl Room is there whenever you want to listen to an album from the first track to the last.
+
+[**Download 1.0 for Linux**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.0) · [Installation](docs/INSTALL.md) · [What’s new](docs/releases/1.0.0.md) · [По-русски](README.ru.md#emberbox-1-0)
 
 <a id="release-candidate"></a>
 
@@ -408,13 +420,13 @@ than ordinary playback.
 
 **Linux desktop + PipeWire required.** GNOME 50 with Wayland + XWayland is the original tested desktop. KWin 6.7.5 has also been checked in a nested Wayland/XWayland session; full Plasma Shell testing remains on the [KDE tester checklist](docs/KDE.md). Windows and macOS are not supported.
 
-Clone and run the installer as your normal user:
+Download the **tar.gz** or **zip** installer bundle, extract it, and run the installer from the extracted folder as your normal user. [Latest stable release](https://github.com/BlackSnaker/emberbox-audio/releases/latest)
 
 ```sh
-git clone https://github.com/BlackSnaker/emberbox-audio.git
-cd emberbox-audio
-./install.sh --autostart
+bash install.sh --autostart
 ```
+
+Clone the repository if you want the latest changes on `main`.
 
 The installer checks existing components and prepares the missing ones: GTK and audio tools, YouTube playback with its JavaScript support, and FFmpeg for motion covers. It supports **Arch, Debian/Ubuntu, Fedora and openSUSE**, uses `sudo` only for missing system packages with the package manager's confirmation, and keeps Python extras in an isolated app-managed runtime. Your desktop theme and audio services are kept as configured.
 
@@ -425,8 +437,6 @@ To run from the checkout after dependencies are ready, use `./run.sh`.
 The optional first-launch tour covers music services, fullscreen controls and EmberFlow. Replay it from **Settings → System → Meet Ember**.
 
 Open **Podcasts** in the fullscreen navigation or in **Settings → Player**. Pick a spoken language and category to fill the cover wall. When a service has few verified matches, clearly labelled Apple Podcasts cards round out the selection. Public Apple episodes play from publisher RSS without an Apple sign-in. Spotify and Yandex Music use their connected accounts.
-
-The `main` branch currently tracks **1.0.0-rc.3**.
 
 Select a source in the header. Apple Music plays through a background web engine, with playlists, albums, songs and catalogue search inside Emberbox. It requires a compatible installed DRM-capable runtime and an Apple Music subscription. [One-time setup →](docs/APPLE_MUSIC.md)
 
@@ -462,9 +472,9 @@ retries in Spotify and Yandex wait for the exact song to be current again. YouTu
 fallback modes keep favourites in Ember. Removing a favourite also requests removal
 from the connected account. Choosing a saved song switches to its source.
 
-## Early release notes
+## Platform and service notes
 
-This is an early source release, built from the working desktop widgets. Apple Music's in-widget integration is experimental and uses Apple's website in a separately configured local engine; compatible runtime binaries are not distributed. Browser MPRIS remains an optional fallback. Spotify uses its official website in an isolated Ember session; a version-sensitive desktop integration remains optional. Website and client updates may require integration fixes; see the setup notes.
+The stable Linux release includes the player and its dependency-aware installer. Apple Music's in-widget integration is experimental and uses Apple's website in a separately configured local engine; compatible runtime binaries are not distributed. Browser MPRIS remains an optional fallback. Spotify uses its official website in an isolated Ember session; a version-sensitive desktop integration remains optional. Website and client updates may require integration fixes; see the setup notes.
 
 - The widget is designed to live on the desktop, underneath ordinary app windows.
 - Position, compact mode and audio preferences are kept locally in the standard XDG directories.
