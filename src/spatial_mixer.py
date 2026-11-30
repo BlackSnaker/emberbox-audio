@@ -107,7 +107,9 @@ class Mixer:
             with self.condition:
                 other=1-self.current;target=self.slots[other]
                 minimum=RATE*(.12 if p.get('manual') is True else 1.)
-                if self.fade or not target or target.frames<minimum:raise ValueError('Spatial next not ready')
+                if self.fade or not target or target.frames<minimum:
+                    self.emit({'type':'flow-rejected','key':p['key']})
+                    return
                 duration=max(.15,min(30.,float(p['duration'])))
                 outgoing=self.slots[self.current]
                 if outgoing.total is not None:duration=min(duration,max(.01,(outgoing.total-outgoing.consumed)/RATE))

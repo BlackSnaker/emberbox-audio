@@ -6,19 +6,27 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+<a id="release-candidate"></a>
+
+## November 30, 2026 · 1.0.0-rc.3 · The needle finds its groove
+
+![The Emberbox Audio Vinyl Room with a record on the wooden turntable](assets/updates/2026-11-29-vinyl-room.jpg)
+
+The tonearm follows the album from the first song to the last. The Vinyl Room brings EmberFlow to supported album sessions, and Apple Music keeps its preference for high-quality streams when recovering from interrupted playback.
+
+[**Download the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.0-rc.3) · [Release notes and installation](docs/releases/1.0.0-rc.3.md) · [Report an issue](https://github.com/BlackSnaker/emberbox-audio/issues)
+
 <a id="vinyl-room"></a>
 
 ## November 29, 2026 · 0.40.0 · The Vinyl Room
-
-![Ember’s fullscreen Vinyl Room, with an album sleeve, a wooden turntable and nine glowing tubes set into its front](assets/updates/2026-11-29-vinyl-room.jpg)
 
 The table lamp is on. Take a record off the shelf, watch the needle settle, and hear the album unfold in order. Its cover spins on the record label while nine tubes glow to the music in the wooden deck, beside the pause button, mute switch and volume dial.
 
 - **Room → Play full album.** Ember loads the release’s track list from the catalogue. On Apple Music, a single saved song can lead you to the whole album.
 - **Esc → Back to the turntable.** Step out to browse while the record plays, then return at the current track and position.
-- **Collection → Albums.** The regular player gives you seek, previous and next. If Apple Music’s native engine fails during an album, Ember keeps the queue and tries the same track on the standard engine.
+- **Collection → Albums.** The regular player gives you seek, previous and next. If Apple Music playback fails during an album, Ember keeps the queue and tries to continue from the last position.
 
-*A frame from Ember with a demo album. Available on `main`.*
+*First introduced in 0.40.0.*
 
 [Install or update](docs/INSTALL.md) · [Changelog](CHANGELOG.md) · [Русский](README.ru.md#vinyl-room)
 
@@ -37,8 +45,6 @@ Pick a favourite album off the shelf and linger over the cover for a moment. Tha
 [See the jacket and vinyl](assets/updates/2026-11-27-record-jacket.png) · [Changelog](CHANGELOG.md) · [Русский](README.ru.md#record-shelf)
 
 *Ember shown with a demo collection. Available on main.*
-
-<a id="release-candidate"></a>
 
 ## November 24, 2026 · 1.0.0-rc.2 · Between the Lines
 
@@ -420,7 +426,7 @@ The optional first-launch tour covers music services, fullscreen controls and Em
 
 Open **Podcasts** in the fullscreen navigation or in **Settings → Player**. Pick a spoken language and category to fill the cover wall. When a service has few verified matches, clearly labelled Apple Podcasts cards round out the selection. Public Apple episodes play from publisher RSS without an Apple sign-in. Spotify and Yandex Music use their connected accounts.
 
-The `main` branch currently tracks **0.40.0**.
+The `main` branch currently tracks **1.0.0-rc.3**.
 
 Select a source in the header. Apple Music plays through a background web engine, with playlists, albums, songs and catalogue search inside Emberbox. It requires a compatible installed DRM-capable runtime and an Apple Music subscription. [One-time setup →](docs/APPLE_MUSIC.md)
 

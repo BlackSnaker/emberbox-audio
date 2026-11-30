@@ -12,7 +12,8 @@ class AppleDecks:
         reset=self.reset;key=self.key;beats=self.beat_sync;shape=self.shape;eq=self.eq;point=self.point
         def load():
             if reset:reset.result(timeout=4)
-            return self.request('prepare',key=key,kind=item['kind'],id=item['id'],beatSync=beats,shape=shape,eq=eq,point=point)
+            return self.request('prepare',key=key,kind='songs' if item.get('catalogId') else item['kind'],
+                                id=item.get('catalogId') or item['id'],beatSync=beats,shape=shape,eq=eq,point=point)
         self.prepared=self.pool.submit(load)
     @property
     def ready(self):

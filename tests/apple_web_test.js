@@ -175,6 +175,15 @@ const call = (method,params={})=>context.emberboxAppleCommand({method,params});
   music.api.music=async(path)=>{if(path.includes('recommendations'))throw Error('unavailable');return {data:{data:[resource]}};};
   result=await call('browse',{category:'dj'});assert.equal(result.partial,true);assert.equal(result.recent.length,1);
   music.api.music=originalApi;
+  // Superseded recovery must never start an obsolete MusicKit queue.
+  context.window.__emberboxPlaybackAllowed=true;
+  let finishRecovery;
+  music.setQueue=queue=>queue.song==='123'?new Promise(resolve=>finishRecovery=resolve):Promise.resolve();
+  const beforeRecovery=calls.filter(value=>value==='play').length;
+  const staleRecovery=assert.rejects(call('play',{kind:'songs',id:'123',position:42,recoveryDeadline:Date.now()+14000}),/superseded/);
+  await call('play',{kind:'songs',id:'456'});
+  finishRecovery();await staleRecovery;
+  assert.equal(calls.filter(value=>value==='play').length,beforeRecovery+1);
   // A queue request can finish after the user switches sources.
   music.setQueue=async()=>{context.window.__emberboxPlaybackAllowed=false;};
   const starts=calls.filter(value=>value==='play').length;

@@ -141,6 +141,57 @@ class Playback(unittest.TestCase):
         self.assertIs(s.book,ordinary)
         self.assertEqual([item['id'] for _,item in s.book.upcoming('spotify')],['D','E'])
 
+    def test_vinyl_room_uses_flow_without_changing_the_normal_preference(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        h.apple_web.state={'id':'101','emberFlow':True,'emberBeatSync':False}
+        tracks=[{'uri':f'apple:songs:{i}','title':f'Track {i}'} for i in (101,102,103)]
+        deck=MagicMock(ready=True,failed=False)
+        deck.result.side_effect=[None,{'started':True,'duration':1.5}]
+        self.assertFalse(s.flow.enabled)
+        with patch('flow_apple.AppleDecks',return_value=deck):
+            s.play_album('Record',tracks)
+            self.assertTrue(drain(lambda:not s.loading))
+            h.position=154_000_000;s.poll()
+            deck.prepare.assert_called_once_with(s.book.queues[h.source][1])
+            self.assertFalse(deck.beat_sync)
+            s.flow.last_time-=22.5
+            h.position=176_500_000;s.poll()
+            deck.transition.assert_called_once_with(1.5)
+            h.position=h.length;h.playing=False;h.apple_web.state['ended']=True
+            s.poll()
+            self.assertEqual(s.book.current(h.source)['id'],'101')
+            s.poll()
+            self.assertEqual(s.book.current(h.source)['id'],'102')
+            self.assertEqual([item['id'] for _,item in s.book.upcoming(h.source)],['103'])
+            self.assertEqual(self.calls,['101'])
+            self.assertTrue(s.album_listening)
+            s.exit_album()
+            self.assertFalse(s.flow.mixing_enabled)
+            self.assertFalse(s.flow.path.exists())
+
+    def test_vinyl_flow_failure_at_end_plays_the_next_track_once(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        h.apple_web.state={'id':'101','emberFlow':True,'emberBeatSync':False}
+        tracks=[{'uri':f'apple:songs:{i}','title':f'Track {i}'} for i in (101,102)]
+        deck=MagicMock(ready=True,failed=False)
+        deck.result.side_effect=[None,RuntimeError('FLOW_NOT_READY')]
+        with patch('flow_apple.AppleDecks',return_value=deck):
+            s.play_album('Record',tracks)
+            self.assertTrue(drain(lambda:not s.loading))
+            h.length=9_000_000;h.position=2_000_000;s.poll()
+            s.flow.last_time-=3.5
+            h.position=5_500_000;s.poll()
+            deck.transition.assert_called_once_with(1.5)
+            h.position=h.length;h.playing=False;h.apple_web.state['ended']=True
+            s.poll()
+            self.assertEqual(self.calls,['101'])
+            h.position=0;h.length=0;h.apple_web.state={'emberFlow':True}
+            s.poll()
+            self.assertTrue(drain(lambda:not s.loading))
+            s.poll()
+            self.assertEqual(self.calls,['101','102'])
+            self.assertTrue(s.album_listening)
+
     def test_album_license_failure_retries_the_same_track_and_keeps_next(self):
         s=self.service;h=self.host;h.source='apple-music';s.source_changed()
         h.apple_web.state={'id':'101','spatial':{'phase':'playing'}}
@@ -296,8 +347,48 @@ class Playback(unittest.TestCase):
         s=self.service;h=self.host;h.source='apple-music';s.source_changed()
         s.book.replace('apple-music',[{'uri':'apple:songs:123','title':'Requested song'}]);s.book.select('apple-music',0)
         h.apple_web.state={'id':'456','spatial':{'switchError':{'id':'123','code':'SPATIAL_NETWORK'}}}
-        s.poll();self.assertIsNone(s.book.active);self.assertTrue(s.error)
+        calls=[]
+        s.repository.play=lambda item,alive,**options:calls.append((item['id'],options))
+        s.poll();self.assertTrue(drain(lambda:not s.loading))
+        self.assertEqual(s.book.active,'apple-music')
+        self.assertEqual(calls,[('123',{'web_fallback':True,'position':0.})])
         self.assertEqual(s.book.current('apple-music')['id'],'123')
+
+    def test_engine_recovers_mid_track_without_replacing_the_queue(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        tracks=[{'uri':f'apple:songs:{i}','title':f'Track {i}'} for i in (101,102)]
+        s.play_all(tracks)
+        self.assertTrue(drain(lambda:not s.loading))
+        h.apple_web.state={'id':'101','spatial':{'phase':'playing'}}
+        h.position=57_000_000;s.poll()
+        for phase in ('native','web'):
+            h.apple_web.state={'spatial':{'recovery':phase}}
+            h.length=0;h.playing=False;s.poll()
+            self.assertTrue(s.watch.seen)
+        h.length=180_000_000;h.position=58_000_000;h.playing=True
+        h.apple_web.state={'id':'101','spatial':{'phase':'idle','recovery':'restored'}}
+        s.poll()
+        self.assertEqual(self.calls,['101'])
+        self.assertEqual(s.book.current(h.source)['id'],'101')
+        self.assertEqual(s.book.upcoming(h.source)[0][1]['id'],'102')
+        self.assertEqual(s.watch.previous['position'],58.)
+
+    def test_engine_recovery_failure_retries_same_position_only_on_play(self):
+        s=self.service;h=self.host;h.source='apple-music';s.source_changed()
+        calls=[]
+        s.repository.play=lambda item,alive,**options:calls.append((item['id'],options))
+        s.play_all([{'uri':'apple:songs:101','title':'Track 101'}])
+        self.assertTrue(drain(lambda:not s.loading))
+        h.position=57_000_000;h.playing=False
+        h.apple_web.state={'id':'101','spatial':{'recovery':'failed','recoveryToken':1}}
+        s.poll()
+        self.assertEqual(s.playback_failed_at,57.)
+        self.assertTrue(s.resume_interrupted())
+        s.poll()
+        self.assertIsNone(s.playback_failed_at)
+        self.assertTrue(drain(lambda:not s.loading))
+        self.assertEqual(calls,[('101',{}),('101',{'position':57.,'web_fallback':False})])
+
     def test_pending_track_is_inserted_without_replaying_history(self):
         s=self.service;s.add([song('A'),song('B'),song('C')]);s.book.select('spotify',1)
         s.play_now(song('A'));drain(lambda:not s.loading)

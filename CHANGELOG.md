@@ -2,6 +2,13 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.0-rc.3 — 2026-11-30 · The needle finds its groove
+
+- Move the Vinyl Room’s tonearm across the record with album playback. Hold its position on pause and restore the correct groove when returning to the room.
+- Prepare the next track for a short EmberFlow blend during album listening on supported sources.
+- Resume interrupted Apple Music tracks at the last position. Try available Lossless if Atmos fails, and require playback confirmation on eligible AAC fallback.
+- Build and publish Linux installer archives, checksums and source revision from GitHub Actions. [Release notes](docs/releases/1.0.0-rc.3.md)
+
 ## 0.40.0 — 2026-11-29 · The Vinyl Room
 
 - Give the record shelf its own Room tab and a fullscreen turntable with a moving tonearm, the album cover on the record label and audio-reactive tubes recessed into the wood.

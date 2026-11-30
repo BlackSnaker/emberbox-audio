@@ -40,20 +40,32 @@ async function emberboxSpatialSource(params) {
  const scope=String(music.storefrontId||music.storefrontCountryCode||'us');
  let recent=window.__emberSpatialRecent;
  if(!recent||recent.music!==music||recent.scope!==scope)recent=window.__emberSpatialRecent={music,scope,items:new Map()};
- const cacheKey=JSON.stringify([params.kind,params.id,params.fairplay===true,params.allowStereo===true,params.enhanced!==false]);
+ const cacheKey=JSON.stringify([params.kind,params.id,params.fairplay===true,params.allowStereo===true,params.enhanced!==false,params.preferLossless===true]);
  const safeUrl=value=>{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password||!['apple.com','applemusic.com','cdn-apple.com','mzstatic.com'].some(h=>u.hostname===h||u.hostname.endsWith('.'+h)))throw Error('SPATIAL_SOURCE_UNSUPPORTED');return u;};
- async function bytes(value,max=524288,range,owner=job){
-  check();if(owner?.cancelled)throw Error('SPATIAL_CANCELLED');
-  const u=safeUrl(value),controller=new AbortController(),timer=setTimeout(()=>controller.abort(),7000);
-  owner?.controllers.add(controller);
-  try {
-   const response=await fetch(u,{signal:controller.signal,credentials:'omit',headers:range?{Range:'bytes='+range.start+'-'+(range.start+range.length-1)}:{}});
-   if(!response.ok||range&&response.status!==206)throw Error('SPATIAL_NETWORK');
-   const reader=response.body.getReader(),parts=[];let size=0;
-   try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error('SPATIAL_SOURCE_LIMIT');parts.push(value);}}
-   finally{await reader.cancel();}
-   const data=new Uint8Array(size);let offset=0;for(const part of parts){data.set(part,offset);offset+=part.length;}return data;
-  }finally{clearTimeout(timer);owner?.controllers.delete(controller);}
+ async function bytes(value,max=524288,range,owner=job,retry=false){
+  const u=safeUrl(value);
+  // Give media fragments one bounded retry inside the original read budget.
+  // Non-transient HTTP errors and cancelled seeks are never retried.
+  for(const timeout of retry?[3000,4000]:[7000]){
+   check();if(owner?.cancelled)throw Error('SPATIAL_CANCELLED');
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+   owner?.controllers.add(controller);
+   try {
+    const response=await fetch(u,{signal:controller.signal,credentials:'omit',headers:range?{Range:'bytes='+range.start+'-'+(range.start+range.length-1)}:{}});
+    if(!response.ok||range&&response.status!==206){
+     const error=Error('SPATIAL_NETWORK');error.retryable=response.status===408||response.status===429||response.status>=500;throw error;
+    }
+    const reader=response.body.getReader(),parts=[];let size=0;
+    try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max)throw Error('SPATIAL_SOURCE_LIMIT');parts.push(value);}}
+    finally{await reader.cancel();}
+    const data=new Uint8Array(size);let offset=0;for(const part of parts){data.set(part,offset);offset+=part.length;}return data;
+   }catch(error){
+    if(owner?.cancelled)throw Error('SPATIAL_CANCELLED');
+    const transient=error.retryable||['AbortError','TypeError','NetworkError'].includes(error.name);
+    if(!retry||!transient)throw error;
+    retry=false;
+   }finally{clearTimeout(timer);owner?.controllers.delete(controller);}
+  }
  }
  function range(value,fallback=0){
   const m=/^(\d+)(?:@(\d+))?$/.exec(value||'');if(!m)throw Error('SPATIAL_SOURCE_UNSUPPORTED');
@@ -65,7 +77,7 @@ async function emberboxSpatialSource(params) {
   try{
   if(params.action==='prepare'&&!room())throw Error('SPATIAL_BUSY');
   for(const [key,value] of recent.items)if(Date.now()-value.time>60000)recent.items.delete(key);
-  const cached=(playback||priming)&&params.id!==undefined?recent.items.get(cacheKey):null;
+  const cached=(playback||priming)&&params.fresh!==true&&params.id!==undefined?recent.items.get(cacheKey):null;
   if(cached){
    if(await music._playbackController?.services?.store?.storekit?.hasMusicSubscription?.()!==true){recent.items.clear();throw Error('SUBSCRIPTION_REQUIRED');}
    check();if(priming)return {ready:true};
@@ -116,7 +128,7 @@ async function emberboxSpatialSource(params) {
   const extended=current.attributes?.extendedAssetUrls?.enhancedHls;
   const hints=[current.attributes?.audioVariants,current.attributes?.audioTraits].flatMap(v=>Array.isArray(v)?v:[]);
   const masterReady=bytes(asset.assetURL);
-  const extendedReady=(playback||priming)&&params.fairplay===true&&typeof extended==='string'&&!hints.some(v=>['atmos','dolby-atmos'].includes(v))?
+  const extendedReady=(playback||priming)&&params.fairplay===true&&typeof extended==='string'&&(params.preferLossless===true||!hints.some(v=>['atmos','dolby-atmos'].includes(v)))?
    (extended===asset.assetURL?masterReady:bytes(extended)).catch(()=>null):null;
   const lines=new TextDecoder().decode(await masterReady).split(/\r?\n/).map(s=>s.trim()),variants=[],offered=[];
   let lossless=null;
@@ -125,21 +137,37 @@ async function emberboxSpatialSource(params) {
    offered.push({codecs:String(a.CODECS||'').split(',').filter(v=>['ec-3','ac-3','alac','flac','mp4a.40.2','mp4a.40.5','mp4a.40.29'].includes(v)),bandwidth:Number(a.BANDWIDTH)||0,sampleRate:Number(a['SAMPLE-RATE'])||0});
    if(((a.CODECS||'').split(',').includes('ec-3')||params.allowStereo===true&&(a.CODECS||'').includes('mp4a.40.2'))&&lines[i+1]&&!lines[i+1].startsWith('#'))variants.push({a,uri:lines[i+1]});
   }
-  // Atmos keeps priority. A signed-in native FairPlay session can fetch ALAC
-  // when the web asset has no spatial stream. No signed media URL leaves here.
-  if((playback||priming)&&params.fairplay===true&&!variants.some(v=>v.a.CODECS.includes('ec-3'))){
-   const url=current.attributes?.extendedAssetUrls?.enhancedHls;
-   if(typeof url==='string'){
-    const base=safeUrl(url).href,master=new TextDecoder().decode(await extendedReady||await bytes(base)).split(/\r?\n/).map(s=>s.trim()),candidates=[];
+  const hasAtmos=variants.some(v=>v.a.CODECS.split(',').includes('ec-3'));
+  // A native retry can choose stereo ALAC if the Atmos path failed. Search
+  // both Apple manifests; keep any optional failure separate from usable Atmos.
+  if((playback||priming)&&params.fairplay===true&&(!hasAtmos||params.preferLossless===true)){
+   const candidates=[];
+   function collect(base,master){
     for(let i=0;i<master.length;i++)if(master[i].startsWith('#EXT-X-STREAM-INF:')){
-     const a=attr(master[i].slice(18));if(a.CODECS==='alac'&&master[i+1]&&!master[i+1].startsWith('#'))candidates.push({a,uri:master[i+1]});
-    }
-    for(const v of candidates.sort((a,b)=>Number(b.a.BANDWIDTH)-Number(a.a.BANDWIDTH)).slice(0,4)){
-     const leaf=new URL(v.uri,base).href,list=new TextDecoder().decode(await bytes(leaf)).split(/\r?\n/).map(s=>s.trim());
-     if(list.some(s=>s.startsWith('#EXT-X-KEY:')&&attr(s.slice(11)).KEYFORMAT==='com.apple.streamingkeydelivery')){lossless={...v,leaf,list};break;}
+     const a=attr(master[i].slice(18));
+     if(String(a.CODECS||'').split(',').includes('alac')&&master[i+1]&&!master[i+1].startsWith('#')){
+      const leaf=new URL(master[i+1],base).href;
+      if(!candidates.some(v=>v.leaf===leaf))candidates.push({a,leaf});
+     }
     }
    }
+   collect(asset.assetURL,lines);
+   const manifest=await (extendedReady||(typeof extended==='string'?
+    (extended===asset.assetURL?masterReady:bytes(extended)).catch(()=>null):null));
+   if(manifest)collect(extended,new TextDecoder().decode(manifest).split(/\r?\n/).map(s=>s.trim()));
+   const ranked=candidates.sort((a,b)=>(Number(b.a['SAMPLE-RATE'])||0)-(Number(a.a['SAMPLE-RATE'])||0)||
+     (Number(b.a.BANDWIDTH)||0)-(Number(a.a.BANDWIDTH)||0)).slice(0,4);
+   // Start candidate reads together to bound time when the highest rendition is unavailable.
+   const results=await Promise.allSettled(ranked.map(async v=>({...v,
+    list:new TextDecoder().decode(await bytes(v.leaf)).split(/\r?\n/).map(s=>s.trim())})));
+   check();
+   lossless=results.find(v=>v.status==='fulfilled'&&v.value.list.some(s=>s.startsWith('#EXT-X-KEY:')&&
+    attr(s.slice(11)).KEYFORMAT==='com.apple.streamingkeydelivery'))?.value||null;
+   if(!lossless&&!hasAtmos&&results.some(v=>v.status==='rejected'))throw Error('SPATIAL_NETWORK');
   }
+  const premiumHint=hints.some(v=>['atmos','dolby-atmos','lossless','hi-res-lossless','hiResLossless'].includes(v));
+  if((playback||priming)&&!lossless&&!hasAtmos&&premiumHint&&(params.fairplay===true||
+    hints.some(v=>['atmos','dolby-atmos'].includes(v))))throw Error('SPATIAL_PREMIUM_UNAVAILABLE');
   if(params.action==='inspect'){
    const protection=[];
    if(params.extended===true){
@@ -226,7 +254,7 @@ async function emberboxSpatialSource(params) {
   if(!Number.isInteger(index)||!segment||!Number.isSafeInteger(offset)||offset<0||offset>18874368)throw Error('INVALID_ARGUMENTS');
   if(ctx.cache?.index!==index){
    const cache={index};ctx.cache=cache;
-   cache.loading=Promise.all([bytes(segment.map.url,1048576,segment.map.range,ctx),bytes(segment.url,16777216,segment.range,ctx)]).then(([init,body])=>{
+   cache.loading=Promise.all([bytes(segment.map.url,1048576,segment.map.range,ctx,true),bytes(segment.url,16777216,segment.range,ctx,true)]).then(([init,body])=>{
     const data=new Uint8Array(init.length+body.length);data.set(init);data.set(body,init.length);
     Object.assign(cache,{data,bodyKind:new TextDecoder().decode(body.subarray(4,8)).replace(/[^a-z0-9 ]/gi,'?'),initBytes:init.length,originalOffset:new URL(segment.map.url).origin+new URL(segment.map.url).pathname===new URL(segment.url).origin+new URL(segment.url).pathname?(segment.range?.start||0):0});
    }).catch(error=>{if(ctx.cache===cache)ctx.cache=null;throw error;});

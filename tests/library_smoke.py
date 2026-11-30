@@ -407,6 +407,9 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert host.sound.calls[-1][0]=='mute'
         host.playing=False;stage.update()
         assert not shelf.cue.playing and not shelf.cue.tick,'Paused music must stop the platter animation'
+        needle_paused=shelf.cue.needle
+        f.settle(.25)
+        assert shelf.cue.needle==needle_paused,'The needle moved while playback was paused'
         assert f.key(stage.window,'Escape') and not shelf.cue_open
         assert stage.page=='room' and service.album_listening
         wait(lambda:stage.console.get_mapped() and shelf.play_key.get_mapped())
@@ -415,12 +418,23 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         stage.return_to_room.clicked()
         assert shelf.cue_open and shelf.cue.landed and not shelf.cue.playing
         assert room_state==(len(calls),list(plays),list(host.calls),host.position,service.book)
+        album_seconds=sum(item['duration_ms'] for item in tracks)/1000
+        assert abs(shelf.cue.needle-2/album_seconds)<.001,'A resumed room must open on the correct groove'
         assert f.key(stage.window,'Escape')
         stage.show_page('queue',force=True)
         host.playing=True;host.position=12_000_000;stage.update()
         stage.return_to_room.clicked()
         wait(lambda:shelf.cue_open and shelf.cue.playing)
         assert stage.page=='room' and host.position==12_000_000 and plays==room_state[1]
+        service.step(1,automatic=True)
+        wait(lambda:not service.loading)
+        host.title.set_text(tracks[1]['title']);host.artist.set_text(tracks[1]['artist'])
+        host.length=tracks[1]['duration_ms']*1000;host.position=21_000_000
+        stage.update()
+        expected=(tracks[0]['duration_ms']/1000+21)/album_seconds
+        wait(lambda:abs(shelf.cue.needle-expected)<.003)
+        assert shelf.cue.needle>.2,'The next track must carry forward elapsed album time'
+        shot(stage,'shelf-turntable-needle-progress-1920')
         assert f.key(stage.window,'Escape')
         stage.hide()
         assert not shelf.cue_open and not shelf.cue.tick

@@ -4,7 +4,7 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from apple_web import AppleWeb,BridgeUnavailable
+from apple_web import ADAPTER_VERSION,AppleWeb,BridgeUnavailable
 
 class AppleUpgrade(TestCase):
     def test_optional_preparation_failure_does_not_report_a_playback_error(self):
@@ -18,8 +18,8 @@ class AppleUpgrade(TestCase):
     def test_restore_waits_for_the_authorized_new_engine(self):
         app=AppleWeb.__new__(AppleWeb)
         app.closed=False;app.enabled=True;app._start_engine=Mock()
-        states=[{'ready':True,'authorized':False,'integrationVersion':36},
-                {'ready':True,'authorized':True,'integrationVersion':36}]
+        states=[{'ready':True,'authorized':False,'integrationVersion':ADAPTER_VERSION},
+                {'ready':True,'authorized':True,'integrationVersion':ADAPTER_VERSION}]
         observed=[]
         def request(method,**params):
             if method=='status':observed.append(states.pop(0));return observed[-1]
@@ -38,7 +38,7 @@ class AppleUpgrade(TestCase):
             app=AppleWeb.__new__(AppleWeb)
             app.closed=False;app.enabled=True;app._start_engine=Mock()
             app.bridge=Mock(connected=True)
-            app.bridge.request.side_effect=lambda method,**params:{'ready':True,'authorized':True,'integrationVersion':36} if method=='status' else {}
+            app.bridge.request.side_effect=lambda method,**params:{'ready':True,'authorized':True,'integrationVersion':ADAPTER_VERSION} if method=='status' else {}
             with patch('apple_web.subprocess.run'),patch('apple_web.time.sleep'):
                 app._upgrade({'id':'i.library','catalogId':catalog,'authorized':True,'playing':True,'position':12})
             app.bridge.request.assert_any_call('play',kind='songs' if catalog else 'library-songs',id=catalog or 'i.library',position=12,paused=False)

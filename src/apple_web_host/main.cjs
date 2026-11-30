@@ -11,7 +11,7 @@ const {FlowDecks}=require('./flow.cjs');let flow=null;
 const {SpatialPlayback}=require('./spatial.cjs');let spatial=null;
 const yandex = process.env.EMBERBOX_WEB_SERVICE === 'yandex';
 const spotify = process.env.EMBERBOX_WEB_SERVICE === 'spotify';
-const integrationVersion = yandex?7:spotify?6:36;
+const integrationVersion = yandex?7:spotify?6:38;
 const service = yandex ? {title:'Yandex Music',origin:'https://music.yandex.ru/',
   url:'https://music.yandex.ru/',command:'emberboxYandexCommand',page:'yandex.js',error:'YANDEX_REQUEST_FAILED'} :
   spotify ? {title:'Spotify',origin:'https://open.spotify.com/',url:'https://open.spotify.com/',
@@ -144,7 +144,8 @@ async function command(win,request){
  if(browse&&browse===catalogueGeneration&&revision===spatial.revision)spatial.primeList(flow?.current||win,result);
  if(request.method==='status'){
   const value=flow?await flow.status()||result:result;
-  const merged=spatial?spatial.merge(flow?.current||win,value):value;
+  const window=flow?.current||win;
+  const merged=spatial?spatial.merge(window,{...value,audible:window.webContents.isCurrentlyAudible?.()===true},revision===spatial.revision):value;
   if(spatial)record({audioQuality:merged.audioQuality,spatial:merged.spatial,playing:merged.playing,position:merged.position,duration:merged.duration,hasTrack:!!merged.title});
   return merged;
  }
@@ -255,7 +256,7 @@ record({startupPhase:'starting'});
 app.whenReady().then(async()=>{
   record({startupPhase:'ready'});
   if (typeof session.defaultSession.setProxy === 'function')
-    await session.defaultSession.setProxy({mode:'system'});
+    await session.defaultSession.setProxy({mode:!yandex&&!spotify&&process.env.EMBERBOX_APPLE_PROXY_MODE==='direct'?'direct':'system'});
   if (components && typeof components.whenReady==='function') await components.whenReady();
   record({startupPhase:'components-ready'});
   const requests=session.defaultSession.webRequest;

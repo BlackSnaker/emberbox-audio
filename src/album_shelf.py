@@ -395,6 +395,9 @@ class RecordCue(Gtk.Overlay):
         self.started = self.last_frame = None
         self.tick = 0
         self.spin = 0.
+        self.needle = self.needle_drawn = 0.
+        self.needle_sample = None
+        self.needle_at = 0
         self.art = None
         self.hardware = None
         self.canvas = ShelfDrawing(self.paint)
@@ -505,7 +508,7 @@ class RecordCue(Gtk.Overlay):
 
     def paint(self, cr):
         self.renderer.paint(cr,self.canvas.get_allocated_width(),self.canvas.get_allocated_height(),
-                            self.progress,self.spin)
+                            self.progress,self.spin,self.needle)
 
     def prepare(self, album, pixels):
         self.clear()
@@ -541,7 +544,15 @@ class RecordCue(Gtk.Overlay):
         now = clock.get_frame_time()
         if self.landed and self.playing:
             if self.last_frame is not None:
-                self.spin = (self.spin+(now-self.last_frame)*3.49e-6)%math.tau
+                dt = max(0.,(now-self.last_frame)/1_000_000)
+                self.spin = (self.spin+dt*3.49)%math.tau
+                if self.needle_sample:
+                    elapsed,total,remaining = self.needle_sample
+                    projected = min(remaining,.85,max(0.,(now-self.needle_at)/1_000_000))
+                    goal = min(1.,(elapsed+projected)/total)
+                    if goal > self.needle:
+                        self.needle += (goal-self.needle)*-math.expm1(-dt/.24)
+                        self.redraw_needle()
             self.last_frame = now
             self.canvas.queue_draw_area(*self.renderer.label_damage(
                 self.canvas.get_allocated_width(),self.canvas.get_allocated_height()))
@@ -560,6 +571,24 @@ class RecordCue(Gtk.Overlay):
             self.tick = 0
             return False
         return True
+
+    def sync_needle(self, elapsed, total, remaining, playing):
+        sample = elapsed,total,remaining
+        first = self.needle_sample is None
+        if first or sample != self.needle_sample or playing != self.playing:
+            self.needle_sample = sample
+            self.needle_at = GLib.get_monotonic_time()
+        animations = self.get_settings().get_property('gtk-enable-animations')
+        if first or not animations or not playing:
+            self.needle = max(self.needle,min(1.,elapsed/total))
+            self.redraw_needle(force=True)
+
+    def redraw_needle(self, force=False):
+        difference = abs(self.needle-self.needle_drawn)
+        if difference >= .001 or force and difference > 0:
+            self.needle_drawn = self.needle
+            self.canvas.queue_draw_area(*self.renderer.arm_damage(
+                self.canvas.get_allocated_width(),self.canvas.get_allocated_height()))
 
     def set_playing(self, playing):
         if self.playing != playing:
@@ -580,7 +609,8 @@ class RecordCue(Gtk.Overlay):
         self.stop_clock()
         self.renderer.clear()
         self.art = None
-        self.progress = self.spin = 0.
+        self.progress = self.spin = self.needle = self.needle_drawn = 0.
+        self.needle_sample = None
         self.landed = self.armed = self.playing = False
         self.started = None
 
@@ -1244,5 +1274,23 @@ class AlbumRoom(AlbumShelf):
         service = self.service
         active = service.album_listening and self.source == service.host.source
         current = service.book.current(self.source) if active else None
-        self.update_cue(active,service.loading,state['playing'],
-                        bool(current and matches(current,state)),service.error)
+        confirmed = bool(current and matches(current,state))
+        if confirmed and not service.loading:
+            tracks = service.book.queues[self.source]
+            index = service.book.indices[self.source]
+            durations = [track['duration_ms']/1000 for track in tracks]
+            known = [duration for duration in durations if duration > 0]
+            typical = sum(known)/len(known) if known else 180.
+            durations[index] = durations[index] or state['duration'] or typical
+            durations = [duration or typical for duration in durations]
+            elapsed = max(0.,min(durations[index],state['position']))
+            self.cue.sync_needle(sum(durations[:index])+elapsed,sum(durations),
+                                 durations[index]-elapsed,state['playing'])
+        elif not active and self.playing_record and self.cue_seen_playing:
+            book,source,_,_ = self.playing_record
+            last = book.current(source)
+            if (last and book.indices[source]+1==len(book.queues[source]) and matches(last,state)
+                    and (state.get('ended') or not state['playing'] and state['duration']>0
+                         and state['position']>=state['duration']-.1)):
+                self.cue.sync_needle(1.,1.,0.,False)
+        self.update_cue(active,service.loading,state['playing'],confirmed,service.error)

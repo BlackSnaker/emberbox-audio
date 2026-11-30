@@ -1459,7 +1459,9 @@ class Widget:
             elif action in ('toggle','previous','next'):self.yandex_web.action('transport',action=action)
             return
         if self.apple_native():
-            if action == 'open' or (action == 'toggle' and not self.apple_web.state.get('title')):
+            state=self.apple_web.state
+            interrupted=(state.get('spatial') or {}).get('recovery')=='failed'
+            if action == 'open' or (action == 'toggle' and not state.get('title') and not interrupted):
                 self.show_apple_library()
             elif action in ('toggle','previous','next'):
                 self.apple_web.action('transport',action=action)

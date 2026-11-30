@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const host='https://audio-ssl.itunes.apple.com',requests=[],fetches=[];
 const key=n=>Buffer.from(Uint8Array.from({length:16},(_,i)=>i+n)).toString('base64');
-let noAtmos=false,heldSegment=null;
+let noAtmos=false,heldSegment=null,transientBody=false,advertiseAtmos=false;
 const files={
  '/master':()=>`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=768000,CODECS="${noAtmos?'mp4a.40.2':'ec-3'}"\neac3.m3u8?session=NEVER_EXPORT\n`,
  '/extended':()=>`#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1800000,CODECS="alac"\nlossless.m3u8?session=NEVER_EXPORT\n`,
@@ -10,7 +10,7 @@ const files={
  '/eac3.m3u8':()=>`#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT="com.widevine",URI="data:;base64,${key(0)}"\n#EXT-X-MAP:URI="audio.mp4",BYTERANGE="100@0"\n#EXT-X-KEY:METHOD=SAMPLE-AES,KEYFORMAT="com.widevine",URI="data:;base64,${key(1)}"\n#EXTINF:10,\n#EXT-X-BYTERANGE:20@100\naudio.mp4\n#EXT-X-ENDLIST\n`,
  '/certificate':()=>new Uint8Array([1,2,3]),'/audio.mp4':()=>Uint8Array.from({length:120},(_,i)=>i)
 };
-const music={isAuthorized:true,storefrontId:'us',api:{music:async(url)=>{assert.equal(url,'/v1/catalog/us/songs/789');return {data:{data:[{id:'789',attributes:{name:'Next song',artistName:'Example',durationInMillis:180000,playParams:{id:'789',kind:'song'},extendedAssetUrls:{enhancedHls:host+'/extended?session=NEVER_EXPORT'}}}]}};}},nowPlayingItem:{id:'123',privateToken:'NEVER_EXPORT'},
+const music={isAuthorized:true,storefrontId:'us',api:{music:async(url)=>{assert.equal(url,'/v1/catalog/us/songs/789');return {data:{data:[{id:'789',attributes:{name:'Next song',artistName:'Example',durationInMillis:180000,audioTraits:advertiseAtmos?['atmos','lossless']:[],playParams:{id:'789',kind:'song'},extendedAssetUrls:{enhancedHls:host+'/extended?session=NEVER_EXPORT'}}}]}};}},nowPlayingItem:{id:'123',privateToken:'NEVER_EXPORT'},
  _playbackController:{services:{store:{storekit:{hasMusicSubscription:async()=>true}}}},
  services:{assetResolver:{resolveCatalogSongAsset:async(item,options)=>{
   assert.equal(options.hlsEnhancedAsset,true);assert.equal(options.subscription,true);
@@ -22,7 +22,10 @@ const context=vm.createContext({location:{origin:'https://music.apple.com'},wind
  fetch:async(url,options)=>{
   fetches.push(String(url));
   const u=new URL(url);assert.equal(u.origin,host);assert.equal(options.credentials,'omit');
-  if(u.pathname==='/audio.mp4'&&options.headers.Range==='bytes=100-119'&&heldSegment)await heldSegment;
+  if(u.pathname==='/audio.mp4'&&options.headers.Range==='bytes=100-119'){
+   if(heldSegment)await heldSegment;
+   if(transientBody){transientBody=false;return {ok:false,status:503};}
+  }
   const file=files[u.pathname];assert(file,u.pathname);const raw=file();let bytes=typeof raw==='string'?new TextEncoder().encode(raw):raw;
   const range=options.headers.Range;let status=200;
   if(range){const m=/bytes=(\d+)-(\d+)/.exec(range);assert(m);bytes=bytes.slice(Number(m[1]),Number(m[2])+1);status=206;}
@@ -35,7 +38,8 @@ const call=params=>context.emberboxSpatialSource(params);
  assert.equal(prepared.segments.length,1);assert.equal(prepared.segments[0].keyIndex,1);
  assert.equal(prepared.licences.length,2);assert(!JSON.stringify(prepared).includes('NEVER_EXPORT'));
  const id=prepared.contextId;
- const first=await call({action:'segment',contextId:id,index:0,offset:0});
+ transientBody=true;const first=await call({action:'segment',contextId:id,index:0,offset:0});
+ assert(!transientBody,'A temporary CDN error should be retried once');
  assert.equal(first.total,120);assert.deepEqual(Buffer.from(first.data,'base64'),Buffer.from(Uint8Array.from({length:120},(_,i)=>i)));
  const rest=await call({action:'segment',contextId:id,index:0,offset:100});assert.equal(Buffer.from(rest.data,'base64').length,20);
  // A slow pre-seek segment must not overwrite the newly selected segment's
@@ -85,6 +89,14 @@ const call=params=>context.emberboxSpatialSource(params);
  assert.equal(lossless.licences[1].uri,'skd://itunes.apple.com/P123456789/s1/e1');
  assert(!JSON.stringify(lossless).includes('NEVER_EXPORT'));assert.equal(requests.length,count);
  await call({action:'close',contextId:lossless.contextId});
+ advertiseAtmos=true;
+ const missingAtmos=await call({action:'prepare',fresh:true,fairplay:true,allowStereo:true,kind:'songs',id:'789'});
+ assert.equal(missingAtmos.codec,'alac','A catalogue Atmos badge does not justify dropping to AAC when only ALAC is offered');
+ await call({action:'close',contextId:missingAtmos.contextId});
+ const originalLossless=files['/lossless.m3u8'];
+ files['/lossless.m3u8']=()=> '#EXTM3U';
+ await assert.rejects(call({action:'prepare',fresh:true,fairplay:true,allowStereo:true,kind:'songs',id:'789'}),/PREMIUM_UNAVAILABLE/);
+ files['/lossless.m3u8']=originalLossless;advertiseAtmos=false;
  // Browsing/hover primes the exact maximum-quality descriptor without a
  // decoder context, licence request or audio download, even with both decks
  // occupied. Playback still gets a fresh context and checks subscription.
@@ -107,6 +119,9 @@ const call=params=>context.emberboxSpatialSource(params);
  const spatial=await call({action:'prepare',fairplay:true,kind:'songs',id:'789'});
  assert.equal(spatial.codec,'eac3','Atmos retains priority over the optional stereo Lossless path');
  await call({action:'close',contextId:spatial.contextId});
+ const recoveredLossless=await call({action:'prepare',fairplay:true,kind:'songs',id:'789',preferLossless:true,fresh:true});
+ assert.equal(recoveredLossless.codec,'alac','An Atmos recovery can request the available ALAC instead of AAC');
+ await call({action:'close',contextId:recoveredLossless.contextId});
  const fetched=fetches.length;
  const replay=await call({action:'prepare',fairplay:true,kind:'songs',id:'789'});
  assert.equal(replay.codec,'eac3');assert.notEqual(replay.contextId,spatial.contextId);

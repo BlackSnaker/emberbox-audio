@@ -14,7 +14,7 @@ from source_picker import text
 from gui_session import systemd_environment
 
 ENGINE_CONFIG = CONFIG_DIR/'apple-engine.json'
-ADAPTER_VERSION = 36
+ADAPTER_VERSION = 38
 
 
 class AppleWeb:
@@ -143,6 +143,7 @@ class AppleWeb:
                        '--runtime',config['runtime'], '--cdm-module',config['cdm_module'],
                        '--profile',config.get('profile',str(CONFIG_DIR/'apple-web-profile')),
                        '--socket',str(self.bridge.path)]
+            if config.get('proxy_mode')=='direct':command.extend(('--proxy-mode','direct'))
             subprocess.run(['systemd-run','--user','--collect','--service-type=exec',
                             '--unit='+APP_ID+'-apple',*systemd_environment(),*command],check=True,
                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)

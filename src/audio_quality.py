@@ -59,14 +59,22 @@ def describe(state):
     if known and scene.get('bluetooth'):
         transport='Bluetooth'+(' · '+str(scene.get('codec')).upper().replace('_',' ') if scene.get('codec') else '')
         details.append(transport)
-    if spatial.get('enabled') and spatial.get('phase')=='preparing':
+    if spatial.get('recovery') in ('native','web'):
+        badge=text('Restoring audio…','Восстанавливаем звук…');known=False;name=''
+        details=[text('Resuming from the last playback position','Продолжаем с последней позиции')]
+    elif spatial.get('recovery')=='failed':
+        badge=text('Playback interrupted','Звук прервался');known=False;name=''
+        details=[text('Press Play to retry from this position','Нажми «Играть», чтобы продолжить с этого места')]
+    elif spatial.get('enabled') and spatial.get('phase')=='preparing':
         badge=text('Preparing audio…','Готовим звук…') if spatial.get('losslessAvailable') else text('Preparing Atmos…','Готовим Atmos…');known=False;name=''
         details=[text('Preparing the best available stream','Подготовка лучшего доступного потока')]
     elif spatial.get('enabled') and spatial.get('error'):
         reason=(text('Apple device limit reached.','Достигнут лимит устройств Apple.') if spatial['error']=='DEVICE_LIMIT'
             else text('Reconnect Apple Lossless in player settings.','Переподключи Apple Lossless в настройках плеера.') if spatial['error']=='SPATIAL_FAIRPLAY_SIGN_IN_REQUIRED'
             else text('Native playback is unavailable for this attempt.','Нативное воспроизведение в этой попытке недоступно.'))
-        policy=reason+' '+text('Standard playback restored.','Восстановлено обычное воспроизведение.')
+        policy=reason
+        if spatial.get('recovery')=='restored':
+            policy+=' '+text('Standard playback restored.','Восстановлено обычное воспроизведение.')
     return {'badge':badge,'known':known,'name':name,'details':' · '.join(details),'available':available,'policy':policy}
 
 

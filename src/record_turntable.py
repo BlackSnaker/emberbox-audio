@@ -18,11 +18,13 @@ LABEL_SIZE = 224
 SLEEVE_SIZE = 352
 PLATTER_X, PLATTER_Y, DISC_RADIUS = 460, 160, 80
 LABEL_RADIUS = DISC_RADIUS*.337
-RECORD_TILT = .454
+RECORD_TILT, DRAWN_TILT = .454, .64
 MODEL_PLATTER = (411.840,323.223)
 MODEL_SCALE = 82/306.800
 MODEL_PIVOT = (811.048,210.523)
 MODEL_REST = (710.208,418.477)
+MODEL_STYLUS = (582,432.2)
+RUNOUT_RADIUS = LABEL_RADIUS+6
 MODEL_FEET_X = (156,884)
 MODEL_FEET_Y = (397.25,672.98)
 CAIRO_BILINEAR = 4
@@ -103,6 +105,22 @@ def arm_asset():
 def model_point(point):
     return (PLATTER_X+(point[0]-MODEL_PLATTER[0])*MODEL_SCALE,
             PLATTER_Y+(point[1]-MODEL_PLATTER[1])*MODEL_SCALE)
+
+
+def groove_rotation(pivot, stylus, tilt, fraction):
+    """Map elapsed album time to a spiral radius, then solve the bearing angle."""
+    if fraction <= 0:
+        return 0.
+    arm_x,arm_y = stylus[0]-pivot[0],(stylus[1]-pivot[1])/tilt
+    center_x,center_y = PLATTER_X-pivot[0],(PLATTER_Y-pivot[1])/tilt
+    arm_length = math.hypot(arm_x,arm_y)
+    bearing_distance = math.hypot(center_x,center_y)
+    outer = math.hypot(arm_x-center_x,arm_y-center_y)
+    radius = outer+(RUNOUT_RADIUS-outer)*min(1.,fraction)
+    bearing_angle = math.atan2(center_y,center_x)
+    lead_angle = math.remainder(math.atan2(arm_y,arm_x)-bearing_angle,math.tau)
+    cosine = (arm_length**2+bearing_distance**2-radius**2)/(2*arm_length*bearing_distance)
+    return math.copysign(math.acos(max(-1.,min(1.,cosine))),lead_angle)-lead_angle
 
 
 class TurntablePaint:
@@ -409,26 +427,28 @@ class TurntablePaint:
         self.blit(cr, self.sleeve, -81, -81, 162, 162, SLEEVE_SIZE, SLEEVE_SIZE)
         c.cairo_restore(cr)
 
-    def paint_arm(self, cr, progress):
-        if self.arm and render_asset():
-            self.paint_arm_atlas(cr,progress)
+    def paint_arm(self, cr, progress, needle):
+        model = render_asset()
+        if self.arm and model:
+            self.paint_arm_atlas(cr,progress,needle)
             return
         c = self.c
         lift = (1-ease((progress-.94)/.06))*3.8
         sweep = ease((progress-.73)/.21)
-        if render_asset():
-            x,y = model_point(MODEL_PIVOT)
-            rest_x,rest_y = model_point(MODEL_REST)
-            rest_angle = math.atan2((rest_y-y)/RECORD_TILT,rest_x-x)
-            radius = math.hypot(rest_x-x,(rest_y-y)/RECORD_TILT)
-            angle = rest_angle+(2.02-rest_angle)*sweep
-            tip = (x+math.cos(angle)*radius,y+math.sin(angle)*radius*RECORD_TILT-lift)
-            tilt = math.atan2(tip[1]-y,tip[0]-x)
+        if model:
+            pivot,rest,lead = map(model_point,(MODEL_PIVOT,MODEL_REST,MODEL_STYLUS))
+            scale = RECORD_TILT
         else:
-            x,y,radius = 609,113,87
-            angle = 1.58+1.03*sweep
-            tip = (x+math.cos(angle)*radius,y+math.sin(angle)*radius-lift)
-            tilt = angle
+            pivot,rest,lead = (574,119),(592,191),(524,184)
+            scale = DRAWN_TILT
+        x,y = pivot
+        arm_x,arm_y = lead[0]-x,(lead[1]-y)/scale
+        radius = math.hypot(arm_x,arm_y)
+        rest_angle = math.atan2((rest[1]-y)/scale,rest[0]-x)
+        lead_angle = math.atan2(arm_y,arm_x)
+        angle = rest_angle+(lead_angle-rest_angle)*sweep+groove_rotation(pivot,lead,scale,needle)
+        tip = (x+math.cos(angle)*radius,y+math.sin(angle)*radius*scale-lift)
+        tilt = math.atan2(tip[1]-y,tip[0]-x)
         elbow = (x+(tip[0]-x)*.73+5, y+(tip[1]-y)*.67+4)
         arm = ((x, y), elbow, tip)
         lines(c, cr, tuple((px+1, py+3+lift*.44) for px, py in arm))
@@ -439,7 +459,7 @@ class TurntablePaint:
         outline(c, cr, (.60, .45, .30, 1), 3.3)
         lines(c, cr, tuple((px-.35, py-.62) for px, py in arm))
         outline(c, cr, (.99, .85, .60, .86), 1)
-        if not render_asset():
+        if not model:
             self.knob(cr, x, y, 9.4)
         c.cairo_save(cr)
         c.cairo_translate(cr, *tip)
@@ -450,7 +470,7 @@ class TurntablePaint:
         outline(c, cr, (*AMBER, .93), 1.2)
         c.cairo_restore(cr)
 
-    def paint_arm_atlas(self, cr, progress):
+    def paint_arm_atlas(self, cr, progress, needle):
         c,layout = self.c,self.arm_layout
         count,columns = layout['count'],layout['columns']
         width,height = layout['width'],layout['height']
@@ -458,6 +478,15 @@ class TurntablePaint:
         index = int(position)
         blend = position-index
         c.cairo_save(cr)
+        if needle > 0:
+            # Rotate in the plane of the record around the fixed tonearm bearing.
+            pivot = model_point(MODEL_PIVOT)
+            rotation = groove_rotation(pivot,model_point(MODEL_STYLUS),RECORD_TILT,needle)
+            c.cairo_translate(cr,*pivot)
+            c.cairo_scale(cr,1,RECORD_TILT)
+            c.cairo_rotate(cr,rotation)
+            c.cairo_scale(cr,1,1/RECORD_TILT)
+            c.cairo_translate(cr,-pivot[0],-pivot[1])
         c.cairo_translate(cr,*model_point((layout['x'],layout['y'])))
         scale = MODEL_SCALE/layout['density']
         c.cairo_scale(cr,scale,scale)
@@ -535,8 +564,13 @@ class TurntablePaint:
 
     def label_damage(self, width, height):
         radius = LABEL_RADIUS+3
-        return self.damage(width,height,PLATTER_X-radius,PLATTER_Y-radius*RECORD_TILT,
-                           PLATTER_X+radius,PLATTER_Y+radius*RECORD_TILT)
+        tilt = RECORD_TILT if render_asset() else DRAWN_TILT
+        return self.damage(width,height,PLATTER_X-radius,PLATTER_Y-radius*tilt,
+                           PLATTER_X+radius,PLATTER_Y+radius*tilt)
+
+    def arm_damage(self, width, height):
+        # Include the bearing and the full projected sweep.
+        return self.damage(width,height,440,92,626,206)
 
     def damage(self, width, height, left, top, right, bottom):
         x, y, scale = self.viewport(width,height)
@@ -570,10 +604,10 @@ class TurntablePaint:
         arc = math.sin(math.pi*flight)
         return (150+120*pull+(PLATTER_X-270)*flight,
                 145+(PLATTER_Y-145)*flight-57*arc,
-                1-(1-(RECORD_TILT if render_asset() else .64))*flight-.27*arc,
+                1-(1-(RECORD_TILT if render_asset() else DRAWN_TILT))*flight-.27*arc,
                 -.072*(1-flight)-.12*arc, arc, flight)
 
-    def paint(self, cr, width, height, progress, spin=0.):
+    def paint(self, cr, width, height, progress, spin=0., needle=0.):
         if width <= 1 or height <= 1:
             return
         if not self.stage:
@@ -597,7 +631,7 @@ class TurntablePaint:
         if flight >= 1:
             self.spindle(cr, PLATTER_X, PLATTER_Y)
         self.paint_sleeve(cr)
-        self.paint_arm(cr, progress)
+        self.paint_arm(cr,progress,needle)
         if not render_asset():
             glow = .35+.65*ease((progress-.82)/.18)
             for radius, opacity in ((8, .09), (5, .21), (2.6, .96)):

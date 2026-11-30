@@ -6,9 +6,10 @@ const {Scenes,signature}=require('./scene.cjs');
 const {validateEQ,validatePoint}=require('./flow_eq.cjs');
 const {Waveforms}=require('./waveforms.cjs');
 const source=fs.readFileSync(path.join(__dirname,'spatial_source.js'),'utf8');
+const STALL_MS=10000, NATIVE_RETRY_MS=12000, WEB_RECOVERY_MS=14000;
 const errors=new Set(['SIGN_IN_REQUIRED','SUBSCRIPTION_REQUIRED','DEVICE_LIMIT','INVALID_ARGUMENTS',
  'SPATIAL_NETWORK','SPATIAL_SOURCE_LIMIT','SPATIAL_SOURCE_UNSUPPORTED','SPATIAL_NO_ATMOS_ASSET',
- 'SPATIAL_LICENSE_REJECTED','SPATIAL_STALE_CONTEXT','SPATIAL_BUSY','SPATIAL_CANCELLED']);
+ 'SPATIAL_LICENSE_REJECTED','SPATIAL_PREMIUM_UNAVAILABLE','SPATIAL_STALE_CONTEXT','SPATIAL_BUSY','SPATIAL_CANCELLED']);
 async function sourceRequest(win,params){
  if(!win||win.isDestroyed()||!win.webContents.getURL().startsWith('https://music.apple.com/'))throw Error('SIGN_IN_REQUIRED');
  const result=await win.webContents.executeJavaScript('(async()=>{'+source+';try{return {result:await emberboxSpatialSource('+JSON.stringify(params)+')}}catch(e){return {error:'+JSON.stringify([...errors])+'.includes(e.message)?e.message:"SPATIAL_SOURCE_UNSUPPORTED",appleStatus:Number.isInteger(e.appleStatus)?e.appleStatus:null}}})()');
@@ -27,21 +28,23 @@ function runtime(){
 class SpatialPlayback {
  constructor(page,cancelFlow){
   this.page=page;this.cancelFlow=cancelFlow;this.source=sourceRequest;this.session=null;
-  this.blocked=new Set();this.error='';this.revision=0;this.generation=0;
+  this.blocked=new Set();this.error='';this.revision=0;this.generation=0;this.recovery=null;
   this.waves=new Waveforms(this);this.scenes=new Scenes(process.env.EMBERBOX_SPATIAL_CONFIG);this.enabled=this.scenes.enabled;
  }
  info(){const r=this.session;return {enabled:this.enabled,available:!!runtime(),losslessAvailable:!!fairplayRuntime(),fastSwitch:true,fastSeek:true,seeking:!!r?.seeking,seekStage:r?.active.seekStage||'',phase:r?.state.phase||'idle',error:this.error,switching:!!r?.manual,switchError:this.switchError||null,
+  stage:r?.stage||'',selectedCodec:r?.active.prepared?.codec||'',lastFailure:this.lastFailure||'',
+  recovery:this.recovery?.phase||(r?.restarting&&r.state.phase==='preparing'?'native':''),recoveryToken:this.recovery?.token,recoveryError:this.recovery?.error||'',
   flow:r&&(r.transition||!r.standby&&r.decks.filter(Boolean).length>1)?'mixing':r?.standby?.ready?'ready':r?.standby?'preparing':'idle',flowError:this.flowError||'',workerExit:this.workerExit||null,fragment:this.fragmentDebug||null,mix:this.mixDebug||null,switchTiming:this.switchTiming||null,
   scene:{...this.scenes.snapshot(),headphoneStatus:r?.headphoneStatus||null,changing:!!(r?.scenePending||r?.seeking)}};}
  async configure(enabled){
   if(!enabled)this.waves.cancel();
   if(typeof enabled!=='boolean')throw Error('INVALID_ARGUMENTS');
   if(enabled&&!runtime())throw Error('SPATIAL_SETUP_REQUIRED');
-  this.enabled=enabled;this.blocked.clear();this.error='';this.switchError=null;
+  this.clearRecovery();this.enabled=enabled;this.blocked.clear();this.error='';this.switchError=null;
   this.scenes.save(enabled);
   if(!enabled)await this.stop(true);return this.info();
  }
- matches(metadata,state){return String(metadata.id||'')===String(state.id||'')||!!metadata.catalogId&&String(metadata.catalogId)===String(state.catalogId||'');}
+ matches(metadata,state){return [metadata.id,metadata.catalogId].some(id=>id&&[state.id,state.catalogId].some(value=>value&&String(id)===String(value)));}
  applyScene(){
   const r=this.session;if(!r)return;
   const scene=this.scenes.render();
@@ -58,30 +61,41 @@ class SpatialPlayback {
   if(!r.mixer||r.headphoneKey===key)return;
   r.headphoneKey=key;this.send(r.mixer,{type:'headphones',scene});
  }
- merge(win,state){
+ merge(win,state,allowTakeover=true){
   const id=String(state.id||state.catalogId||'');let r=this.session;
   if(r?.scenePending)this.applyScene();
+  const recovery=this.recovery;
+  if(recovery){
+   if(recovery.phase==='web'&&recovery.ready&&state.audible===true&&state.playing&&this.matches(recovery.metadata,state)&&
+      state.position>recovery.position+.15){
+    clearTimeout(recovery.timer);recovery.phase='restored';
+   }
+   if(['web','failed'].includes(recovery.phase))return {...state,...recovery.metadata,position:recovery.position,
+    playing:false,ended:false,audioQuality:{},emberFlow:false,spatial:this.info()};
+  }
   if(r&&this.matches(r.active.metadata,state))r.synchronizing=false;
   // A paused MusicKit queue may retain the previous nowPlayingItem. The native
   // output owns its metadata until an explicit command or new web playback.
-  if(r&&state.playing&&!this.matches(r.active.metadata,state)){this.stop(false).catch(()=>{});r=null;}
-  if(!r&&this.enabled&&state.playing&&state.authorized&&id&&(state.availableFormats?.includes('dolby-atmos')||fairplayRuntime())&&!this.blocked.has(id)&&runtime()){
+  if(allowTakeover&&r&&(!r.synchronizing||Date.now()>r.syncUntil)&&state.playing&&!this.matches(r.active.metadata,state)){this.stop(false).catch(()=>{});r=null;}
+  if(allowTakeover&&!r&&this.enabled&&state.playing&&state.authorized&&id&&(state.availableFormats?.includes('dolby-atmos')||fairplayRuntime())&&![id,state.catalogId].some(value=>this.blocked.has(String(value)))&&runtime()){
    this.begin(win,state);r=this.session;
   }
   return {...state,...(r?{...r.active.metadata,position:r.state.position,
    playing:r.paused?false:r.state.phase==='preparing'?true:r.state.playing,
-   audioQuality:r.active.quality||state.audioQuality,ended:r.state.phase==='ended',emberFlow:!!r.active.quality&&r.state.phase!=='preparing',emberBeatSync:false}:{}),spatial:this.info()};
+   audioQuality:r.active.quality||{},ended:r.state.phase==='ended',emberFlow:!!r.active.quality&&r.state.phase!=='preparing',emberBeatSync:false}:{}),spatial:this.info()};
  }
- begin(win,metadata,position=metadata.position,paused=false){
+ begin(win,metadata,position=metadata.position,paused=false,{restarting=false,requiredQuality=null,preferLossless=false}={}){
   const deck={metadata:{...metadata},slot:0,generation:++this.generation,requestKey:'native-'+(++this.generation),scene:this.scenes.render(),quality:null,ready:false,context:null,child:null};
   const nativeRuntime=runtime();
-  const r={win,nativeRuntime,rate:nativeRuntime?.fairplay?192000:48000,active:deck,decks:[deck,null],standby:null,mixer:null,paused,
+  const r={win,nativeRuntime,restarting,preferLossless,requiredQuality,stage:'opening-output',synchronizing:true,syncUntil:Date.now()+(restarting?NATIVE_RETRY_MS:25000),rate:nativeRuntime?.fairplay?192000:48000,active:deck,decks:[deck,null],standby:null,mixer:null,paused,
    state:{phase:'preparing',position:Number(position)||0,playing:!paused},lastAdvance:Date.now(),flowRevision:0,preparation:Promise.resolve(),idle:[null,null]};
   this.session=r;this.error='';this.switchError=null;this.workerHint='';this.workerExit=null;this.fragmentDebug=null;
   this.blocked.add(String(metadata.id));if(this.blocked.size>32)this.blocked.delete(this.blocked.values().next().value);
-  r.stall=setInterval(()=>{if(this.session===r&&r.active.quality&&!r.paused&&r.state.phase!=='ended'&&Date.now()-r.lastAdvance>15000)this.failed(r,'SPATIAL_BUFFER_TIMEOUT');},1000);
-  r.watchdog=setTimeout(()=>{if(this.session===r&&!r.active.quality)this.failed(r,'SPATIAL_START_TIMEOUT');},25000);
+  r.stall=setInterval(()=>{if(this.session===r&&r.active.quality&&!r.paused&&r.state.phase!=='ended'&&Date.now()-r.lastAdvance>STALL_MS)this.failed(r,'SPATIAL_BUFFER_TIMEOUT');},1000);
+  r.watchdog=setTimeout(()=>{if(this.session===r&&r.state.phase==='preparing')this.failed(r,'SPATIAL_START_TIMEOUT');},
+   restarting?NATIVE_RETRY_MS:25000);
   this.load(r).catch(e=>this.failed(r,errors.has(e.message)?e.message:'SPATIAL_PLAYBACK_FAILED'));
+  return r;
  }
  spawn(file,stdio,rate=48000){return spawn(process.env.EMBERBOX_SPATIAL_PYTHON,[file],{stdio,
   env:{...process.env,PYTHONUNBUFFERED:'1',PYTHONFAULTHANDLER:'1',EMBERBOX_SPATIAL_RATE:String(rate),RAYON_NUM_THREADS:'2',OMP_NUM_THREADS:'1',OPENBLAS_NUM_THREADS:'1',MKL_NUM_THREADS:'1'}});}
@@ -157,9 +171,11 @@ class SpatialPlayback {
   this.send(mixer,{type:'pause',paused:r.paused});
   const metadata=r.active.metadata,id=/^\d{1,20}$/.test(String(metadata.catalogId||''))?metadata.catalogId:metadata.id;
   const kind=String(id).startsWith('i.')?'library-songs':'songs',prime=this.primeJob;
-  if(prime?.win===r.win&&prime.id===id&&prime.kind===kind)await prime.promise.catch(()=>{});
+  r.stage='selecting-format';
+  if(!r.restarting&&prime?.win===r.win&&prime.id===id&&prime.kind===kind)await prime.promise.catch(()=>{});
   if(this.session!==r)return;
-  await this.loadDeck(r,r.active,await this.source(r.win,{action:'prepare',requestKey:r.active.requestKey,id,kind,allowStereo:true,fairplay:!!r.nativeRuntime?.fairplay}),r.state.position);
+  await this.loadDeck(r,r.active,await this.source(r.win,{action:'prepare',requestKey:r.active.requestKey,id,kind,allowStereo:true,fairplay:!!r.nativeRuntime?.fairplay,
+   preferLossless:r.preferLossless,fresh:r.restarting}),r.state.position);
  }
  async loadDeck(r,deck,prepared,position=0){
   deck.scene=this.scenes.render();
@@ -167,7 +183,7 @@ class SpatialPlayback {
   if(this.session!==r||!r.decks.includes(deck)){this.source(r.win,{action:'close',contextId:deck.context}).catch(()=>{});return;}
   if(deck===r.active&&Number.isFinite(r.pendingSeek)){position=r.pendingSeek;delete r.pendingSeek;}
   if(deck===r.active){
-   deck.metadata=prepared.metadata;
+   r.stage='decoding';deck.metadata=prepared.metadata;
    this.page(r.win,{method:'play',params:{kind:String(prepared.metadata.id).startsWith('i.')?'library-songs':'songs',id:prepared.metadata.id,native:true,metadata:prepared.metadata}}).catch(()=>{});
   }
   this.send(r.mixer,{type:'slot',slot:deck.slot,generation:deck.generation,position,preroll:deck.manual?.16:2});
@@ -226,13 +242,13 @@ class SpatialPlayback {
     if(q.renderer==='openjoc-speakers'&&![20,30,40].includes(q.speakerAngle))return;
     deck.quality={codec:'eac3',variant:'dolby-atmos',evidence:'decoder',renderer:q.renderer,sampleRate:48000,channels:2,
      ...(q.renderer==='openjoc-speakers'?{speakerAngle:q.speakerAngle}:{hrtfPreset:q.hrtfPreset===1?1:0}),...(r.rate!==48000?{outputSampleRate:r.rate}:{})};
-    if(deck===r.active){clearTimeout(r.watchdog);r.lastAdvance=Date.now();}
+    if(deck===r.active)r.lastAdvance=Date.now();
    }else if(q?.codec==='aac'&&q.evidence==='decoder'&&[44100,48000,32000,24000].includes(q.sampleRate)&&q.outputSampleRate===r.rate&&q.channels===2){
     deck.quality={codec:'aac',evidence:'decoder',sampleRate:q.sampleRate,channels:2,outputSampleRate:r.rate};
-    if(deck===r.active){clearTimeout(r.watchdog);r.lastAdvance=Date.now();}
+    if(deck===r.active)r.lastAdvance=Date.now();
    }else if(q?.codec==='alac'&&q.evidence==='decoder'&&[44100,48000,88200,96000,176400,192000].includes(q.sampleRate)&&[16,20,24].includes(q.bitDepth)&&q.outputSampleRate===r.rate&&q.channels===2&&r.nativeRuntime?.fairplay){
     deck.quality={codec:'alac',evidence:'decoder',sampleRate:q.sampleRate,bitDepth:q.bitDepth,channels:2,outputSampleRate:r.rate};
-    if(deck===r.active){clearTimeout(r.watchdog);r.lastAdvance=Date.now();}
+    if(deck===r.active)r.lastAdvance=Date.now();
    }
   }else if(value.type==='decoded-end'){
    if(Number.isSafeInteger(value.frames)&&value.frames>=0)this.send(r.mixer,{type:'end',slot:deck.slot,generation:deck.generation,frames:value.frames});
@@ -253,15 +269,17 @@ class SpatialPlayback {
   if(value.type==='ready'&&deck?.generation===value.generation){deck.ready=true;deck.readyAt=Date.now();}
   else if(value.type==='state'&&deck===r.active&&(value.generation===undefined?!r.seeking:value.generation===deck.generation)){
    if(Array.isArray(value.buffers))this.mixDebug={buffers:value.buffers.slice(0,2).map(row=>Array.isArray(row)?row.slice(0,4).map(v=>Number.isSafeInteger(v)?v:0):[]),frame:Number.isSafeInteger(value.mixFrame)?value.mixFrame:0,played:Number.isSafeInteger(value.playedFrame)?value.playedFrame:0,paused:value.paused===true,fade:Array.isArray(value.fade)?value.fade.slice(0,2).map(v=>Number.isSafeInteger(v)?v:0):[]};
-   if(Number.isFinite(value.position)&&value.position>=0&&value.position<=Number(deck.metadata.duration||0)+1){
+   if(Number.isFinite(value.position)&&value.position>=0&&(!deck.metadata.duration||value.position<=Number(deck.metadata.duration)+1)){
     if(value.position>r.state.position+.05)r.lastAdvance=Date.now();r.state.position=value.position;}
    if(['preparing','playing','ended'].includes(value.phase))r.state.phase=value.phase;
    r.state.playing=value.playing===true;
    if(r.seeking&&value.seeking===false){r.seeking=false;clearTimeout(r.seekTimer);}
-   if(r.nativeOnly&&value.phase==='playing'&&!value.seeking){r.nativeOnly=false;r.requiredQuality=null;}
+   if(value.phase==='playing'&&!value.seeking){
+    r.stage='output';clearTimeout(r.watchdog);r.nativeOnly=false;r.requiredQuality=null;
+   }
   }else if(value.type==='flow-started'&&deck&&deck===r.standby&&r.transition?.key===value.key){
    this.blocked.add(String(deck.metadata.id));if(this.blocked.size>32)this.blocked.delete(this.blocked.values().next().value);
-   r.active=deck;r.standby=null;r.synchronizing=true;r.state={phase:'playing',position:deck.position||0,playing:!r.paused};r.lastAdvance=Date.now();
+   r.active=deck;r.standby=null;r.restarting=false;r.synchronizing=true;r.syncUntil=Date.now()+3000;r.state={phase:'playing',position:deck.position||0,playing:!r.paused};r.lastAdvance=Date.now();
    const pending=r.transition;r.transition=null;clearTimeout(pending?.timer);
    if(pending?.manual)this.switchTiming={...deck.timing,reusedDeck:pending.manual.reusedDeck===true,reusedHost:deck.reusedHost===true,
     readyMs:Math.max(0,(deck.readyAt||Date.now())-pending.manual.started),audibleMs:Date.now()-pending.manual.started};
@@ -270,6 +288,10 @@ class SpatialPlayback {
    // Keep the website's metadata in step without setQueue/play: that would
    // start a second AAC/DRM pipeline just to describe our existing PCM output.
    this.page(r.win,{method:'play',params:{kind:deck.kind,id:deck.requestedId,native:true,metadata:deck.metadata}}).catch(()=>{});
+  }else if(value.type==='flow-rejected'&&r.transition&&r.transition.key===value.key){
+   const pending=r.transition;r.transition=null;clearTimeout(pending.timer);
+   if(r.standby)this.dropDeck(r,r.standby);
+   pending.reject(Error('FLOW_NOT_READY'));
   }else if(value.type==='released'&&deck?.generation===value.generation&&deck!==r.active)this.dropDeck(r,deck);
   else if(value.type==='error'){
    if(/^[A-Za-z _-]{1,60}$/.test(value.hint||''))this.mixDebug={...this.mixDebug,lastError:value.hint};
@@ -280,7 +302,7 @@ class SpatialPlayback {
   if(this.session!==r)return;
   if(r.idle[deck.slot]===deck){r.idle[deck.slot]=null;this.destroyWorker(deck);return;}
   if(!r.decks.includes(deck))return;
-  if(deck===r.active||r.transition){this.failed(r,code);return;}
+  if(deck===r.active||r.transition&&deck===r.standby){this.failed(r,code);return;}
   if(deck.reusedHost&&!deck.retried&&deck.prepared&&['SPATIAL_LICENSE_REJECTED','SPATIAL_FAIRPLAY_SIGN_IN_REQUIRED'].includes(code)){
    deck.retried=true;deck.ready=false;deck.quality=null;this.destroyWorker(deck);
    this.loadDeck(r,deck,deck.prepared,deck.position||0).catch(()=>this.deckFailed(r,deck,'SPATIAL_PLAYBACK_FAILED'));return;
@@ -442,22 +464,61 @@ class SpatialPlayback {
   throw Error('INVALID_ARGUMENTS');
  }
  async failed(r,code){
-  if(this.session!==r)return;this.error=code;
-  // A failed warm seek gets one native retry at the chosen position. Never
-  // hide it by playing the browser's lower-quality AAC version instead.
-  if(r.seeking&&r.active.quality&&!r.nativeOnly){
-   const metadata=r.active.metadata,position=r.state.position,paused=r.paused,required=r.active.quality;
+  if(this.session!==r)return;
+  this.error=this.lastFailure=code;
+  const {metadata,quality,prepared}=r.active,{position,phase}=r.state;
+  const seekQuality=r.seeking&&quality&&!r.nativeOnly?quality:r.requiredQuality;
+  const chosen=r.manual,standby=chosen&&r.standby?.requestedId===chosen.id?r.standby:null;
+  const target=chosen?(standby?.metadata||{id:chosen.id,catalogId:chosen.kind==='songs'?chosen.id:''}):metadata;
+  const targetPosition=chosen?chosen.position:position;
+  const codec=chosen?standby?.prepared?.codec:prepared?.codec||quality?.codec;
+  const canRetry=!['SIGN_IN_REQUIRED','SUBSCRIPTION_REQUIRED','DEVICE_LIMIT','SPATIAL_FAIRPLAY_SIGN_IN_REQUIRED'].includes(code);
+  if(!r.restarting&&canRetry&&(seekQuality||!r.paused&&phase!=='ended')){
    const stopping=this.stop(false),revision=this.revision;await stopping;
    if(this.session||this.revision!==revision)return;
-   this.begin(r.win,metadata,position,paused);this.session.nativeOnly=true;this.session.requiredQuality=required;return;
+   const preferLossless=!seekQuality&&!!r.nativeRuntime?.fairplay&&['eac3','alac'].includes(codec);
+   const retry=this.begin(r.win,target,targetPosition,r.paused,{restarting:true,requiredQuality:seekQuality||null,preferLossless});
+   if(seekQuality)retry.nativeOnly=true;
+   return;
   }
-  await this.stop(!r.nativeOnly).catch(()=>{});
+  if(phase==='ended'){await this.stop(false);return;}
+  // A known AAC-only track can use MusicKit. An unknown or premium source
+  // must keep its position and offer a retry instead of quietly downgrading.
+  const knownStereo=codec==='aac'&&!r.preferLossless&&!target.availableFormats?.some(v=>['dolby-atmos','lossless','hi-res-lossless'].includes(v));
+  await this.recoverOnWeb(r,target,targetPosition,knownStereo&&!r.requiredQuality&&!r.paused);
+ }
+ playbackId(metadata){
+  return String(/^\d{1,20}$/.test(String(metadata.catalogId||''))?metadata.catalogId:metadata.id||'');
+ }
+ clearRecovery(){
+  clearTimeout(this.recovery?.timer);this.recovery=null;
+ }
+ async recoverOnWeb(r,metadata,position,playOnWeb){
+  const stopping=this.stop(false),revision=this.revision;await stopping;
+  if(this.session||this.revision!==revision||r.win.isDestroyed())return;
+  const id=this.playbackId(metadata);
+  if(!/^\w[\w.-]{0,199}$/.test(id))return;
+  this.blocked.add(id);
+  if(this.blocked.size>32)this.blocked.delete(this.blocked.values().next().value);
+  const {title,artist,album,image,duration,catalogId}=metadata;
+  const recovery=this.recovery={phase:playOnWeb?'web':'failed',token:revision,ready:false,metadata:{id,catalogId,title,artist,album,image,duration},position};
+  if(!playOnWeb)return;
+  const fail=(error='TIMEOUT')=>{
+   if(this.recovery!==recovery||recovery.phase!=='web')return;
+   clearTimeout(recovery.timer);recovery.phase='failed';recovery.error=/^[A-Z_]{1,48}$/.test(error)?error:'APPLE_REQUEST_FAILED';
+  };
+  recovery.timer=setTimeout(fail,WEB_RECOVERY_MS);recovery.timer.unref();
+  const recoveryDeadline=Date.now()+WEB_RECOVERY_MS;
+  try{
+   const result=await this.page(r.win,{method:'play',params:{kind:id.startsWith('i.')?'library-songs':'songs',id,position,recoveryDeadline}});
+   if(result?.playing===true)recovery.ready=true;else fail('PLAYBACK_NOT_CONFIRMED');
+  }catch(error){fail(error.message);}
  }
  async restore(r,revision){
   if(r.win.isDestroyed())return;const deck=r.active,current=await this.page(r.win,{method:'status',params:{}});
   if(revision!==this.revision||this.session||current.playing&&!r.synchronizing&&!this.matches(deck.metadata,current))return;
-  const id=/^\d{1,20}$/.test(String(deck.metadata.catalogId||''))?deck.metadata.catalogId:deck.metadata.id;
-  await this.page(r.win,{method:'play',params:{kind:String(id).startsWith('i.')?'library-songs':'songs',id,
+  const id=this.playbackId(deck.metadata);
+  await this.page(r.win,{method:'play',params:{kind:id.startsWith('i.')?'library-songs':'songs',id,
    position:r.state.position,paused:r.paused||r.state.phase==='ended'}});
  }
  async stop(restore=false){
@@ -466,7 +527,7 @@ class SpatialPlayback {
   const r=this.session;if(!r)return;this.session=null;const revision=++this.revision;
   clearTimeout(r.watchdog);clearTimeout(r.seekTimer);clearInterval(r.stall);r.flowRevision++;
   clearTimeout(r.transition?.timer);r.transition?.reject(Error('FLOW_CANCELLED'));r.transition=null;
-  for(const deck of [...r.decks])if(deck)this.dropDeck(r,deck);
+  for(const deck of new Set([...r.decks,r.standby]))if(deck)this.dropDeck(r,deck);
   for(const deck of r.idle)if(deck)this.destroyWorker(deck);r.idle=[null,null];
   if(r.mixer){this.send(r.mixer,{type:'stop'});r.mixer.kill('SIGTERM');}
   if(restore)await this.restore(r,revision);
@@ -481,7 +542,14 @@ class SpatialPlayback {
   }
   if(request.method==='spatial'&&request.params?.operation==='formats')return this.source(win,{action:'inspect',id:request.params.id,kind:request.params.kind,enhanced:request.params.enhanced,extended:request.params.extended,encryption:request.params.encryption,fairplayMetadata:request.params.fairplayMetadata});
   if(request.method==='spatial'&&request.params?.operation==='prime')return this.prime(win,request.params);
-  if(['play','transport','seek','enable','spatial'].includes(request.method))this.revision++;
+  if(['play','transport','seek','enable','spatial'].includes(request.method)){
+   const recovery=this.recovery;
+   this.revision++;this.clearRecovery();
+   if(recovery?.phase==='failed'&&request.method==='transport'&&['toggle','resume'].includes(request.params?.action)){
+    const id=recovery.metadata.id,params={id,kind:id.startsWith('i.')?'library-songs':'songs',position:recovery.position};
+    return await this.intercept(win,{method:'play',params})??await this.page(win,{method:'play',params});
+   }
+  }
   if(request.method==='spatial')return this.configure(request.params?.enabled);
   const r=this.session,p=request.params||{};
   if(request.method==='play'&&p.webFallback===true&&['songs','library-songs'].includes(p.kind)&&/^\w[\w.-]{0,199}$/.test(String(p.id))){
@@ -490,6 +558,10 @@ class SpatialPlayback {
    const stopping=this.stop(false),revision=this.revision;
    await stopping;
    if(this.session||this.revision!==revision)return {ok:true,superseded:true};
+   if(this.enabled&&runtime()){
+    this.begin(win,{id:String(p.id),catalogId:p.kind==='songs'?String(p.id):''},Math.max(0,Number(p.position)||0),false,{restarting:true});
+    return {ok:true,preparing:true};
+   }
    this.blocked.add(String(p.id));
    if(this.blocked.size>32)this.blocked.delete(this.blocked.values().next().value);
    return null;

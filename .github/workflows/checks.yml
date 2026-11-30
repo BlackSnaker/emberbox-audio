@@ -263,3 +263,83 @@ jobs:
           EMBERBOX_LANGUAGE=ru GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/scene_smoke.py
       - name: Silent motion artwork
         run: GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/motion_smoke.py
+  build-linux-release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'BlackSnaker/emberbox-audio'
+    needs: [smoke, installer, quest, quest-android]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Build the Linux bundles from the checked tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version=$(cat VERSION)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+          test "$RELEASE_TAG" = "v$version"
+          git merge-base --is-ancestor HEAD origin/main
+          python3 tools/build_release.py --ref HEAD --output release
+          cp "docs/releases/$version.md" release/RELEASE-NOTES.md
+          (cd release && sha256sum --check SHA256SUMS.txt)
+          mkdir -p "$RUNNER_TEMP/ember-tar" "$RUNNER_TEMP/ember-zip"
+          tar -xzf "release/emberbox-audio-$version-linux.tar.gz" -C "$RUNNER_TEMP/ember-tar"
+          unzip -q "release/emberbox-audio-$version-linux.zip" -d "$RUNNER_TEMP/ember-zip"
+          diff -qr "$RUNNER_TEMP/ember-tar" "$RUNNER_TEMP/ember-zip"
+          (
+            cd "$RUNNER_TEMP/ember-tar/emberbox-audio-$version"
+            test -x install.sh
+            bash install.sh --help
+          )
+      - uses: actions/upload-artifact@v7
+        with:
+          name: emberbox-linux-release
+          path: release/
+          if-no-files-found: error
+  publish-linux-release:
+    needs: build-linux-release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: emberbox-linux-release
+          path: release
+      - name: Publish the verified Linux archives
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version=${RELEASE_TAG#v}
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]
+          git_commit=$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)
+          grep -Fx "Git commit: $git_commit" BUILD-INFO.txt
+          grep -Fx "Version: $version" BUILD-INFO.txt
+          sha256sum --check SHA256SUMS.txt
+
+          assets=("emberbox-audio-$version-linux.tar.gz" "emberbox-audio-$version-linux.zip" SHA256SUMS.txt BUILD-INFO.txt)
+          expected=$(printf '%s\n' "${assets[@]}" | sort)
+          title=$(sed -n 's/^# //p' RELEASE-NOTES.md | head -n 1)
+          test -n "$title"
+          if [[ "$version" == *-rc.* ]]; then
+            release_flags=(--prerelease --latest=false)
+            prerelease=true
+          else
+            release_flags=(--latest)
+            prerelease=false
+          fi
+          if ! gh release view "$RELEASE_TAG" --json isDraft >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "$title" \
+              --notes-file RELEASE-NOTES.md "${release_flags[@]}" "${assets[@]}"
+          fi
+          actual=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' | sort)
+          test "$actual" = "$expected"
+          if [[ $(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft) == true ]]; then
+            gh release edit "$RELEASE_TAG" --draft=false "${release_flags[@]}"
+          fi
+          test "$(gh release view "$RELEASE_TAG" --json isPrerelease --jq .isPrerelease)" = "$prerelease"
+          gh release view "$RELEASE_TAG" --json url --jq .url

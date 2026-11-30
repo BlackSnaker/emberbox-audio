@@ -420,6 +420,7 @@ async function emberboxAppleCommand(request) {
     return {items:(result.results?.[types]?.data || []).map(item),next:null};
   }
   if (request.method === 'transport') {
+    window.__emberboxPlaybackIntent={};
     const action = params.action;
     if (!['pause','resume','toggle','next','previous'].includes(action)) throw Error('Invalid request');
     if (action !== 'pause' && window.__emberboxPlaybackAllowed === false) return {paused:true};
@@ -438,6 +439,7 @@ async function emberboxAppleCommand(request) {
     return {ok:true};
   }
   if (request.method === 'seek') {
+    window.__emberboxPlaybackIntent={};
     const position = Number(params.position);
     if (!Number.isFinite(position) || position < 0) throw Error('Invalid request');
     if (window.__emberboxRestorePosition>0) {window.__emberboxRestorePosition=position;return {ok:true};}
@@ -494,6 +496,14 @@ async function emberboxAppleCommand(request) {
   }
   if (request.method === 'play') {
     if (!kinds.includes(kind) || !safeId.test(id)) throw Error('Invalid library item');
+    const intent=window.__emberboxPlaybackIntent={};
+    const recoveryDeadline=Number(params.recoveryDeadline)||0;
+    const checkRecovery=()=>{
+      if(recoveryDeadline&&(window.__emberboxPlaybackIntent!==intent||Date.now()>=recoveryDeadline||window.__emberboxPlaybackAllowed===false)){
+        const error=Error('Recovery superseded or timed out');error.errorCode='TIMEOUT';throw error;
+      }
+    };
+    checkRecovery();
     if(params.native===true&&['songs','library-songs'].includes(kind)){
       // The native decoder already owns playback. Hydrate its public metadata
       // without warming up MusicKit's AAC queue on every handover.
@@ -520,6 +530,7 @@ async function emberboxAppleCommand(request) {
       const ids = Array.isArray(params.queue) ? params.queue.filter(value => typeof value === 'string' && safeId.test(value)).slice(0,100) : [];
       await music.setQueue(['library-songs','songs'].includes(kind) && ids.includes(id)
         ? {songs:ids,startWith:ids.indexOf(id)} : {[queueKind]:id});
+      checkRecovery();
       window.__emberboxRestorePosition=Number.isFinite(params.position)&&params.position>0?params.position:0;
       if(params.paused===true){
         await (music.pause ? music.pause() : player.pause());
@@ -537,8 +548,10 @@ async function emberboxAppleCommand(request) {
       if (window.__emberboxPlaybackAllowed === false) return {paused:true};
       stage = 'start';
       await music.play();
+      checkRecovery();
       if(window.__emberboxRestorePosition>0){
         await music.seekToTime(window.__emberboxRestorePosition);
+        checkRecovery();
         window.__emberboxRestorePosition=0;
       }
     } catch (error) {

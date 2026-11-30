@@ -178,8 +178,9 @@ class MusicService:
     def __init__(self,host,path=None):
         self.host=host;self.repository=MusicRepository(host)
         self.book=QueueBook(path or CONFIG_DIR/'listening-queue.json');self.watch=EndWatch()
-        self.saved_book=None;self.album_title=''
+        self.saved_book=None;self.album_title='';self.pending_flow_end=None
         self.playback_retry_at=self.playback_failed_at=None
+        self.handled_recovery_failure=None
         self.release_queue=False
         self.listeners=[];self.closed=False;self.browse_generation=0;self.play_generation=0
         self.loading=False;self.error='';self.started=0.;self.source=host.source
@@ -283,6 +284,7 @@ class MusicService:
         return len(songs)
 
     def restore_queue(self):
+        self.pending_flow_end=None
         self.playback_retry_at=self.playback_failed_at=None
         self.release_queue=False
         if self.album_listening:
@@ -299,7 +301,9 @@ class MusicService:
         return True
 
     def recover_playback(self,message,*,native=False,position=None):
-        if not (self.album_listening or self.release_queue):return False
+        source=self.host.source
+        managed_apple=source=='apple-music' and self.host.apple_mode=='native' and self.book.active==source
+        if not (self.album_listening or self.release_queue or managed_apple):return False
         if self.playback_retry_at is None:
             self._start(self.book.indices[self.host.source],retry=True,web_fallback=native,position=position or 0.)
         else:
@@ -469,6 +473,7 @@ class MusicService:
         if not self.album_listening:self._start(index)
 
     def _start(self,index=None,*,retry=False,web_fallback=False,position=0.):
+        self.pending_flow_end=None
         self.cancel_prime()
         self.transition_preview=None
         self.flow.cancel(preserve_apple=True)
@@ -507,7 +512,8 @@ class MusicService:
                 if source=='apple-music' and self.host.apple_mode=='native' and isinstance(ack,dict) and 'preparing' in ack:
                     self.awaiting_native=(generation,item,position);self.loading=True
             except Exception as error:
-                if self.recover_playback(str(error),position=position):return False
+                if self.recover_playback(str(error),native=source=='apple-music' and self.host.apple_mode=='native',
+                                         position=position):return False
                 self.restore_queue()
                 self.error=str(error);self.book.active=None
             self.changed();return False
@@ -570,9 +576,26 @@ class MusicService:
         source=self.host.source
         if self.playback_failed_at is not None:return True
         if source=='apple-music' and self.host.apple_mode=='native':
-            failed=self.host.apple_web.state.get('spatial',{}).get('switchError')
+            spatial=self.host.apple_web.state.get('spatial') or {}
+            recovery=spatial.get('recovery')
+            # The engine owns recovery for both queue modes. Keep the current
+            # entry while it replaces the decoder or confirms MusicKit output.
+            if recovery in ('native','web'):return True
+            failed=spatial.get('switchError')
             item=self.book.current(source)
             pending=self.awaiting_native
+            if recovery=='failed':
+                token=spatial.get('recoveryToken')
+                if item and self.book.active==source and token!=self.handled_recovery_failure:
+                    state=snapshot(self.host)
+                    if matches(item,state):
+                        self.handled_recovery_failure=token
+                        self.loading=False;self.awaiting_native=None;self.playback_failed_at=state['position']
+                        self.error=text('Playback stopped. Press Play to retry.',
+                                        'Воспроизведение прервалось. Нажми «Играть», чтобы повторить.')
+                        self.changed()
+                return True
+            self.handled_recovery_failure=None
             if (isinstance(failed,dict) and failed.get('id') and item and self.book.active==source and
                     failed['id'] in (item['id'],item.get('catalogId')) and
                     not (self.playback_retry_at is not None and self.awaiting_native is None)):
@@ -581,13 +604,14 @@ class MusicService:
                                            native=True,position=pending[2] if pending else 0.)
                 return True
             if pending and pending[0]==self.play_generation:
-                state=snapshot(self.host);spatial=self.host.apple_web.state.get('spatial') or {}
-                if spatial.get('error') and spatial.get('phase')!='playing' and not spatial.get('switching'):
+                state=snapshot(self.host)
+                if recovery!='restored' and spatial.get('error') and spatial.get('phase')!='playing' and not spatial.get('switching'):
                     self.fail_pending_playback(text('Could not prepare the track. Press Play to retry.',
                                                'Не удалось подготовить трек. Нажми «Играть», чтобы повторить.'),
                                                native=True,position=pending[2])
                     return True
-                if matches(pending[1],state) and not spatial.get('switching') and spatial.get('phase')=='playing':
+                if matches(pending[1],state) and not spatial.get('switching') and (
+                        spatial.get('phase')=='playing' or recovery=='restored' and state['playing']):
                     self.awaiting_native=None;self.loading=False;self.changed()
                 elif time.monotonic()-self.started>25:
                     self.fail_pending_playback(text('Playback timed out. Press Play to retry.',
@@ -599,20 +623,29 @@ class MusicService:
             if item and matches(item,state) and state['position']<=3:self.previous_restart=None
         state = snapshot(self.host)
         upcoming = self.book.upcoming(source)
-        if not self.album_listening and state.get('kind') != 'episode' and not (upcoming and upcoming[0][1].get('kind') == 'episode'):
+        if state.get('kind') != 'episode' and not (upcoming and upcoming[0][1].get('kind') == 'episode'):
             self.flow.tick(state)
-            self.poll_transition_preview(state)
-        if self.flow.busy:return True
+            if not self.album_listening:self.poll_transition_preview(state)
+        if self.flow.busy:
+            # A failed promotion can outlive the outgoing track's EOF snapshot.
+            # Keep that EOF until the engine has confirmed which deck owns playback.
+            if state.get('ended'):
+                item=self.book.current(source)
+                if item and matches(item,state):self.pending_flow_end=item['entry']
+            return True
+        pending_end=self.pending_flow_end;self.pending_flow_end=None
         if self.book.active==source and not self.loading:
             item=self.book.current(source);previous=self.watch.previous
-            result=self.watch.observe(item,state) if item else None
+            result=None
+            if item:
+                result='next' if item['entry']==pending_end else self.watch.observe(item,state)
             if result=='next':
                 if self.album_listening:self.step(1,automatic=True)
                 else:self.step(1)
-            elif ((self.album_listening or self.release_queue) and self.playback_retry_at is None and not state['playing'] and
+            elif (self.playback_retry_at is None and not state['playing'] and
                   (previous.get('playing') or not self.watch.seen and result is None) and
                   source=='apple-music' and self.host.apple_mode=='native' and
-                  self.host.apple_web.state.get('spatial',{}).get('error')):
+                  'recovery' not in spatial and spatial.get('error')):
                 position=previous.get('position',0.) if previous.get('playing') else 0.
                 self.recover_playback(text('Playback stopped. Press Play to retry.',
                                                 'Воспроизведение прервалось. Нажми «Играть», чтобы повторить.'),

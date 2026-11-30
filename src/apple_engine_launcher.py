@@ -23,6 +23,7 @@ parser.add_argument('--cdm-module', type=Path, required=True, help='Installed Wi
 parser.add_argument('--profile', type=Path)
 parser.add_argument('--socket', type=Path)
 parser.add_argument('--visible', action='store_true')
+parser.add_argument('--proxy-mode', choices=('system','direct'), default='system', help='Network routing for the Apple Music window.')
 parser.add_argument('--probe', action='store_true')
 parser.add_argument('--smoke-seconds', type=int, default=0)
 args = parser.parse_args()
@@ -59,6 +60,7 @@ widevine.mkdir(exist_ok=True)
 runtime = Path(os.environ.get('XDG_RUNTIME_DIR', tempfile.gettempdir()))/f'emberbox-{args.service}-web'
 runtime.mkdir(parents=True, exist_ok=True, mode=0o700)
 env = dict(os.environ, EMBERBOX_WEB_SERVICE=args.service, EMBERBOX_APPLE_PROFILE=str(profile),
+           EMBERBOX_APPLE_PROXY_MODE=args.proxy_mode,
            EMBERBOX_SPATIAL_RUNTIME=str(CACHE_DIR/'apple-spatial/runtime.json'),
            EMBERBOX_FAIRPLAY_RUNTIME=str(CACHE_DIR/'apple-fairplay/runtime.json'),
            EMBERBOX_SPATIAL_CONFIG=str(CONFIG_DIR/'apple-spatial.json'),

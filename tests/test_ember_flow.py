@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock,patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from ember_flow import EmberFlow
+from flow_apple import AppleDecks
 from flow_youtube import curve,YouTubeDecks
 from spatial_mix import curve as spatial_curve
 from listening_queue import QueueBook
@@ -21,7 +22,7 @@ class FlowTests(unittest.TestCase):
         self.host=SimpleNamespace(source='youtube',youtube_mode='native',fullscreen=None,
             apple_mode='native',apple_web=SimpleNamespace(state={}))
         book=QueueBook(Path(self.tmp.name)/'queue.json');book.replace('youtube',[song(x) for x in 'ABC']);book.select('youtube',0)
-        self.music=SimpleNamespace(host=self.host,book=book,loading=False,watch=SimpleNamespace(reset=Mock()),changed=Mock())
+        self.music=SimpleNamespace(host=self.host,book=book,loading=False,album_listening=False,watch=SimpleNamespace(reset=Mock()),changed=Mock())
         self.flow=EmberFlow(self.music,Path(self.tmp.name)/'flow.json');self.addCleanup(self.flow.close)
         self.now=0.;self.flow.clock=lambda:self.now
         self.decks=Mock();self.decks.ready=True;self.decks.transition.return_value=True;self.decks.recovery=0.
@@ -52,6 +53,15 @@ class FlowTests(unittest.TestCase):
             self.now=170;self.flow.tick(dict(values[0],position=172,duration=180,valid=True,playing=True))
             self.flow.tick(dict(values[0],position=173,duration=180,valid=True,playing=True))
             deck.transition.assert_not_called()
+    def test_apple_prepares_the_same_catalog_id_used_by_normal_playback(self):
+        self.host.apple_web.request=Mock(return_value={'ready':True})
+        deck=AppleDecks(self.host)
+        self.addCleanup(deck.close)
+        deck.prepare({'entry':'next','kind':'library-songs','id':'i.saved','catalogId':'101'})
+        self.assertEqual(deck.prepared.result(timeout=2),{'ready':True})
+        self.host.apple_web.request.assert_called_once_with(
+            'flow',operation='prepare',key='next',kind='songs',id='101',beatSync=True,
+            shape='shared',eq=None,point=[.5,.5])
     def test_manual_selection_preserves_the_native_prepared_song(self):
         self.flow.apple=Mock();self.flow.cancel(preserve_apple=True)
         self.flow.apple.cancel.assert_called_once_with(preserve=True)
