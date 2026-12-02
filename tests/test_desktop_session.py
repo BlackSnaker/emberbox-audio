@@ -71,6 +71,7 @@ class GuiSessionTests(unittest.TestCase):
              patch('desktop_launch.subprocess.Popen') as launch:
             desktop_launch.launch(['/fixture/app', 'a b', '$(not-a-shell)'])
         command = launch.call_args.args[0]
+        self.assertIn('--scope', command)
         self.assert_gui_environment(command)
         self.assertEqual(command[-3:], ['/fixture/app', 'a b', '$(not-a-shell)'])
 
