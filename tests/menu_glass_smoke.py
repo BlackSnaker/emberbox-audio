@@ -365,6 +365,17 @@ try:
         wait(lambda: not picker.popover.get_mapped(), 'Selecting VK left its menu open')
         assert host.calls == [('source', 'vk-music', vk)], host.calls
         host.calls.clear()
+        chat = Session('org.mpris.MediaPlayer2.chromium.instance1', 'ChatGPT')
+        unrelated = Session('org.mpris.MediaPlayer2.firefox.instance25', 'Firefox news', 'firefox-25',
+                            properties={'Metadata': {'xesam:url': 'https://example.org/news'}})
+        generic = Session('org.mpris.MediaPlayer2.firefox.instance26', 'Firefox', 'firefox-26')
+        picker.show(host.source_anchor, 'apple-music', [chat, unrelated, generic], '')
+        picker.external_expander.set_expanded(True)
+        settle(.2)
+        assert [row.get_accessible().get_name() for row in picker.session_buttons] == ['Firefox']
+        assert 'Apple Music' in picker.session_buttons[0].get_accessible().get_description()
+        picker.popover.popdown()
+        wait(lambda: not picker.popover.get_mapped(), 'Closing the browser list left its menu open')
         for service in picker.service_buttons:
             picker.show(host.source_anchor, 'apple-music', [], '')
             settle(.12)

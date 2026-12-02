@@ -39,6 +39,10 @@ class Session:
 
     @property
     def family(self):
+        # Chromium-based apps can publish Chromium's generic bus name.
+        app = f'{self.identity} {self.desktop} {self.name}'.casefold()
+        if 'chatgpt' in app:
+            return ''
         # The embedded Apple engine publishes the runtime's Chromium MPRIS
         # identity. It is already exposed by our native Apple Music source.
         try:
@@ -54,27 +58,31 @@ class Session:
         return self.desktop or self.identity or self.name.split('.instance')[0]
 
     @property
+    def media_url(self):
+        try:
+            return urlparse(str(self.metadata.get('xesam:url') or ''))
+        except ValueError:
+            return None
+
+    @property
     def youtube(self):
-        host = (urlparse(str(self.metadata.get('xesam:url', ''))).hostname or '').lower()
+        url = self.media_url
+        host = url.hostname if url else None
         return host in ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')
 
     @property
     def vk(self):
-        try:
-            url = urlparse(str(self.metadata.get('xesam:url', '')))
-            if url.scheme != 'https':
-                return False
-            if url.hostname == 'music.vk.com':
-                return True
-            return (url.hostname in ('vk.com', 'vk.ru', 'www.vk.com', 'www.vk.ru', 'm.vk.com', 'm.vk.ru')
-                    and url.path.split('/')[1:2] in (['audio'], ['music']))
-        except ValueError:
+        url = self.media_url
+        if not url or url.scheme != 'https':
             return False
+        return (url.hostname == 'music.vk.com' or
+                url.hostname in ('vk.com', 'vk.ru', 'www.vk.com', 'www.vk.ru', 'm.vk.com', 'm.vk.ru')
+                and url.path.split('/')[1:2] in (['audio'], ['music']))
 
     @property
     def apple(self):
-        host = (urlparse(str(self.metadata.get('xesam:url', ''))).hostname or '').lower()
-        return host == 'music.apple.com'
+        url = self.media_url
+        return bool(url and url.hostname == 'music.apple.com')
 
 
 def choose_session(sessions, source, binding='', current=''):

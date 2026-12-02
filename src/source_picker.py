@@ -86,7 +86,8 @@ class SourcePicker:
         box.pack_start(grid,False,False,0)
 
         desktop=[session for session in sessions if session.name.startswith('org.mpris.MediaPlayer2.spotify')]
-        browsers = [session for session in sessions if session.family]
+        browsers = [session for session in sessions if session.family and
+                    (session.apple or session.youtube or session.vk or not session.metadata.get('xesam:url'))]
         self.external_expander=None
         self.session_scroll=None
         self.session_buttons=[]
@@ -128,22 +129,21 @@ class SourcePicker:
                            source=='spotify' and binding==session.binding,
                            lambda s=session:self.changed('spotify',s))
         for session in browsers:
-            if session.vk or source == VK_SOURCE and not session.metadata.get('xesam:url'):
-                detail = str(session.metadata.get('xesam:title') or '')
-                if not session.vk:
-                    detail = text('Choose only if this browser is playing VK Music.',
-                                  'Выбирай, только если в этом браузере играет VK Музыка.')
-                session_button(text('VK Music','VK Музыка')+' · '+session.identity, detail,
-                               source == VK_SOURCE and (vk_binding == session.binding or not vk_binding and session.vk),
-                               lambda s=session:self.changed(VK_SOURCE,s))
-                continue
-            if source == VK_SOURCE and not (session.apple or session.youtube):
-                continue
-            site = 'youtube' if session.youtube else 'apple-music' if session.apple else 'youtube' if source == 'youtube' else 'apple-music'
-            selected_binding = youtube_binding if site == 'youtube' else binding
-            prefix = 'YouTube' if site == 'youtube' else 'Apple Music'
-            session_button(prefix+' · '+session.identity,str(session.metadata.get('xesam:title','')),
-                           source==site and selected_binding==session.binding,
+            if session.vk:
+                site, binding_key, name = VK_SOURCE, vk_binding, text('VK Music','VK Музыка')
+            elif session.youtube:
+                site, binding_key, name = 'youtube', youtube_binding, 'YouTube'
+            elif session.apple:
+                site, binding_key, name = 'apple-music', binding, 'Apple Music'
+            else:
+                site = source if source in ('apple-music', 'youtube', VK_SOURCE) else 'apple-music'
+                binding_key = {'youtube':youtube_binding, VK_SOURCE:vk_binding}.get(site, binding)
+                name = {'youtube':'YouTube', VK_SOURCE:text('VK Music','VK Музыка')}.get(site, 'Apple Music')
+            verified = session.vk or session.youtube or session.apple
+            title = name+' · '+session.identity if verified else session.identity
+            detail = str(session.metadata.get('xesam:title') or '') if verified else text(
+                'Bind to {service} · site unknown', 'Привязать к {service} · сайт неизвестен').format(service=name)
+            session_button(title,detail,source==site and (binding_key==session.binding or verified and not binding_key),
                            lambda s=session,service=site:self.changed(service,s))
         if browsers:
             external.pack_start(label(text('Browser controls can affect other tabs.',
