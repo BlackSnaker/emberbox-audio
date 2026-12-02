@@ -6,6 +6,9 @@ from urllib.parse import urlparse
 from gi.repository import Gio, GLib
 import control
 
+VK_SOURCE = 'vk-music'
+VK_URL = 'https://music.vk.com/app'
+
 BROWSERS = {
     'firefox': ('firefox', 'firefox-esr', 'librewolf', 'zen'),
     'chromium': ('chromium',), 'chrome': ('google-chrome', 'chrome'),
@@ -56,6 +59,19 @@ class Session:
         return host in ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')
 
     @property
+    def vk(self):
+        try:
+            url = urlparse(str(self.metadata.get('xesam:url', '')))
+            if url.scheme != 'https':
+                return False
+            if url.hostname == 'music.vk.com':
+                return True
+            return (url.hostname in ('vk.com', 'vk.ru', 'www.vk.com', 'www.vk.ru', 'm.vk.com', 'm.vk.ru')
+                    and url.path.split('/')[1:2] in (['audio'], ['music']))
+        except ValueError:
+            return False
+
+    @property
     def apple(self):
         host = (urlparse(str(self.metadata.get('xesam:url', ''))).hostname or '').lower()
         return host == 'music.apple.com'
@@ -64,6 +80,11 @@ class Session:
 def choose_session(sessions, source, binding='', current=''):
     if source == 'spotify':
         candidates = [s for s in sessions if s.name.startswith(control.PREFIX)]
+    elif source == VK_SOURCE:
+        candidates = [s for s in sessions if s.family and s.vk]
+        if binding:
+            candidates = [s for s in sessions if s.family and s.binding == binding
+                          and (s.vk or not s.metadata.get('xesam:url'))]
     elif source in ('apple-music', 'youtube'):
         is_site = lambda session: session.youtube if source == 'youtube' else session.apple
         candidates = [s for s in sessions if s.family and is_site(s)]

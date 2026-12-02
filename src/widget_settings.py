@@ -172,13 +172,13 @@ class SettingsMenu:
         if self.podcasts:
             self.podcasts_button = action('player', text('Podcasts', 'Подкасты'), self.podcasts,
                                           'audio-input-microphone-symbolic')
-        # Small tactile badges keep all four sources recognisable even in Mini.
+        # Small tactile badges keep the sources recognisable even in Mini.
         from service_icons import service_icon
         services = Gtk.Grid(column_spacing=12,row_spacing=8)
         services.set_column_homogeneous(True)
         services.set_halign(Gtk.Align.CENTER)
         for index, (source, name) in enumerate((('spotify','Spotify'), ('apple-music','Apple Music'),
-                             ('youtube','YouTube'), ('yandex-music',text('Yandex Music','Яндекс Музыка')))):
+                             ('youtube','YouTube'), ('yandex-music',text('Yandex Music','Яндекс Музыка')), ('vk-music',text('VK Music','VK Музыка')))):
             badge = Gtk.Box(spacing=7)
             badge.pack_start(service_icon(source,30),False,False,0)
             caption = Gtk.Label(label=name)

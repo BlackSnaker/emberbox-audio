@@ -4,6 +4,7 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, Pango
 from glass_menu import GlassPopover
+from sources import VK_SOURCE
 
 RU = os.environ.get('EMBERBOX_LANGUAGE', os.environ.get('LANG', 'en')).startswith('ru')
 
@@ -18,14 +19,14 @@ class SourcePicker:
         self.accounts = accounts
         self.popover = None
 
-    def show(self, anchor, source, sessions, binding, youtube_binding='', youtube_mode='native'):
+    def show(self, anchor, source, sessions, binding, youtube_binding='', youtube_mode='native', *, vk_binding=''):
         if self.popover:
             self.popover.destroy()
         popup = self.popover = GlassPopover(anchor, 'source-popover', width=376)
         appearance=getattr(anchor.get_toplevel(),'ember_appearance',None)
         if appearance:appearance.decorate_popup(popup)
         popup.heading(text('Music sources', 'Источники музыки'),
-                      text('Four services. One listening space.', 'Четыре сервиса · один плеер'))
+                      text('Choose a service or browser session', 'Выбери сервис или сеанс браузера'))
         box = popup.body
 
         def label(value, style, *, wrap=False):
@@ -52,7 +53,8 @@ class SourcePicker:
         services=(('spotify','Spotify',text('Your music','Твоя музыка'),'♫'),
                   ('apple-music','Apple Music',text('Your library','Медиатека'),'♪'),
                   ('youtube','YouTube',text('Search & play','Поиск и музыка'),'▶'),
-                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна'),'≈'))
+                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна'),'≈'),
+                  (VK_SOURCE,text('VK Music','VK Музыка'),text('Browser · beta','Браузер · бета'),'♫'))
         for index,(key,name,detail,symbol) in enumerate(services):
             item=Gtk.Button()
             item.set_hexpand(True)
@@ -78,7 +80,9 @@ class SourcePicker:
             content.pack_start(caption,False,False,0)
             item.add(content)
             item.get_accessible().set_name(name+(text(', selected',', выбрано') if source==key else ''))
-            item.get_accessible().set_description(detail+text('. Play inside Ember.','. Воспроизведение внутри Ember.'))
+            description = text('. Play from the VK website.', '. Воспроизведение с сайта VK.') if key == VK_SOURCE else text(
+                '. Play inside Ember.', '. Воспроизведение внутри Ember.')
+            item.get_accessible().set_description(detail + description)
             item.connect('clicked',activate(lambda k=key:self.changed(k,None)))
             grid.attach(item,index%2,index//2,1,1)
             self.service_buttons[key]=item
@@ -127,6 +131,17 @@ class SourcePicker:
                            source=='spotify' and binding==session.binding,
                            lambda s=session:self.changed('spotify',s))
         for session in browsers:
+            if session.vk or source == VK_SOURCE and not session.metadata.get('xesam:url'):
+                detail = str(session.metadata.get('xesam:title') or '')
+                if not session.vk:
+                    detail = text('Choose only if this browser is playing VK Music.',
+                                  'Выбирай, только если в этом браузере играет VK Музыка.')
+                session_button(text('VK Music','VK Музыка')+' · '+session.identity, detail,
+                               source == VK_SOURCE and (vk_binding == session.binding or not vk_binding and session.vk),
+                               lambda s=session:self.changed(VK_SOURCE,s))
+                continue
+            if source == VK_SOURCE and not (session.apple or session.youtube):
+                continue
             site = 'youtube' if session.youtube else 'apple-music' if session.apple else 'youtube' if source == 'youtube' else 'apple-music'
             selected_binding = youtube_binding if site == 'youtube' else binding
             prefix = 'YouTube' if site == 'youtube' else 'Apple Music'

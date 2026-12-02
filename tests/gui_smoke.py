@@ -379,6 +379,28 @@ try:
     assert app.drawer.get_reveal_child()
     assert app.library_stack.get_visible_child() is app.apple_panel
     assert 'library' in app.discovery_name.get_text().lower()
+    vk = Session(
+        'org.mpris.MediaPlayer2.firefox.instance99', 'Firefox', 'firefox', pid=24680,
+        properties={'PlaybackStatus': 'Playing', 'CanGoNext': False, 'CanSeek': True,
+                    'Metadata': {'xesam:url': 'https://music.vk.com/app',
+                                 'xesam:title': 'VK fixture', 'xesam:artist': ['Emberbox Sessions'],
+                                 'mpris:length': 120_000_000, 'mpris:trackid': '/vk/current'}})
+    app.sessions.append(vk)
+    apple_binding = app.browser_binding
+    app.select_source('vk-music')
+    assert app.title.get_text() == 'VK fixture' and app.playing
+    assert app.sound.target.source == 'vk-music' and app.sound.target.pid == 24680
+    assert not app.next.get_sensitive() and app.progress_event.get_sensitive()
+    assert app.library_stack.get_visible_child_name() == 'vk-music'
+    assert app.compact_source.get_label() == 'VK⌄'
+    app.on_action(None, 'toggle')
+    assert app.monitor.calls[-1] == (vk.name, 'PlayPause')
+    app.select_source('vk-music', vk)
+    assert app.vk_binding == vk.binding and app.browser_binding == apple_binding
+    with patch('widget.launch_desktop') as launch:
+        app.on_action(None, 'open')
+        launch.assert_called_once_with(['xdg-open', 'https://music.vk.com/app'])
+    app.sessions.remove(vk)
     app.select_source('spotify')
     assert app.drawer.get_reveal_child()
     panel=app.panel

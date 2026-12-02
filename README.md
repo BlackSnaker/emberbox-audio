@@ -6,6 +6,8 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+> **Development preview (0.41.0).** VK Music is available in the source picker with browser playback and Ember controls. [Setup and supported controls](docs/VK_MUSIC.md)
+
 <a id="emberbox-1-0"></a>
 
 ## Emberbox Audio 1.0 · Your music, a little warmer

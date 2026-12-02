@@ -53,7 +53,9 @@ def matches(item,snapshot):
 class QueueBook:
     def __init__(self,path):
         self.path=Path(path) if path is not None else None
-        self.queues={s:[] for s in SOURCES};self.indices={s:-1 for s in SOURCES}
+        # The browser-only source has an empty queue view; it never stores playable entries.
+        self.queues={s:[] for s in (*SOURCES, 'vk-music')}
+        self.indices={s:-1 for s in self.queues}
         self.active=None;self.revision=0
         if self.path is None:return
         try:

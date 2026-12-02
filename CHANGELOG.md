@@ -2,6 +2,10 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 0.41.0 — Development branch
+
+- Add experimental VK Music browser playback controls and metadata through MPRIS. [Setup](docs/VK_MUSIC.md)
+
 ## 1.0.0 — 2026-11-30 · Your music, a little warmer
 
 - First stable Linux release. The tested RC3 player ships with versioned installer archives, SHA-256 checksums and the source revision.

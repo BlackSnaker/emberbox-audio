@@ -28,7 +28,7 @@ from discovery_panel import DiscoveryPanel
 from hardware_controls import MuteToggle, VolumeKnob
 from nixie_spectrum import NixieSpectrum
 from spotify_volume import SpotifyVolume
-from sources import Monitor, choose_session
+from sources import Monitor, VK_SOURCE, VK_URL, choose_session
 from stream_target import Target
 from source_picker import SourcePicker, text
 from quality_badge import QualityBadge,CSS as QUALITY_CSS
@@ -240,12 +240,13 @@ class Widget:
         except (OSError, ValueError):
             saved = {}
         self.source = saved.get('source', 'spotify')
-        if self.source not in ('spotify', 'apple-music', 'youtube','yandex-music'):
+        if self.source not in ('spotify', 'apple-music', 'youtube', 'yandex-music', VK_SOURCE):
             self.source = 'spotify'
         self.spotify_mode='desktop' if saved.get('spotify_mode')=='desktop' else 'native'
         self.browser_binding = str(saved.get('apple_browser', ''))
         self.apple_mode = 'browser' if saved.get('apple_mode') == 'browser' else 'native'
         self.youtube_binding = str(saved.get('youtube_browser', ''))
+        self.vk_binding = str(saved.get('vk_browser', ''))
         self.youtube_mode = 'browser' if saved.get('youtube_mode') == 'browser' else 'native'
         # Start the selected engine alongside UI construction, not after it.
         self.apple_web.set_enabled(self.source=='apple-music' and self.apple_mode=='native')
@@ -539,6 +540,18 @@ class Widget:
         self.youtube_panel = YouTubePanel(self.artwork, self.play_youtube, self.youtube_status, lambda:self.youtube.queue)
         self.youtube_panel.layout_changed = self.reflow
         self.library_stack.add_named(self.youtube_panel, 'youtube')
+        vk_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
+        help_label = Gtk.Label(label=text(
+            'Sign in and start a song on the VK Music website. Ember can then control its browser session.',
+            'Войди и включи песню на сайте VK Музыки. После этого Ember сможет управлять сеансом браузера.'))
+        help_label.set_line_wrap(True)
+        help_label.set_xalign(0)
+        help_label.set_max_width_chars(40)
+        vk_panel.pack_start(help_label, False, False, 0)
+        vk_open = Gtk.Button(label=text('Open VK Music','Открыть VK Музыку'))
+        vk_open.connect('clicked', lambda _button: self.open_vk())
+        vk_panel.pack_start(vk_open, False, False, 0)
+        self.library_stack.add_named(vk_panel, VK_SOURCE)
         self.drawer.add(self.library_stack)
         card.pack_start(self.drawer, False, False, 0)
         self.drawer.connect('notify::child-revealed', lambda *_args: self.reflow())
@@ -574,7 +587,7 @@ class Widget:
         self.update_source_ui()
         self.update_loading()
         if self.expanded and not self.compact:
-            GLib.idle_add(self.active_panel().open)
+            GLib.idle_add(self.open_active_panel)
         GLib.idle_add(self.place_window)
         if self.welcome_pending:
             GLib.idle_add(self.show_first_welcome)
@@ -779,7 +792,7 @@ class Widget:
     def hide_accounts(self):
         self.accounts_visible = False
         self.update_source_ui()
-        self.active_panel().open()
+        self.open_active_panel()
         self.reflow()
 
     def on_accounts_changed(self):
@@ -790,7 +803,7 @@ class Widget:
         self.select_source(source)
         self.expanded = True
         self.drawer.set_reveal_child(True)
-        self.active_panel().open()
+        self.open_active_panel()
         self.reflow()
 
     def reconnect_player(self):
@@ -807,7 +820,8 @@ class Widget:
             self.native_web().poll()
         if self.expanded and not self.compact:
             panel = self.active_panel()
-            panel.on_refresh(None)
+            if panel is not None:
+                panel.on_refresh(None)
 
     def restart_widget(self):
         if self.restarting:
@@ -878,7 +892,7 @@ class Widget:
         try:self.apply_layout()
         finally:self.drawer.set_transition_duration(duration)
         if not self.compact and self.expanded:
-            self.active_panel().open()
+            self.open_active_panel()
         if self.positioned:
             self.save_position()
 
@@ -895,7 +909,7 @@ class Widget:
         self.chevron.set_text('⌃' if self.expanded else '⌄')
         self.drawer.set_reveal_child(self.expanded)
         if self.expanded:
-            self.active_panel().open()
+            self.open_active_panel()
         self.save_position()
 
     def reflow(self):
@@ -920,7 +934,8 @@ class Widget:
 
     def show_sources(self, button):
         self.monitor.poll()
-        self.source_picker.show(button, self.source, self.sessions, self.browser_binding, self.youtube_binding, self.youtube_mode)
+        self.source_picker.show(button, self.source, self.sessions, self.browser_binding, self.youtube_binding,
+                                self.youtube_mode, vk_binding=self.vk_binding)
 
     def select_source(self, source, session=None):
         self.exit_apple_podcast(restore=False)
@@ -947,15 +962,19 @@ class Widget:
         if session:
             if source == 'youtube':
                 self.youtube_binding = session.binding
+            elif source == VK_SOURCE:
+                self.vk_binding = session.binding
             else:
                 self.browser_binding = session.binding
             self.player = session.name
         else:
+            if source == VK_SOURCE:
+                self.vk_binding = ''
             self.player = None
         self.play_request += 1
         # A deliberate change pauses the previous source; it never autoplays
         # the next one. Closing a popover cannot start music or open a window.
-        binding = self.youtube_binding if source == 'youtube' else self.browser_binding
+        binding = self.source_binding(source)
         selected = choose_session(self.sessions, self.source, binding, self.player or '') if not (self.youtube_native() or self.native_web()) else None
         if previous and previous.properties.get('PlaybackStatus') == 'Playing':
             if not selected or previous.name != selected.name:
@@ -968,7 +987,7 @@ class Widget:
         self.apply_layout()
         self.apply_sessions()
         if self.expanded and not self.compact:
-            self.active_panel().open()
+            self.open_active_panel()
         self.save_position()
         self.monitor.poll()
         if self.youtube_native() and not self.youtube.current:
@@ -977,13 +996,19 @@ class Widget:
             self.show_apple_library()
         self.music.source_changed()
 
+    def source_binding(self, source):
+        return {'youtube': self.youtube_binding, VK_SOURCE: self.vk_binding}.get(source, self.browser_binding)
+
+    def open_vk(self):
+        launch_desktop(['xdg-open', VK_URL])
+
     def update_source_ui(self):
-        names = {'spotify':'SPOTIFY', 'apple-music':'APPLE MUSIC', 'youtube':'YOUTUBE','yandex-music':text('YANDEX MUSIC','ЯНДЕКС МУЗЫКА')}
+        names = {'spotify':'SPOTIFY', 'apple-music':'APPLE MUSIC', 'youtube':'YOUTUBE','yandex-music':text('YANDEX MUSIC','ЯНДЕКС МУЗЫКА'), VK_SOURCE:text('VK MUSIC','VK МУЗЫКА')}
         podcast=self.podcast_audio.enabled
         self.source_button.set_label('●  ' + ('APPLE PODCASTS' if podcast else names[self.source]) + '  ⌄')
-        self.compact_source.set_label('P⌄' if podcast else {'spotify':'S⌄','apple-music':'A⌄','youtube':'Y⌄','yandex-music':'Я⌄'}[self.source])
+        self.compact_source.set_label('P⌄' if podcast else {'spotify':'S⌄','apple-music':'A⌄','youtube':'Y⌄','yandex-music':'Я⌄', VK_SOURCE:'VK⌄'}[self.source])
         self.open.get_accessible().set_name({'spotify':'Open Spotify','apple-music':'Open Apple Music',
-                                            'youtube':'Open YouTube','yandex-music':'Open Yandex Music'}[self.source])
+                                            'youtube':'Open YouTube','yandex-music':'Open Yandex Music', VK_SOURCE:text('Open VK Music','Открыть VK Музыку')}[self.source])
         self.library_stack.set_visible_child_name('accounts' if self.accounts_visible else self.source)
         if self.accounts_visible:
             name,hint = text('◎  Accounts','◎  Аккаунты'),text('Spotify · Apple · Yandex','Spotify · Apple · Яндекс')
@@ -993,16 +1018,24 @@ class Widget:
             name, hint = text('♫  Your library','♫  Медиатека'), text('Playlists · albums · songs','Плейлисты · альбомы · треки')
         elif self.source == 'yandex-music':
             name,hint = text('≈  My Wave','≈  Моя волна'),text('Personal stream · collection','Личный поток · коллекция')
+        elif self.source == VK_SOURCE:
+            name, hint = text('♫  VK Music','♫  VK Музыка'),text('Browser playback · beta','Воспроизведение в браузере · бета')
         else:
             name, hint = '♫  YouTube', text('Search · links · queue','Поиск · ссылки · очередь')
         self.discovery_name.set_text(name)
         self.discovery_hint.set_text(hint)
         self.chevron.set_visible(True)
 
+    def open_active_panel(self):
+        panel = self.active_panel()
+        if panel is not None:
+            panel.open()
+        return False
+
     def active_panel(self):
         if self.accounts_visible:
             return self.account_panel
-        return {'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}[self.source]
+        return {'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}.get(self.source)
 
     def youtube_native(self):
         return self.source == 'youtube' and self.youtube_mode == 'native'
@@ -1201,15 +1234,16 @@ class Widget:
             self.progress_event.set_sensitive(False)
             self.previous.set_sensitive(False);self.next.set_sensitive(False)
         self.publish_mpris()
-        panel={'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}[self.source]
+        panel={'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}.get(self.source)
         if self.source=='yandex-music' and panel.category=='queue':
             book=self.music.book
             key=(book.active,book.indices['yandex-music'],book.revision)
             if key!=getattr(panel,'queue_revision',None):
                 panel.queue_revision=key
                 panel.browse('queue')
-        if self.music.error:panel.notice.set_text(self.music.error)
-        elif self.music_message and panel.notice.get_text()==self.music_message:panel.notice.set_text('')
+        if panel is not None:
+            if self.music.error:panel.notice.set_text(self.music.error)
+            elif self.music_message and panel.notice.get_text()==self.music_message:panel.notice.set_text('')
         self.music_message=self.music.error
 
     def play_apple_uri(self, uri):
@@ -1372,7 +1406,7 @@ class Widget:
                                      'always_on_top': self.always_on_top,
                                      'apple_browser': self.browser_binding, 'youtube_mode': self.youtube_mode,
                                      'apple_mode': self.apple_mode, 'spotify_mode':self.spotify_mode,
-                                     'youtube_browser': self.youtube_binding}) + '\n')
+                                     'youtube_browser': self.youtube_binding, 'vk_browser': self.vk_binding}) + '\n')
         return False
 
     def on_window_moved(self):
@@ -1477,6 +1511,9 @@ class Widget:
                 elif action in ('previous','next'):
                     self.youtube.skip(-1 if action == 'previous' else 1)
                 return
+        if self.source == VK_SOURCE and (action == 'open' or action == 'toggle' and not self.session):
+            self.open_vk()
+            return
         if action == 'open':
             if self.source == 'apple-music':
                 self.launch_apple()
@@ -1629,7 +1666,7 @@ class Widget:
         if self.youtube_native():
             self.render_youtube()
             return
-        binding = self.youtube_binding if self.source == 'youtube' else self.browser_binding
+        binding = self.source_binding(self.source)
         session = choose_session(self.sessions, self.source, binding, self.player or '')
         self.session = session
         self.player = session.name if session else None
@@ -1644,6 +1681,7 @@ class Widget:
             self.title.set_text(text('Ready when you are', 'Готов играть'))
             self.artist.set_text(text('Open Spotify to begin', 'Открой Spotify') if self.source == 'spotify'
                                  else text('Start YouTube · choose its browser','Включи YouTube · выбери браузер') if self.source == 'youtube'
+                                 else text('Open VK Music and start a song','Открой VK Музыку и включи трек') if self.source == VK_SOURCE
                                  else text('Start Apple Music · choose its browser', 'Включи Apple Music · выбери браузер'))
             self.album.set_text('')
             self.quality.update(self)
@@ -1666,7 +1704,7 @@ class Widget:
         self.length = int(metadata.get('mpris:length') or 0)
         self.track_id = metadata.get('mpris:trackid')
         self.position = int(props.get('Position') or 0)
-        self.title.set_text(str(metadata.get('xesam:title') or {'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка')}[self.source]))
+        self.title.set_text(str(metadata.get('xesam:title') or {'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка'), VK_SOURCE:text('VK Music','VK Музыка')}[self.source]))
         artists = metadata.get('xesam:artist') or []
         self.artist.set_text(', '.join(artists) if artists else text('Music', 'Музыка'))
         self.album.set_text(str(metadata.get('xesam:album') or ''))

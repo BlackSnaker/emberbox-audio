@@ -81,6 +81,11 @@ class DJService:
         if self.source!=self.host.source:self.switch_source()
         self.cancel();self.prompt=prompt;self.partial='';self.error='';self.intro='';self.understood='';self.phase='understand';self.busy=True
         source=self.host.source;generation=self.generation;cancelled=self.cancelled
+        if source=='vk-music':
+            self.busy=False;self.phase='empty'
+            self.error=text('Use the VK Music website to explore recommendations.',
+                            'Рекомендации VK Музыки доступны на её сайте.')
+            self.changed();return
         previous=self.intents.get(source);previous_played=set(self.played)
         settings=dict(self.memory.settings)
         alive=lambda:not self.closed and not cancelled.is_set() and source==self.host.source
@@ -153,7 +158,7 @@ class DJService:
 
     def state(self):
         value=snapshot(self.host);source=self.host.source
-        if value.get('kind')=='episode':
+        if value.get('kind')=='episode' or source=='vk-music':
             return {**value,'valid':False}
         if not value.get('uri') and value.get('id'):
             ident=str(value['id'])

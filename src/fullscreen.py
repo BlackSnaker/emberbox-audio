@@ -919,7 +919,8 @@ class FullscreenPlayer:
 
     def show_sources(self):
         h=self.host
-        self.source_picker.show(self.source_button,h.source,h.sessions,h.browser_binding,h.youtube_binding,h.youtube_mode)
+        self.source_picker.show(self.source_button,h.source,h.sessions,h.browser_binding,h.youtube_binding,
+                                h.youtube_mode,vk_binding=getattr(h,'vk_binding',''))
 
     def select_source(self,source,session=None):
         self.mashups.stop();self.host.select_source(source,session)
@@ -1058,7 +1059,7 @@ class FullscreenPlayer:
         title,artist,album=h.title.get_text(),h.artist.get_text(),h.album.get_text()
         for item,value in ((self.title,title),(self.artist,artist),(self.album,album)):
             if item.get_text()!=value:item.set_text(value);metadata_changed=True
-        self.artist_button.set_sensitive(bool(artist and h.length>0 and not episode))
+        self.artist_button.set_sensitive(bool(artist and h.length>0 and not episode and h.source!='vk-music'))
         accessible_name=text('Open artist: ','Открыть артиста: ')+artist
         if self.artist_button.get_accessible().get_name()!=accessible_name:
             self.artist_button.get_accessible().set_name(accessible_name)
@@ -1073,7 +1074,7 @@ class FullscreenPlayer:
         if self.layout_size!=(width,height):
             from types import SimpleNamespace
             self.on_size(self.window,SimpleNamespace(width=width,height=height))
-        names={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка')}
+        names={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка'),'vk-music':text('VK Music','VK Музыка')}
         mashup=self.mashup_active();preview=self.mashups.client
         source_name='ccMixter' if mashup else 'Apple Podcasts' if apple_podcast else names.get(h.source,h.source)
         playing=preview.playing if mashup else h.playing

@@ -11,7 +11,7 @@ from source_picker import text
 from youtube_search import Search,video_url
 from artist_catalog import ArtistRepository
 
-NAMES={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':'Яндекс Музыка'}
+NAMES={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':'Яндекс Музыка','vk-music':'VK Музыка'}
 
 
 def youtube_item(item):
@@ -91,6 +91,9 @@ class MusicRepository:
                 if category=='albums':return {'items':[],'note':text('YouTube videos have no album catalogue here. Search for an artist and album title.',
                     'Здесь у видео YouTube нет каталога альбомов. Введи исполнителя и название альбома в Поиске.')}
                 return {'items':[youtube_item(i) for i in h.youtube.queue[-50:]],'note':text('Recently chosen in Emberbox','Недавно выбранное в Emberbox')}
+        if source=='vk-music':
+            return {'items':[], 'note':text('Browse VK Music in the browser. Ember controls the active session.',
+                                            'Открой каталог VK Музыки в браузере. Ember управляет активным сеансом.')}
         return {'items':[]}
 
     def load_whole_album(self, source, collection):
@@ -552,6 +555,9 @@ class MusicService:
             h.youtube.paused=True
             if h.youtube.mpv:h.youtube.mpv.command_async('set','pause','yes')
         else:
+            if source=='vk-music':
+                if h.source==source and h.session:h.monitor.call(h.session,'Pause')
+                return
             binding=h.youtube_binding if source=='youtube' else h.browser_binding
             session=choose_session(h.sessions,source,binding)
             if session:h.monitor.call(session,'Pause')

@@ -33,6 +33,23 @@ class SourceTests(unittest.TestCase):
             properties={'Metadata':{'xesam:url':'https://music.apple.com.evil.example/song'}})
         self.assertIsNone(choose_session([spoof],'apple-music'))
 
+    def test_vk_routing_checks_hosts_paths_and_explicit_browser_binding(self):
+        def session(url, instance=1):
+            return Session(f'org.mpris.MediaPlayer2.firefox.instance{instance}', 'Firefox', 'firefox',
+                           properties={'Metadata': {'xesam:url': url}})
+
+        vk = session('https://music.vk.com/app')
+        social_music = session('https://vk.ru/audio', 2)
+        self.assertIs(choose_session([vk, self.youtube], 'vk-music'), vk)
+        self.assertIs(choose_session([social_music], 'vk-music'), social_music)
+        self.assertIsNone(choose_session([vk, social_music], 'vk-music'))
+        self.assertIs(choose_session([vk, social_music], 'vk-music', current=vk.name), vk)
+        self.assertIsNone(choose_session([self.firefox], 'vk-music'))
+        self.assertIs(choose_session([self.firefox], 'vk-music', 'firefox'), self.firefox)
+        for url in ('https://music.vk.com.example.com/app', 'https://vk.com/video',
+                    'https://vk.com/audiobooks', 'http://music.vk.com/app', 'https://[broken'):
+            self.assertIsNone(choose_session([session(url)], 'vk-music', 'firefox'), url)
+
     def test_audio_matches_only_selected_source(self):
         spotify={'application.name':'Spotify'}
         browser={'application.name':'Firefox','application.process.id':99999999}
