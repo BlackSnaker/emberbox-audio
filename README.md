@@ -6,6 +6,8 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+> **Emberbox Audio 1.0.1.** The source menu now labels browser media sessions correctly. [Download 1.0.1 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.1)
+
 <a id="emberbox-1-0"></a>
 
 ## Emberbox Audio 1.0 · Your music, a little warmer

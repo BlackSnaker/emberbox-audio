@@ -23,6 +23,12 @@ class SourceTests(unittest.TestCase):
         self.assertIsNone(choose_session(items,'apple-music','chromium'))
         self.assertIsNone(choose_session([self.spotify],'apple-music','firefox'))
 
+    def test_chromium_bus_does_not_make_chatgpt_a_browser(self):
+        chat = Session('org.mpris.MediaPlayer2.chromium.instance1', 'ChatGPT')
+        self.assertEqual(chat.family, '')
+        for source in ('apple-music', 'youtube'):
+            self.assertIsNone(choose_session([chat], source, chat.binding))
+
     def test_exact_apple_url_and_ambiguous_instances(self):
         apple=Session('org.mpris.MediaPlayer2.firefox.instance3','Firefox','firefox',
             properties={'Metadata':{'xesam:url':'https://music.apple.com/us/song/123'}})

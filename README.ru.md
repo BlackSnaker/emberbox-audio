@@ -7,6 +7,8 @@
 
 ### Твоя музыка. Чуть теплее.
 
+> **Emberbox Audio 1.0.1.** Исправлено распознавание браузерных медиасеансов в меню источников. [Скачать 1.0.1 для Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.1)
+
 <a id="emberbox-1-0"></a>
 
 ## Emberbox Audio 1.0 · Твоя музыка. Чуть теплее.

@@ -2,6 +2,10 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.1 — 2026-12-02
+
+- Exclude ChatGPT and unrelated browser tabs from Apple Music and YouTube source choices. Browser sessions without a URL are labelled separately and require manual selection.
+
 ## 1.0.0 — 2026-11-30 · Your music, a little warmer
 
 - First stable Linux release. The tested RC3 player ships with versioned installer archives, SHA-256 checksums and the source revision.

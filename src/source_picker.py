@@ -49,11 +49,12 @@ class SourcePicker:
         grid.set_column_homogeneous(True)
         grid.get_style_context().add_class('source-grid')
         self.service_buttons={}
-        services=(('spotify','Spotify',text('Your music','Твоя музыка'),'♫'),
-                  ('apple-music','Apple Music',text('Your library','Медиатека'),'♪'),
-                  ('youtube','YouTube',text('Search & play','Поиск и музыка'),'▶'),
-                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна'),'≈'))
-        for index,(key,name,detail,symbol) in enumerate(services):
+        services=(('spotify','Spotify',text('Your music','Твоя музыка')),
+                  ('apple-music','Apple Music',text('Your library','Медиатека')),
+                  ('youtube','YouTube',text('Search & play','Поиск и музыка')),
+                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна')))
+        from service_icons import service_icon
+        for index,(key,name,detail) in enumerate(services):
             item=Gtk.Button()
             item.set_hexpand(True)
             item.set_has_tooltip(False)
@@ -61,21 +62,17 @@ class SourcePicker:
             style.add_class('source-card')
             style.add_class('source-'+key)
             if source==key:style.add_class('selected')
-            content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
-            top=Gtk.Box(spacing=6)
-            from service_icons import service_icon
-            lamp=service_icon(key,32)
-            top.pack_start(lamp,True,True,0)
-            indicator=Gtk.Label(label='●' if source==key else '')
-            indicator.get_style_context().add_class('source-status')
-            top.pack_end(indicator,False,False,0)
-            content.pack_start(top,False,False,0)
-            title=label(name,'source-title',wrap=True)
-            title.set_max_width_chars(18)
-            content.pack_start(title,False,False,0)
-            caption=label(detail,'source-detail',wrap=True)
-            caption.set_max_width_chars(18)
-            content.pack_start(caption,False,False,0)
+            content=Gtk.Box(spacing=8)
+            content.pack_start(service_icon(key,28),False,False,0)
+            titles=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+            titles.set_valign(Gtk.Align.CENTER)
+            titles.pack_start(label(name,'source-title',wrap=True),False,False,0)
+            titles.pack_start(label(detail,'source-detail',wrap=True),False,False,0)
+            content.pack_start(titles,True,True,0)
+            if source==key:
+                indicator=Gtk.Label(label='●')
+                indicator.get_style_context().add_class('source-status')
+                content.pack_end(indicator,False,False,0)
             item.add(content)
             item.get_accessible().set_name(name+(text(', selected',', выбрано') if source==key else ''))
             item.get_accessible().set_description(detail+text('. Play inside Ember.','. Воспроизведение внутри Ember.'))
@@ -85,7 +82,8 @@ class SourcePicker:
         box.pack_start(grid,False,False,0)
 
         desktop=[session for session in sessions if session.name.startswith('org.mpris.MediaPlayer2.spotify')]
-        browsers = [session for session in sessions if session.family]
+        browsers = [session for session in sessions if session.family and
+                    (session.apple or session.youtube or not session.metadata.get('xesam:url'))]
         self.external_expander=None
         self.session_scroll=None
         self.session_buttons=[]
@@ -127,11 +125,15 @@ class SourcePicker:
                            source=='spotify' and binding==session.binding,
                            lambda s=session:self.changed('spotify',s))
         for session in browsers:
-            site = 'youtube' if session.youtube else 'apple-music' if session.apple else 'youtube' if source == 'youtube' else 'apple-music'
+            is_youtube, is_apple = session.youtube, session.apple
+            verified = is_youtube or is_apple
+            site = 'youtube' if is_youtube or (not verified and source == 'youtube') else 'apple-music'
             selected_binding = youtube_binding if site == 'youtube' else binding
-            prefix = 'YouTube' if site == 'youtube' else 'Apple Music'
-            session_button(prefix+' · '+session.identity,str(session.metadata.get('xesam:title','')),
-                           source==site and selected_binding==session.binding,
+            name = 'YouTube' if site == 'youtube' else 'Apple Music'
+            title = name+' · '+session.identity if verified else session.identity
+            detail = str(session.metadata.get('xesam:title') or '') if verified else text(
+                'Bind to {service} · site unknown', 'Привязать к {service} · сайт неизвестен').format(service=name)
+            session_button(title,detail,source==site and selected_binding==session.binding,
                            lambda s=session,service=site:self.changed(service,s))
         if browsers:
             external.pack_start(label(text('Browser controls can affect other tabs.',
