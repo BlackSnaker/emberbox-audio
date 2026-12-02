@@ -50,12 +50,13 @@ class SourcePicker:
         grid.set_column_homogeneous(True)
         grid.get_style_context().add_class('source-grid')
         self.service_buttons={}
-        services=(('spotify','Spotify',text('Your music','Твоя музыка'),'♫'),
-                  ('apple-music','Apple Music',text('Your library','Медиатека'),'♪'),
-                  ('youtube','YouTube',text('Search & play','Поиск и музыка'),'▶'),
-                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна'),'≈'),
-                  (VK_SOURCE,text('VK Music','VK Музыка'),text('Browser · beta','Браузер · бета'),'♫'))
-        for index,(key,name,detail,symbol) in enumerate(services):
+        services=(('spotify','Spotify',text('Your music','Твоя музыка')),
+                  ('apple-music','Apple Music',text('Your library','Медиатека')),
+                  ('youtube','YouTube',text('Search & play','Поиск и музыка')),
+                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна')),
+                  (VK_SOURCE,text('VK Music','VK Музыка'),text('Browser · beta','Браузер · бета')))
+        from service_icons import service_icon
+        for index,(key,name,detail) in enumerate(services):
             item=Gtk.Button()
             item.set_hexpand(True)
             item.set_has_tooltip(False)
@@ -63,21 +64,17 @@ class SourcePicker:
             style.add_class('source-card')
             style.add_class('source-'+key)
             if source==key:style.add_class('selected')
-            content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
-            top=Gtk.Box(spacing=6)
-            from service_icons import service_icon
-            lamp=service_icon(key,32)
-            top.pack_start(lamp,True,True,0)
-            indicator=Gtk.Label(label='●' if source==key else '')
-            indicator.get_style_context().add_class('source-status')
-            top.pack_end(indicator,False,False,0)
-            content.pack_start(top,False,False,0)
-            title=label(name,'source-title',wrap=True)
-            title.set_max_width_chars(18)
-            content.pack_start(title,False,False,0)
-            caption=label(detail,'source-detail',wrap=True)
-            caption.set_max_width_chars(18)
-            content.pack_start(caption,False,False,0)
+            content=Gtk.Box(spacing=8)
+            content.pack_start(service_icon(key,28),False,False,0)
+            titles=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
+            titles.set_valign(Gtk.Align.CENTER)
+            titles.pack_start(label(name,'source-title',wrap=True),False,False,0)
+            titles.pack_start(label(detail,'source-detail',wrap=True),False,False,0)
+            content.pack_start(titles,True,True,0)
+            if source==key:
+                indicator=Gtk.Label(label='●')
+                indicator.get_style_context().add_class('source-status')
+                content.pack_end(indicator,False,False,0)
             item.add(content)
             item.get_accessible().set_name(name+(text(', selected',', выбрано') if source==key else ''))
             description = text('. Play from the VK website.', '. Воспроизведение с сайта VK.') if key == VK_SOURCE else text(

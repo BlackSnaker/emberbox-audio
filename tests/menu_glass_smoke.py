@@ -30,7 +30,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 from seasonal_theme import Appearance
-from source_picker import SourcePicker
+from source_picker import SourcePicker, text
 from sources import Session
 from widget_settings import SettingsMenu, settings_button
 
@@ -332,7 +332,7 @@ try:
         settle(.25)
         assert_menu_fits(picker.popover)
         assert_painted(picker.popover)
-        assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music'}
+        assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music', 'vk-music'}
         for button in picker.service_buttons.values():
             assert_reachable(button, picker.popover)
             assert button.get_can_focus()
@@ -350,6 +350,20 @@ try:
         picker.session_buttons[-1].clicked()
         wait(lambda: not picker.popover.get_mapped(), 'Selecting a source left its menu open')
         assert host.calls == [('source', 'apple-music', sessions[23])], host.calls
+        host.calls.clear()
+        vk = Session('org.mpris.MediaPlayer2.firefox.instance24', 'Firefox VK', 'firefox-24',
+                     properties={'Metadata': {'xesam:url': 'https://music.vk.com/app'}})
+        picker.show(host.source_anchor, 'vk-music', [sessions[23], vk], '', vk_binding=vk.binding)
+        picker.external_expander.set_expanded(True)
+        settle(.25)
+        assert_menu_fits(picker.popover)
+        vk_row = picker.session_buttons[-1]
+        assert vk_row.get_accessible().get_name().startswith(text('VK Music · Firefox VK', 'VK Музыка · Firefox VK'))
+        assert vk_row.get_style_context().has_class('selected')
+        assert_reachable(vk_row, picker.popover)
+        vk_row.clicked()
+        wait(lambda: not picker.popover.get_mapped(), 'Selecting VK left its menu open')
+        assert host.calls == [('source', 'vk-music', vk)], host.calls
         host.calls.clear()
         for service in picker.service_buttons:
             picker.show(host.source_anchor, 'apple-music', [], '')
