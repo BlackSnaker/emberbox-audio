@@ -24,6 +24,7 @@ def player():
     app.lock = threading.RLock()
     app.playback_lock = threading.RLock()
     app.api = Mock()
+    app.api.resolve_stream.return_value = 'https://storage.yandex.net/audio', False
     app.uid = '42'
     app.enabled = True
     app.closed = False
@@ -32,6 +33,9 @@ def player():
     app.index = -1
     app.session = app.batch = ''
     app.mpv = Mock(pause=True)
+    app.mpv.command.return_value = {'playlist_entry_id': 1}
+    app.stream_entry = None
+    app.try_mp3 = app.stream_failed = False
     app.error = ''
     return app
 
@@ -43,27 +47,27 @@ class YandexTests(unittest.TestCase):
         for method, params in [('wave', {}), ('play', {'id': '12'}), ('transport', {'action': 'play'})]:
             self.assertEqual(app.request(method, **params), {'skipped': True})
         app.api.call.assert_not_called()
-        app.api.stream.assert_not_called()
-        app.mpv.play.assert_not_called()
+        app.api.resolve_stream.assert_not_called()
+        app.mpv.command.assert_not_called()
 
     def test_source_can_be_disabled_while_stream_request_is_pending(self):
         app = player()
         def resolve(_ident):
             app.set_enabled(False)
-            return 'https://storage.yandex.net/audio'
-        app.api.stream.side_effect = resolve
+            return 'https://storage.yandex.net/audio', False
+        app.api.resolve_stream.side_effect = resolve
         self.assertEqual(app._play(track(RAW)), {'skipped': True})
-        app.mpv.play.assert_not_called()
+        app.mpv.command.assert_not_called()
         self.assertTrue(app.mpv.pause)
 
     def test_direct_id_playback_and_seek(self):
         app = player()
         app.api.tracks.return_value = [RAW]
-        app.api.stream.return_value = 'https://storage.yandex.net/audio'
+        app.api.resolve_stream.return_value = 'https://storage.yandex.net/audio', False
         app.request('play', id='12')
         app.api.tracks.assert_called_once_with(['12'])
-        app.api.stream.assert_called_once_with('12')
-        app.mpv.play.assert_called_once_with('https://storage.yandex.net/audio')
+        app.api.resolve_stream.assert_called_once_with('12')
+        app.mpv.command.assert_called_once_with('loadfile', 'https://storage.yandex.net/audio', 'replace')
         self.assertFalse(app.mpv.pause)
         self.assertEqual(app.state['albumId'], '8')
         self.assertFalse(app.state['ended'])
@@ -73,6 +77,24 @@ class YandexTests(unittest.TestCase):
         self.assertTrue(app.mpv.pause)
         app.request('transport', action='play')
         self.assertFalse(app.mpv.pause)
+
+    def test_failed_flac_retries_current_track_once_and_ignores_stale_errors(self):
+        app = player()
+        app.api.resolve_stream.return_value = 'https://storage.yandex.net/lossless', True
+        app.api.mp3_stream.return_value = 'https://storage.yandex.net/mp3'
+        app.mpv.command.side_effect = [{'playlist_entry_id': 1}, {'playlist_entry_id': 2}]
+        app._play(track(RAW))
+        app.request('_stream_error', entry=10)
+        app.api.mp3_stream.assert_not_called()
+        app.request('_stream_error', entry=1)
+        app.request('_stream_error', entry=1)
+        app.api.mp3_stream.assert_called_once_with('12')
+        app.mpv.command.assert_called_with('loadfile', 'https://storage.yandex.net/mp3', 'replace')
+        self.assertEqual(app.state['id'], '12')
+        with self.assertRaises(YandexError):
+            app.request('_stream_error', entry=2)
+        self.assertFalse(app.state['playing'])
+        app.api.mp3_stream.assert_called_once_with('12')
 
     def test_wave_uses_session_api_and_refills_after_finish(self):
         app = player()
@@ -280,6 +302,14 @@ class APITests(unittest.TestCase):
         self.assertEqual(api.call.call_args.args, ('get-file-info',))
         self.assertEqual(api.call.call_args.kwargs['trackId'], '12')
         self.assertEqual(api.call.call_args.kwargs['quality'], 'lossless')
+
+    def test_encrypted_flac_uses_mp3(self):
+        api = API('private-token')
+        api.call = Mock(return_value={'downloadInfo': {'codec': 'flac', 'transport': 'encraw',
+                                                      'url': 'https://cdn.yandex.net/encrypted'}})
+        api.mp3_stream = Mock(return_value='https://cdn.yandex.net/mp3')
+        self.assertEqual(api.resolve_stream('12'), ('https://cdn.yandex.net/mp3', False))
+        api.mp3_stream.assert_called_once_with('12')
 
     def test_stream_signature_and_no_oauth_on_media_request(self):
         api = API('private-token')
