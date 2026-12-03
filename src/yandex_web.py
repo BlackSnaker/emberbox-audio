@@ -261,13 +261,7 @@ class YandexWeb:
                 return {'items': [track(v) for v in (result.get('tracks') or {}).get('results', [])]}
             if method == 'browse':
                 if params.get('category') == 'albums':
-                    saved = self.api.call('users/' + self.uid + '/likes/albums') or []
-                    values = [album(value) for row in saved if isinstance(row, dict)
-                              and isinstance(value := row.get('album', row), dict) and value.get('title')
-                              and value.get('type') != 'podcast']
-                    offset = max(0, int(params.get('offset', 0)))
-                    end = offset + 100
-                    return {'items':values[offset:end], 'next':end if len(values)>end else None}
+                    return self._saved_albums(params.get('offset', 0))
                 if params.get('category') == 'queue':
                     # Playlist playback is owned by MusicService, not this
                     # transport's single-track fallback or Rotor batch.
@@ -386,6 +380,30 @@ class YandexWeb:
         if event == 'trackFinished':
             self.state.update(playing=False, ended=True)
         return {}
+
+    def _saved_albums(self, offset):
+        saved = self.api.call('users/' + self.uid + '/likes/albums') or []
+        refs = {}
+        for row in saved:
+            value = row.get('album', row) if isinstance(row, dict) else None
+            if isinstance(value, dict) and value.get('id') and value.get('type') != 'podcast':
+                refs.setdefault(str(value['id']), value)
+        ids = list(refs)
+        start = max(0, int(offset))
+        while start < len(ids):
+            page = ids[start:start + 100]
+            values = {ident: refs[ident] for ident in page if refs[ident].get('title')}
+            missing = [ident for ident in page if ident not in values]
+            if missing:
+                details = self.api.call('albums', **{'album-ids': ','.join(missing)}) or []
+                values.update((str(value['id']), value) for value in details
+                              if isinstance(value, dict) and value.get('id'))
+            items = [album(value) for ident in page if (value := values.get(ident))
+                     and value.get('title') and value.get('type') != 'podcast']
+            start += len(page)
+            if items:
+                return {'items': items, 'next': start if start < len(ids) else None}
+        return {'items': [], 'next': None}
 
     def _podcasts(self, api, method, params):
         def episode(value, **extra):
