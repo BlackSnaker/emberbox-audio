@@ -19,6 +19,9 @@ class YandexWeb:
         self.error = ''
         self.api = None
         self.mpv = None
+        self.stream_entry = None
+        self.try_mp3 = False
+        self.stream_failed = False
         self.queue = []
         self.index = -1
         self.session = self.batch = ''
@@ -80,6 +83,8 @@ class YandexWeb:
                 self.api, self.state, self.uid = old_api, old_state, old_uid
                 raise
             if self.mpv:
+                self.stream_entry = None
+                self.try_mp3 = False
                 self.mpv.command('stop')
             self.queue = []
             self.index = -1
@@ -176,30 +181,50 @@ class YandexWeb:
                                    audio_client_name='Emberbox Yandex Music', volume=100)
                 @self.mpv.event_callback('end-file')
                 def ended(event):
-                    if event.data and event.data.reason == mpv.MpvEventEndFile.EOF:
-                        self.action('_ended')
-                    elif event.data and event.data.reason == mpv.MpvEventEndFile.ERROR:
-                        GLib.idle_add(self._playback_error)
+                    data = event.data
+                    if data and data.reason == mpv.MpvEventEndFile.EOF:
+                        self.action('_ended', entry=data.playlist_entry_id)
+                    elif data and data.reason == mpv.MpvEventEndFile.ERROR:
+                        self.action('_stream_error', entry=data.playlist_entry_id)
             except (ImportError, OSError, RuntimeError, ValueError):
                 raise YandexError(text('Yandex Music needs libmpv and python-mpv.',
                                        'Для Яндекс Музыки нужны libmpv и python-mpv.')) from None
         return self.mpv
 
-    def _playback_error(self):
-        if not self.closed:
-            self.error = text('Could not play the Yandex Music stream.', 'Не удалось воспроизвести поток Яндекс Музыки.')
-            self.state['playing'] = False
-            self.changed()
-        return False
+    def _load_stream(self, player, url):
+        result = player.command('loadfile', url, 'replace')
+        if isinstance(result, dict) and 'playlist_entry_id' in result:
+            return result['playlist_entry_id']
+        # Older libmpv builds return no value from loadfile.
+        entries = player.playlist
+        return entries[0].get('id') if entries else None
+
+    def _retry_stream(self, entry):
+        if entry != self.stream_entry:
+            return {}
+        self.stream_failed = True
+        self.state['playing'] = False
+        if not self.try_mp3:
+            raise YandexError(text('Could not play the Yandex Music stream.', 'Не удалось воспроизвести поток Яндекс Музыки.'))
+        self.try_mp3 = False
+        url = self.api.mp3_stream(self.state['id'])
+        with self.playback_lock:
+            if not self.enabled or self.closed:
+                return {'skipped': True}
+            self.stream_entry = self._load_stream(self.mpv, url)
+            self.stream_failed = False
+        return {}
 
     def _play(self, item):
-        url = self.api.stream(item['id'])
+        url, lossless = self.api.resolve_stream(item['id'])
         with self.playback_lock:
             if not self.enabled or self.closed:
                 return {'skipped': True}
             player = self._player()
             player.pause = True
-            player.play(url)
+            self.stream_entry = self._load_stream(player, url)
+            self.try_mp3 = lossless
+            self.stream_failed = False
             self.state.update(item, playlistId=item.get('playlistId', ''), position=0, playing=True, ended=False, wave=bool(self.session),
                               canNext=bool(self.session or item.get('playlistId') or self.index + 1 < len(self.queue)),
                               canPrevious=self.index > 0, canSeek=True,
@@ -314,9 +339,11 @@ class YandexWeb:
                 if self.mpv:
                     self.mpv.seek(max(0, min(float(params['position']), self.state.get('duration', 0))), 'absolute+exact')
                 return {}
-            if method in ('play', 'wave', 'transport', '_ended'):
+            if method in ('play', 'wave', 'transport', '_ended', '_stream_error'):
                 if not self.enabled:
                     return {'skipped': True}
+                if method == '_stream_error':
+                    return self._retry_stream(params['entry'])
                 if method == 'wave':
                     seed = 'user:onyourwave'
                     wave_kind = 'personal'
@@ -356,6 +383,8 @@ class YandexWeb:
                     return self._play(dict(item, playlistId=params.get('playlistId', '')))
                 action = params.get('action', 'next')
                 if method == '_ended':
+                    if 'entry' in params and params['entry'] != self.stream_entry:
+                        return {}
                     return self._step(1, 'trackFinished')
                 if action in ('next', 'previous'):
                     return self._step(1 if action == 'next' else -1, 'skip')
@@ -504,7 +533,7 @@ class YandexWeb:
         if self.mpv:
             try:
                 self.state.update(position=float(self.mpv.time_pos or 0),
-                                  playing=bool(self.enabled and not self.mpv.pause and not self.mpv.eof_reached))
+                                  playing=bool(self.enabled and not self.stream_failed and not self.mpv.pause and not self.mpv.eof_reached))
             except (RuntimeError, ValueError):
                 pass
         self.changed()
