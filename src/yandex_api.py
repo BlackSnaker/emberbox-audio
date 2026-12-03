@@ -104,7 +104,30 @@ class API:
             raise YandexError('Yandex lyrics response is too large.')
         return raw.decode('utf-8-sig')
 
+    def _lossless_stream(self, ident):
+        timestamp = str(int(time.time()))
+        quality, codecs, transports = 'lossless', 'flac-mp4,flac', 'raw'
+        message = (timestamp + ident + quality + codecs.replace(',', '') + transports).encode()
+        digest = hmac.digest(b'p93jhgh689SBReK6ghtw62', message, 'sha256')
+        result = self.call('get-file-info', ts=timestamp, trackId=ident, quality=quality,
+                           codecs=codecs, transports=transports,
+                           sign=base64.b64encode(digest).decode('ascii').rstrip('='), timeout=3)
+        info = result.get('downloadInfo') if isinstance(result, dict) else None
+        if not isinstance(info, dict) or info.get('codec') not in ('flac', 'flac-mp4') or info.get('preview'):
+            return None
+        urls = info.get('urls')
+        url = info.get('url') or (urls[0] if isinstance(urls, list) and urls else None)
+        return safe_url(url) if isinstance(url, str) else None
+
     def stream(self, identifier):
+        ident = str(identifier).partition(':')[0]
+        if ident.isascii() and ident.isdecimal():
+            try:
+                if url := self._lossless_stream(ident):
+                    return url
+            except (YandexError, ValueError):
+                # Unsupported catalogue entries and accounts can still use MP3.
+                pass
         variants = self.call('tracks/' + quote(str(identifier), safe='') + '/download-info') or []
         variants = sorted((v for v in variants if v.get('codec') == 'mp3' and not v.get('preview')),
                           key=lambda v: v.get('bitrateInKbps', 0), reverse=True)
