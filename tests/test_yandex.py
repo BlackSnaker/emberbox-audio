@@ -271,6 +271,16 @@ class APITests(unittest.TestCase):
                 API('token').lyrics('12', 'TEXT')
         open_url.assert_called_once()
 
+    def test_full_length_flac_is_preferred(self):
+        api = API('private-token')
+        api.call = Mock(return_value={'downloadInfo': {'codec': 'flac-mp4',
+                                                      'urls': ['https://cdn.yandex.net/audio']}})
+        self.assertEqual(api.stream('12:34'), 'https://cdn.yandex.net/audio')
+        self.assertEqual(api.call.call_count, 1)
+        self.assertEqual(api.call.call_args.args, ('get-file-info',))
+        self.assertEqual(api.call.call_args.kwargs['trackId'], '12')
+        self.assertEqual(api.call.call_args.kwargs['quality'], 'lossless')
+
     def test_stream_signature_and_no_oauth_on_media_request(self):
         api = API('private-token')
         api.call = Mock(return_value=[{'codec': 'mp3', 'bitrateInKbps': 320,
