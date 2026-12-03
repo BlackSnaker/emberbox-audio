@@ -385,9 +385,15 @@ class YandexWeb:
         saved = self.api.call('users/' + self.uid + '/likes/albums') or []
         refs = {}
         for row in saved:
-            value = row.get('album', row) if isinstance(row, dict) else None
-            if isinstance(value, dict) and value.get('id') and value.get('type') != 'podcast':
-                refs.setdefault(str(value['id']), value)
+            if not isinstance(row, dict):
+                continue
+            nested = row.get('album')
+            value = nested if isinstance(nested, dict) else row
+            ident = value.get('id') or row.get('id')
+            if ident and value.get('type') != 'podcast':
+                key = str(ident)
+                if key not in refs or not refs[key].get('title'):
+                    refs[key] = value
         ids = list(refs)
         start = max(0, int(offset))
         while start < len(ids):
@@ -395,7 +401,7 @@ class YandexWeb:
             values = {ident: refs[ident] for ident in page if refs[ident].get('title')}
             missing = [ident for ident in page if ident not in values]
             if missing:
-                details = self.api.call('albums', **{'album-ids': ','.join(missing)}) or []
+                details = self.api.call('albums', data={'album-ids': ','.join(missing)}) or []
                 values.update((str(value['id']), value) for value in details
                               if isinstance(value, dict) and value.get('id'))
             items = [album(value) for ident in page if (value := values.get(ident))
