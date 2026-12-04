@@ -1,7 +1,32 @@
 """Sectioned desktop settings on a small, tactile liquid-glass surface."""
-from gi.repository import Gtk
+from functools import lru_cache
+from pathlib import Path
+
+from gi.repository import GdkPixbuf, GLib, Gtk
 from source_picker import text
 from glass_menu import GlassPopover, label
+
+
+@lru_cache(maxsize=1)
+def theme_badge_atlas():
+    root = Path(__file__).resolve().parent
+    for folder in (root, root.parent):
+        try:
+            return GdkPixbuf.Pixbuf.new_from_file(str(folder / 'assets' / 'theme-badges.png'))
+        except GLib.Error:
+            continue
+    return None
+
+
+@lru_cache(maxsize=7)
+def theme_badge(index, size):
+    atlas = theme_badge_atlas()
+    if atlas is not None:
+        edge = atlas.get_height()
+        if (index + 1) * edge <= atlas.get_width():
+            return atlas.new_subpixbuf(index * edge, 0, edge, edge).scale_simple(
+                size, size, GdkPixbuf.InterpType.HYPER)
+    return None
 
 
 def settings_button(callback):
@@ -281,23 +306,30 @@ class SettingsMenu:
                            if item.get_active() != (appearance.theme == key) else None)
             setattr(self, attr, switch)
             self.theme_toggles[key] = switch
-        themes = (('classic', text('Ember', 'Эмбер'), '', '◉'),
-                  ('nocturne', text('Nocturne', 'Тёплая ночь'), text('Charcoal & quiet light', 'Уголь и тихий свет'), '☾'),
-                  ('psychedelic', text('Slow Current', 'Тихое течение'), text('Liquid colour · follows sound', 'Текучий цвет · в ритме звука'), '≈'),
-                  ('velvet', text('Velvet Jazz', 'Бархатный джаз'), text('Burgundy & lamplight', 'Бордо и тёплый свет'), '♬'),
-                  ('mirrorball', text('Mirror room', 'Зеркальный зал'), text('Prismatic reflections', 'Свет и преломления'), '◇'),
-                  ('christmas', text('Winter Glow', 'Рождество'), text('Pine & candlelight', 'Хвоя и свет свечей'), '✦'))
-        for index, (key, title, note, symbol) in enumerate(themes):
+        themes = (('classic', text('Ember', 'Эмбер'), ''),
+                  ('nocturne', text('Nocturne', 'Тёплая ночь'), text('Charcoal & quiet light', 'Уголь и тихий свет')),
+                  ('smoked-glass', text('Smoked Glass', 'Дымчатое стекло'), text('Amber & clear glass', 'Янтарь и прозрачность')),
+                  ('psychedelic', text('Slow Current', 'Тихое течение'), text('Liquid colour · follows sound', 'Текучий цвет · в ритме звука')),
+                  ('velvet', text('Velvet Jazz', 'Бархатный джаз'), text('Burgundy & lamplight', 'Бордо и тёплый свет')),
+                  ('mirrorball', text('Mirror room', 'Зеркальный зал'), text('Prismatic reflections', 'Свет и преломления')),
+                  ('christmas', text('Winter Glow', 'Рождество'), text('Pine & candlelight', 'Хвоя и свет свечей')))
+        for index, (key, title, note) in enumerate(themes):
             card = Gtk.Button()
             card.get_style_context().add_class('theme-card')
             card.set_has_tooltip(False)
-            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-            top = Gtk.Box(spacing=6)
-            top.pack_start(label(symbol, 'theme-card-light', False), False, False, 0)
-            top.pack_start(label(title, 'theme-card-title', wrap=key!='classic'), True, True, 0)
-            content.pack_start(top, False, False, 0)
-            if note:content.pack_start(label(note, 'theme-card-note'), False, False, 0)
-            card.add(content)
+            row = Gtk.Box(spacing=8)
+            badge = theme_badge(index, 24 if key == 'classic' else 42)
+            icon = Gtk.Image.new_from_pixbuf(badge) if badge else Gtk.Image.new_from_icon_name(
+                'preferences-desktop-theme-symbolic', Gtk.IconSize.MENU)
+            icon.get_style_context().add_class('theme-badge')
+            icon.set_valign(Gtk.Align.CENTER)
+            row.pack_start(icon, False, False, 0)
+            content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
+            content.pack_start(label(title, 'theme-card-title', wrap=key != 'classic'), False, False, 0)
+            if note:
+                content.pack_start(label(note, 'theme-card-note'), False, False, 0)
+            row.pack_start(content, True, True, 0)
+            card.add(row)
             card.get_accessible().set_name(title)
             card.connect('clicked', lambda _b, key=key: save_theme(key))
             if key == 'classic':

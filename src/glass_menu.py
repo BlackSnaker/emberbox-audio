@@ -94,14 +94,17 @@ CSS = b'''
  background-color: rgba(208,223,215,.025); background-image: linear-gradient(145deg,rgba(255,246,210,.04),rgba(255,255,255,0));
  box-shadow: inset 0 1px rgba(255,246,220,.03);
 }
-.ember-glass-menu button.theme-card.selected { border-color: rgba(231,199,136,.30); background-color: rgba(205,173,105,.065); }
+.ember-glass-menu button.theme-card.selected {
+ border-color: rgba(244,213,151,.53); background-color: rgba(205,173,105,.09);
+ box-shadow: inset 0 1px rgba(255,235,192,.15), inset 0 -1px rgba(255,192,103,.10);
+}
 .ember-glass-menu button.theme-card.theme-default { padding: 4px 8px; border-radius: 11px; min-height: 18px; }
 .ember-glass-menu .theme-default .theme-card-title { font-size: 10px; font-weight: normal; }
-.ember-glass-menu .theme-default .theme-card-light { font-size: 12px; }
 .ember-glass-menu .theme-card-title { color: #e9ddc2; font-size: 12px; font-weight: bold; }
 .ember-glass-menu .theme-card-note { color: #aaa793; font-size: 10px; }
-.ember-glass-menu .theme-card-light { color: #cbb47d; font-size: 17px; }
-.ember-glass-menu .theme-card.selected .theme-card-light { color: #f8d89a; text-shadow: 0 0 6px rgba(255,177,51,.40); }
+.ember-glass-menu .theme-badge { border-radius: 11px; box-shadow: 0 2px 6px rgba(0,0,0,.26); }
+.ember-glass-menu .theme-default .theme-badge { border-radius: 6px; }
+.ember-glass-menu .theme-card.selected .theme-badge { box-shadow: 0 0 7px rgba(250,177,84,.27); }
 .ember-glass-menu switch { min-width: 36px; min-height: 20px; border-radius: 14px; background: #111a1a; border: 1px solid rgba(222,226,207,.17); }
 .ember-glass-menu switch:checked { background: #847044; border-color: rgba(242,209,147,.45); }
 .ember-glass-menu switch slider { min-width: 18px; min-height: 18px; border-radius: 50%; border: none;

@@ -11,6 +11,7 @@ class WindowDrag:
     def __init__(self,window, moved=None):
         self.window=window;self.start=None;self.origin=None;self.moving=False
         self.moved=moved
+        self.on_started=None
         self.manual=window.get_display().__gtype__.name.startswith('GdkX11')
         self.gesture=Gtk.GestureDrag.new(window)
         self.gesture.set_button(1)
@@ -51,6 +52,8 @@ class WindowDrag:
         root_x,root_y,stamp=self.start
         if not self.moving:
             gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+            if self.on_started:
+                self.on_started(x >= 0 if abs(x) >= abs(y) else y >= 0)
             if not self.manual:
                 self.clear()
                 self.window.begin_move_drag(1,round(root_x),round(root_y),stamp)

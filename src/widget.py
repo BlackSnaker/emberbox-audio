@@ -566,6 +566,8 @@ class Widget:
         self.appearance=Appearance()
         self.appearance.bind_audio(self)
         self.winter_surface=self.appearance.attach(self.window,self.card_overlay)
+        self.window_drag.on_started=self.winter_surface.glass.drag_glint
+        self.appearance.subscribe(self.update_glass_spacing)
         self.winter_surface.snow.set_targets(lambda:[self.cover_layers,self.previous,self.play,self.next,self.equalizer,self.discovery_button])
         self.settings.appearance=self.appearance
         self.settings.flow=self.music.flow
@@ -843,13 +845,19 @@ class Widget:
     def layout_width(self):
         return COMPACT_WIDTH if self.compact else WIDTH
 
+    def update_glass_spacing(self):
+        glass = self.appearance.smoked_glass and not self.compact
+        self.card.set_spacing(8 if self.compact else 7 if glass else 10)
+        self.details.set_spacing(2 if glass else 4)
+        self.progress.set_margin_top(4 if glass else 8)
+        return self.reflow()
+
     def apply_layout(self):
         style = self.card.get_style_context()
         if self.compact:
             style.add_class('compact')
         else:
             style.remove_class('compact')
-        self.card.set_spacing(8 if self.compact else 10)
         self.card.set_margin_top(10 if self.compact else 0)
         self.card.set_margin_bottom(10 if self.compact else 0)
         self.body.set_size_request(-1, 78 if self.compact else 135)
@@ -880,7 +888,7 @@ class Widget:
             self.drawer.set_reveal_child(self.expanded)
         self.load_cover(preserve=True)
         self.window.set_size_request(self.layout_width(), 1 if self.compact else HEIGHT)
-        self.reflow()
+        self.update_glass_spacing()
 
     def toggle_compact(self, _button):
         self.layout_transition.play(self.change_compact)

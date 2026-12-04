@@ -5,6 +5,7 @@ from functools import lru_cache
 import numpy as np
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 from artwork import Artwork
+from smoked_glass import INK as GLASS_INK, backdrop as glass_backdrop
 from cover_tint import cover_color, BASE_COLOR
 from hardware_controls import MuteToggle, VolumeKnob
 from podcast_view import PodcastView, CSS as PODCAST_CSS
@@ -136,7 +137,9 @@ def label(value, style, wrap=False):
 
 
 @lru_cache(maxsize=4)
-def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False):
+def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False,smoked_glass=False):
+    if smoked_glass:
+        return glass_backdrop(width,height)
     if psychedelic:
         pixels=GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,False,8,1,1)
         pixels.fill(0x12141bff)
@@ -439,6 +442,9 @@ class FullscreenPlayer:
             self.appearance.bind_audio(host)
             self.winter_surface=self.appearance.attach(self.window,overlay,stage=True)
             self.winter_surface.snow.set_targets(lambda:[self.art_shell,self.console,self.source_button,self.settings_button,self.exit_button])
+            self.winter_surface.glass.set_rim_targets(((art_shell,'cover'),(console,'console'),(navigation,'pill')))
+            self.winter_surface.glass.attach_stage_background(self.background)
+            self.reveal.current_background=self.winter_surface.glass.reveal_background
             self.theme_unsubscribe=self.appearance.subscribe(self.theme_changed)
             self.theme_changed()
         self.album_shelf.cue.mount_controls(
@@ -456,7 +462,7 @@ class FullscreenPlayer:
             self.pending_page=None
             self.page_transition.finish()
         if self.winter_surface:
-            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic):
+            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic,self.winter_surface.glass):
                 surface.set_suspended(visible)
         self.background.set_visible(not visible)
         self.layout.set_visible(not visible)
@@ -477,6 +483,7 @@ class FullscreenPlayer:
         self.pending_page=None;self.page_transition.finish()
         self.glass_navigation.finish()
         edition=text('WINTER GLOW','ТЁПЛОЕ РОЖДЕСТВО') if self.appearance.christmas else (
+            text('SMOKED GLASS','ДЫМЧАТОЕ СТЕКЛО') if self.appearance.smoked_glass else
             text('SLOW CURRENT','ТИХОЕ ТЕЧЕНИЕ') if self.appearance.psychedelic else
             text('VELVET JAZZ','БАРХАТНЫЙ ДЖАЗ') if self.appearance.velvet else
             text('MIRRORBALL','ЗЕРКАЛЬНЫЙ ЗАЛ') if self.appearance.mirrorball else
@@ -486,7 +493,7 @@ class FullscreenPlayer:
         self.layout_size=None
         # Discard the preceding theme's gradient immediately. Its replacement
         # is baked asynchronously; transitions meanwhile use the selected ink.
-        tone=(18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
+        tone=GLASS_INK if self.appearance.smoked_glass else (18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
         ink=GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,True,8,1,1)
         ink.fill((tone[0]<<24)|(tone[1]<<16)|(tone[2]<<8)|255);self.background.set_from_pixbuf(ink)
         self.bg_key=None;self.paint_background()
@@ -787,10 +794,20 @@ class FullscreenPlayer:
         context=self.layout.get_style_context()
         context.add_class('small-screen') if small else context.remove_class('small-screen')
         context.add_class('short-screen') if short else context.remove_class('short-screen')
-        self.layout.set_spacing(8 if short else 10 if small else 18)
+        glass_reference = (self.appearance is not None and self.appearance.smoked_glass
+                           and not self.lyrics_visible and width >= 1560 and height >= 900)
+        if glass_reference:
+            context.add_class('glass-reference-layout')
+        else:
+            context.remove_class('glass-reference-layout')
+        self.layout.set_spacing(8 if short else 10 if small else 8 if glass_reference else 18)
         self.footer.set_spacing(6 if short else 10)
         self.header_layout.set_spacing(4 if small else 8)
-        margin=max(24,min(88,int(width*.047)))
+        regular_margin=max(24,min(88,int(width*.047)))
+        margin=round(width*.029) if glass_reference else regular_margin
+        header_inset=max(0,regular_margin-margin)
+        self.header.set_margin_start(header_inset)
+        self.header.set_margin_end(header_inset)
         nav_height=max(1,self.glass_navigation.get_preferred_height()[1]-self.glass_navigation.get_margin_top()-self.glass_navigation.get_margin_bottom())
         inline=width>=1280
         self.wordmark.set_size_request(min(360 if inline else 400,max(180,width-2*margin-380)),-1)
@@ -802,7 +819,7 @@ class FullscreenPlayer:
         self.glass_navigation.set_margin_top(0 if inline else self.toolbar.get_preferred_height()[1]+self.header_layout.get_spacing())
         self.library_view.resize(width-2*margin,height);self.queue_view.resize(width-2*margin,height)
         self.layout.set_margin_start(margin);self.layout.set_margin_end(margin)
-        self.layout.set_margin_top(8 if short else 12 if small else 36);self.layout.set_margin_bottom(10 if short else 14 if small else 32)
+        self.layout.set_margin_top(8 if short else 12 if small else 32 if glass_reference else 36);self.layout.set_margin_bottom(10 if short else 14 if small else 32)
         self.body.set_spacing(max(32,min(100,int(width*.052))) if self.lyrics_visible else 0)
         size=(max(180,min(560,int(width*.34),height-(410 if small else 460))) if self.lyrics_visible else
               max(160,min(720,width-2*margin-40,height-(420 if small else 460))))
@@ -853,11 +870,13 @@ class FullscreenPlayer:
         mirrorball=bool(self.appearance and self.appearance.mirrorball)
         velvet=bool(self.appearance and self.appearance.velvet)
         psychedelic=bool(self.appearance and self.appearance.psychedelic)
-        key=(width,height,self.palette,christmas,nocturne,mirrorball,velvet,psychedelic)
+        smoked_glass=bool(self.appearance and self.appearance.smoked_glass)
+        palette=BASE_COLOR if smoked_glass else self.palette
+        key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass)
         if key==self.bg_key:return
         self.bg_key=key
         # SVG parsing/rasterisation must not block the first animation frames.
-        future=self.artwork.pool.submit(background,max(1,width),max(1,height),self.palette,christmas,nocturne,mirrorball,velvet,psychedelic)
+        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass)
         def completed(result):
             try:pixels=result.result()
             except Exception:return
@@ -915,6 +934,7 @@ class FullscreenPlayer:
         if self.winter_surface:
             self.winter_surface.velvet.set_cover(pixbuf)
             self.winter_surface.psychedelic.set_cover(pixbuf)
+            self.winter_surface.glass.set_cover(pixbuf)
         self.paint_background()
 
     def show_sources(self):
