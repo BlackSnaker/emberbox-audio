@@ -8,6 +8,22 @@
 
 > **Emberbox Audio 1.0.2.** Saved albums and FLAC playback in Yandex Music, thanks to [Boris Yumankulov](https://github.com/Boria138). [Download 1.0.2 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.2)
 
+<a id="smoked-glass-preview"></a>
+
+## December 4, 2026 · Smoked Glass
+
+**Interface preview in development · `develop/0.x`**
+
+![Ember in fullscreen with Smoked Glass, amber tubes and sweeping glass arcs](assets/updates/2026-12-04-smoked-glass.png)
+
+The glass picks up the cover’s colours as arcs of light drift behind it. The song’s tempo sets the pace, while bass and dynamics gently shape the motion. Pause the track and the arcs settle into a slow drift.
+
+Amber bevels frame the cover and transport controls. In the compact player, the desktop wallpaper shows through like smoked glass. All seven themes now have their own illustrated badges in **Settings → Look**, with a warm rim around the active theme.
+
+The theme and redesigned picker are available on the experimental Linux branch. **1.0.2** is the current stable download.
+
+[Development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x) · [See the theme badges](assets/updates/2026-12-04-theme-settings.png) · [По-русски](README.ru.md#smoked-glass-preview)
+
 ## Watch Ember · Quiet, City
 
 A short film about an evening with Ember. Explore the soundstage, ask Ember DJ for some evening jazz, shape a transition in EmberFlow, and settle into the Vinyl Room with a whole album.
