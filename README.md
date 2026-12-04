@@ -12,6 +12,8 @@
 
 A short film about an evening with Ember. Explore the soundstage, ask Ember DJ for some evening jazz, shape a transition in EmberFlow, and settle into the Vinyl Room with a whole album.
 
+[![Play the Ember short film · Quiet, City · 2:08](assets/promo/ember-quiet-cover.jpg)](https://github.com/user-attachments/assets/1ec94a55-b80e-4ac1-b2a4-0dacde27c4e1)
+
 https://github.com/user-attachments/assets/1ec94a55-b80e-4ac1-b2a4-0dacde27c4e1
 
 [**Download the film in Full HD**](https://github.com/BlackSnaker/emberbox-audio/releases/download/v1.0.1/Ember-Quiet-RU.mp4) · 2:08 · 60 fps

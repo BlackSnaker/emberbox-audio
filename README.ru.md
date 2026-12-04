@@ -13,6 +13,8 @@
 
 Один неспешный вечер с Ember. Настрой пространственный звук, попроси DJ поставить джаз, сведи два трека в EmberFlow и послушай любимый альбом целиком в виниловой комнате.
 
+[![Смотреть фильм об Ember · Тише, город · 2:08](assets/promo/ember-quiet-cover.jpg)](https://github.com/user-attachments/assets/1ec94a55-b80e-4ac1-b2a4-0dacde27c4e1)
+
 https://github.com/user-attachments/assets/1ec94a55-b80e-4ac1-b2a4-0dacde27c4e1
 
 [**Скачать ролик в Full HD**](https://github.com/BlackSnaker/emberbox-audio/releases/download/v1.0.1/Ember-Quiet-RU.mp4) · 2:08 · 60 кадров/с
