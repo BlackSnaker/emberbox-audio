@@ -2,6 +2,11 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.2 — 2026-12-04
+
+- Saved albums in Yandex Music load with their metadata and tracks. Thanks to Boris Yumankulov for PR #4.
+- Prefer FLAC when available, with MP3 fallback on failure. Thanks to Boris Yumankulov for PR #5.
+
 ## 1.0.1 — 2026-12-02
 
 - Exclude ChatGPT and unrelated browser tabs from Apple Music and YouTube source choices. Browser sessions without a URL are labelled separately and require manual selection.

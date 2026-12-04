@@ -7,7 +7,7 @@
 
 ### Твоя музыка. Чуть теплее.
 
-> **Emberbox Audio 1.0.1.** Исправлено распознавание браузерных медиасеансов в меню источников. [Скачать 1.0.1 для Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.1)
+> **Emberbox Audio 1.0.2.** Сохранённые альбомы и FLAC в Яндекс Музыке. Спасибо за вклад [Борису Юманкулову](https://github.com/Boria138)! [Скачать 1.0.2 для Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.2)
 
 ## Фильм об Ember · Тише, город
 
