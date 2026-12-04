@@ -8,6 +8,16 @@
 
 > **Emberbox Audio 1.0.1.** The source menu now labels browser media sessions correctly. [Download 1.0.1 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.1)
 
+## Watch Ember · Quiet, City
+
+A short film about an evening with Ember. Explore the soundstage, ask Ember DJ for some evening jazz, shape a transition in EmberFlow, and settle into the Vinyl Room with a whole album.
+
+https://github.com/user-attachments/assets/1ec94a55-b80e-4ac1-b2a4-0dacde27c4e1
+
+[**Download the film in Full HD**](https://github.com/BlackSnaker/emberbox-audio/releases/download/v1.0.1/Ember-Quiet-RU.mp4) · 2:08 · 60 fps
+
+Music: “Effervescence” by [Scott Buckley](https://www.scottbuckley.com.au/library/effervescence/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · Edited for this film. Rain footage by Phil Desforges (Pexels).
+
 <a id="emberbox-1-0"></a>
 
 ## Emberbox Audio 1.0 · Your music, a little warmer

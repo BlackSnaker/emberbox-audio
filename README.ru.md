@@ -9,6 +9,16 @@
 
 > **Emberbox Audio 1.0.1.** Исправлено распознавание браузерных медиасеансов в меню источников. [Скачать 1.0.1 для Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.1)
 
+## Фильм об Ember · Тише, город
+
+Один неспешный вечер с Ember. Настрой пространственный звук, попроси DJ поставить джаз, сведи два трека в EmberFlow и послушай любимый альбом целиком в виниловой комнате.
+
+https://github.com/user-attachments/assets/1ec94a55-b80e-4ac1-b2a4-0dacde27c4e1
+
+[**Скачать ролик в Full HD**](https://github.com/BlackSnaker/emberbox-audio/releases/download/v1.0.1/Ember-Quiet-RU.mp4) · 2:08 · 60 кадров/с
+
+Музыка — “Effervescence” by [Scott Buckley](https://www.scottbuckley.com.au/library/effervescence/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) · Монтаж для этого ролика. Съёмка дождя — Фил Дефорж (Pexels).
+
 <a id="emberbox-1-0"></a>
 
 ## Emberbox Audio 1.0 · Твоя музыка. Чуть теплее.
