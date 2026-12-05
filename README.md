@@ -8,6 +8,20 @@
 
 > **Emberbox Audio 1.0.2.** Saved albums and FLAC playback in Yandex Music, thanks to [Boris Yumankulov](https://github.com/Boria138). [Download 1.0.2 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.2)
 
+<a id="listening-profile-preview"></a>
+
+## December 5, 2026 · Your Ember listening profile
+
+**In development · `develop/0.x`**
+
+![Ember’s listening profile in Smoked Glass, with a personal mix and a list of recent tracks](assets/updates/2026-12-05-listening-profile.png)
+
+Open your profile from the top bar to see favourites, listening history and the artists you return to most. Play recent tracks straight from the profile.
+
+**My Mix** builds a playlist around your listening, favourites and feedback. Ember adds discoveries from related artists when the music service provides them. Your listening history stays on this computer.
+
+[Try the development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x) · [По-русски](README.ru.md#listening-profile-preview)
+
 <a id="smoked-glass-preview"></a>
 
 ## December 4, 2026 · Smoked Glass
