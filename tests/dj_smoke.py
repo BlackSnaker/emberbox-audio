@@ -56,6 +56,48 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         release.set();slow[0]=False;wait(lambda:not s.busy and len(v.rows)>0);wait(lambda:not stage.music.loading)
         assert plays and s.session and any(i['uri']=='spotify:track:Manual' for _,i in stage.music.book.upcoming('spotify'))
         assert s.prompt=='Relaxing music';shot(stage,'dj-1920')
+        # A taste mix is one click and never needs the prompt model.
+        favorite=dict(tracks[0],source='spotify')
+        stage.music.favorites.items[favorite['uri']]=favorite
+        for item in tracks[1:4]:
+            s.memory.record('spotify',item,'listen')
+        s.memory.record('apple-music',{'uri':'apple:songs:80','title':'Other source','artist':'Private Artist'},'listen')
+        stage.profile_button.clicked()
+        wait(lambda:stage.page=='profile' and not stage.page_transition.active)
+        assert stage.profile.timer and stage.profile_button.get_active()
+        profile=stage.profile
+        assert profile.pages.get_visible_child_name()=='for-you'
+        assert len(profile.data['history'])==3, 'Listening history must follow the selected source'
+        assert sum(isinstance(row,Gtk.Button) for row in profile.rows['for-you'].get_children())==3
+        for key,count in (('favorites',1),('history',3),('artists',4)):
+            profile.tabs[key].clicked()
+            assert profile.pages.get_visible_child_name()==key
+            assert sum(isinstance(row,Gtk.Button) for row in profile.rows[key].get_children())==count
+        profile.tabs['favorites'].clicked()
+        with patch.object(stage.music.favorites,'play') as play:
+            profile.fill()
+            profile.rows['favorites'].get_children()[0].clicked()
+            play.assert_called_once_with(favorite)
+        profile.tabs['for-you'].clicked();f.settle(.25)
+        shot(stage,'profile-1920')
+        stage.window.unfullscreen();stage.window.resize(1024,600);f.settle(.35)
+        fits(stage,[stage.profile_button,stage.profile.mix,stage.play_button])
+        shot(stage,'profile-1024')
+        stage.window.resize(1920,1080);f.settle(.3)
+        taste_calls=[]
+        def taste_collect(source,intent,affinity,*_args):
+            assert source=='spotify' and intent.mode=='taste'
+            assert affinity[favorite['artist'].casefold()]>0
+            taste_calls.append(intent)
+            discovery=dict(tracks[3],_dj_related=favorite['artist'])
+            return [*tracks,discovery],[],[]
+        s.catalog.collect=taste_collect
+        with patch.object(s.brain,'interpret',side_effect=AssertionError('Taste does not need a model')):
+            stage.profile.mix.clicked();wait(lambda:stage.page=='dj' and not s.busy)
+        assert not stage.profile.timer and not stage.profile_button.get_active()
+        assert taste_calls and s.intents['spotify'].mode=='taste' and v.title.get_text() in ('Для тебя','Made for you')
+        assert not s.prompt and not v.wish.get_visible()
+        shot(stage,'dj-for-you')
         # A late cache result finishes the SAME wish without asking the user
         # to submit it again or running the interpreter for a second time.
         pending_calls=[]

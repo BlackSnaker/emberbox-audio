@@ -63,6 +63,7 @@ REASONS={'requested-artist':('From the requested artist’s catalogue','Из к�
  'requested-track':('Matches your track request','По твоему запросу'),
  'personal':('From your personal picks','Из твоих личных подборок'),
  'artist':('An artist you return to','Исполнитель, к которому ты возвращаешься'),
+ 'favorite':('From your favourites','Из твоего избранного'),
  'catalogue':('A catalogue discovery','Открытие из каталога'),
  'instrumental':('Labelled as instrumental','Инструментальная версия'),
  'mood':('A match in the collection or genre','Подходит по подборке или жанру')}
@@ -114,6 +115,10 @@ class DJView(Gtk.Box):
         self.send.get_style_context().add_class('dj-send');form.pack_start(self.send,False,False,0)
         desk.pack_start(form,False,False,0)
         presets=Gtk.Box(spacing=7);self.presets=[]
+        self.personal_button=button(text('For you','Для тебя'),service.play_taste,'stage-accent')
+        self.personal_button.set_tooltip_text(text('Make a playlist from your listening and favourites',
+            'Собрать плейлист по истории и избранному'))
+        presets.pack_start(self.personal_button,False,False,0)
         for en,ru,wish_en,wish_ru in (
             ('Unwind','Расслабиться','Relaxing music in my taste','Расслабляющая музыка в моём вкусе'),
             ('Focus','Сосредоточиться','Music to focus, without vocals','Музыка для работы, без вокала'),
@@ -239,6 +244,7 @@ class DJView(Gtk.Box):
         self.setup_progress.set_fraction(s.setup_fraction if s.setup_kind else 0)
         self.setup_progress.set_visible(bool(s.setup_kind))
         self.stop_button.set_sensitive(s.session)
+        self.personal_button.set_sensitive(not s.busy)
         playing=bool(self.service.host.length>0)
         self.like.set_sensitive(playing);self.dislike.set_sensitive(playing)
         key=(self.service.host.source,tuple((v.get('uri'),v.get('_reason')) for v in s.items))

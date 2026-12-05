@@ -2,6 +2,7 @@
 import hashlib,json,re,subprocess,time
 from concurrent.futures import wait,FIRST_COMPLETED
 from contextlib import nullcontext
+from dataclasses import replace
 from dj_lookups import Lookups
 from dj_intent import artist_key,same_artist,GENRES
 from discovery import LocalSpotify,cached_home
@@ -200,6 +201,8 @@ class DJCatalog:
 
     def collect(self,source,intent,affinity,alive=lambda:True,progress=lambda *_:None):
         if not alive():raise InterruptedError('cancelled')
+        if intent.mode=='taste':
+            return self.collect_taste(source,intent,affinity,alive,progress)
         started=time.monotonic();deadline=started+self.BUDGET;candidates=[];recent=[];warnings=[]
         requested=intent.query or ' '.join(intent.artists[:1])
         anchor=max(affinity,key=affinity.get) if affinity else ''
@@ -242,6 +245,42 @@ class DJCatalog:
         if not alive():raise InterruptedError('cancelled')
         return candidates,recent,warnings
 
+    def collect_taste(self,source,intent,affinity,alive,progress):
+        deadline=time.monotonic()+self.BUDGET
+        anchors=tuple(name for name,weight in sorted(affinity.items(),key=lambda entry:-entry[1]) if weight>0)[:2]
+
+        def around(name):
+            seed=replace(intent,mode='similar',artists=(name,))
+            try:related=self.similar(source,seed,time.monotonic()+self.BUDGET)
+            except Exception:related={}
+            items=[v for v in related.get('items',[]) if isinstance(v,dict) and
+                   artist_key(v.get('_dj_related',''))==artist_key(name)]
+            if len(items)<5 and not self.closed:
+                try:
+                    hits=self.specific(source,replace(seed,mode='artist'))
+                    items.extend({k:v for k,v in song.items() if not k.startswith('_requested_artist')}
+                                 for song in hits.get('items',[]) if same_artist(song.get('artist',''),name))
+                except Exception:pass
+            return {'tracks':items}
+
+        requested=[self.cache.get((source,'taste-feed',anchors),
+                   lambda:self.guarded(source,lambda:self.personal(source,intent,affinity)))]
+        requested.extend(self.cache.get((source,'taste-neighbours',name),
+                         lambda name=name:self.guarded(source,lambda:around(name))) for name in anchors)
+        pending={job for job in requested if job is not None}
+        values,recent,warnings=[],[],[]
+        progress('personal')
+        while pending and alive() and time.monotonic()<deadline:
+            done,pending=wait(pending,timeout=.05,return_when=FIRST_COMPLETED)
+            for job in done:
+                try:data=job.result()
+                except Exception:warnings.append('source-unavailable');continue
+                values.extend(data.get('tracks',[]))
+                if job is requested[0]:recent=data.get('recent',[])
+        if not alive():raise InterruptedError('cancelled')
+        if pending or None in requested:warnings.append('pending')
+        return values,recent,warnings
+
     def close(self):self.closed=True;self.cache.close()
 
     @staticmethod
@@ -276,10 +315,13 @@ def rank(values,source,intent,profile,affinity,exclude=(),limit=14,seed=''):
     resolved=next((v.get('_requested_artist') for v in values if v.get('_requested_artist')),None)
     requested=resolved or (intent.artists[0] if intent.mode=='artist' and intent.artists else '')
     direct=bool(requested or intent.mode=='lookup')
+    taste=intent.mode=='taste'
     by_song={(normalized(v.get('artist','')),normalized(v.get('title',''))):v for v in profile.values()}
+    favourites={v['uri'] for v in values if v.get('_favorite')}
     for value in values:
         valid=track(value,source)
         if not valid or valid['uri'] in seen:continue
+        if taste and (valid['kind']=='episode' or value.get('kind')=='episode'):continue
         info=hints(value);style=style_hints(value);artist=normalized(valid['artist'])
         if source=='youtube':style+=' '+str(valid.get('title','')).casefold()
         if requested and not same_artist(valid['artist'],requested):continue
@@ -319,10 +361,18 @@ def rank(values,source,intent,profile,affinity,exclude=(),limit=14,seed=''):
         reason='requested-artist' if requested else 'requested-track' if intent.mode=='lookup' else 'similar' if intent.mode=='similar' else 'personal' if value.get('_personal') else 'artist' if affinity.get(valid['artist'].casefold(),0)>0 else 'catalogue'
         if intent.instrumental is True:reason='instrumental'
         elif mood_match:reason='mood'
+        if taste:
+            score-=min(4,int(preference.get('skip',0)))*2
+            if valid['uri'] in favourites:
+                score+=8;reason='favorite'
+            elif value.get('_dj_related') and not preference and affinity.get(valid['artist'].casefold(),0)<=0:
+                score+=6;reason='similar'
         pool.append((score,dict(value,_reason=reason)))
     pool.sort(key=lambda pair:pair[0],reverse=True)
     selected=[];artists={};titles=set()
-    for _,value in pool:
+    discoveries=[pair for pair in pool if pair[1]['_reason']=='similar'] if taste else []
+    while pool and len(selected)<limit:
+        _,value=discoveries.pop(0) if discoveries and len(selected)%3==2 else pool.pop(0)
         if value['uri'] in seen:continue
         artist=normalized(value.get('artist',''));title=normalized(value.get('title',''))
         title=re.sub(r'\b(?:remaster(?:ed)?|\d{4})\b','',title).strip()

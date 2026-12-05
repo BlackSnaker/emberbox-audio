@@ -73,6 +73,12 @@ class SettingsMenu:
             host.fullscreen = FullscreenPlayer(host)
         host.fullscreen.open_dj()
 
+    def open_profile(self, host):
+        from fullscreen import FullscreenPlayer
+        if host.fullscreen is None:
+            host.fullscreen = FullscreenPlayer(host)
+        host.fullscreen.open_profile()
+
     def popups_for(self, window):
         for popup in (self.popover, getattr(self, 'scene_popup', None)):
             anchor = popup.get_relative_to() if popup else None
@@ -186,6 +192,11 @@ class SettingsMenu:
         elif self.fullscreen:
             self.fullscreen_button = action('player', text('Listening room', 'Комната прослушивания'), self.fullscreen,
                                             'view-fullscreen-symbolic', text('Open fullscreen', 'Открыть на весь экран'))
+        if stage:
+            action('player', text('Your profile', 'Твой профиль'), stage.open_profile, 'avatar-default-symbolic')
+        elif getattr(self.fullscreen, '__self__', None):
+            action('player', text('Your profile', 'Твой профиль'),
+                   lambda: self.open_profile(self.fullscreen.__self__), 'avatar-default-symbolic')
         if self.dj:
             self.dj_button = action('player', text('Ember DJ', 'Эмбер DJ'), self.dj, 'audio-input-microphone-symbolic',
                                     text('Your own radio', 'Твоё личное радио'))

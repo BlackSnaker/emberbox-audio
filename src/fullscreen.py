@@ -29,6 +29,7 @@ from artist_view import ArtistView,CSS as ARTIST_CSS
 from artist_glass import CSS as ARTIST_GLASS_CSS
 from dj_service import DJService
 from dj_view import DJView,CSS as DJ_CSS
+from profile_view import ProfileView,CSS as PROFILE_CSS
 from flow_control import FlowControl,CSS as FLOW_CSS
 from cover_change import CoverChange
 from cover_pause import CoverPause
@@ -214,7 +215,7 @@ class FullscreenPlayer:
         self.window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         self.window.connect('delete-event',lambda *_args:(self.dismiss(),True)[1])
         self.window.connect('key-press-event',self.on_key)
-        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS)
+        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS+PROFILE_CSS)
         Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+5)
         self.provider=provider
         self.glass_provider=Gtk.CssProvider();self.glass_provider.load_from_data(GLASS_CSS+ARTIST_GLASS_CSS)
@@ -255,6 +256,16 @@ class FullscreenPlayer:
         toolbar.pack_start(self.lyrics_button,False,False,0)
         self.source_button=self.button('',self.show_sources,'stage-quiet')
         toolbar.pack_start(self.source_button,False,False,0)
+        self.profile_button=Gtk.ToggleButton()
+        profile_icon=Gtk.Image.new_from_icon_name('avatar-default-symbolic',Gtk.IconSize.MENU)
+        self.profile_button.set_image(profile_icon);self.profile_button.set_always_show_image(True)
+        self.profile_button.set_valign(Gtk.Align.CENTER)
+        self.profile_button.get_style_context().add_class('stage-quiet')
+        self.profile_button.get_style_context().add_class('profile-toggle')
+        self.profile_button.get_accessible().set_name(text('Your profile','Твой профиль'))
+        self.profile_button.set_tooltip_text(text('Your profile','Твой профиль'))
+        self.profile_button.connect('clicked',lambda *_:self.show_page('profile') if not self.nav_sync else None)
+        toolbar.pack_start(self.profile_button,False,False,0)
         self.settings_button=self.button('',self.show_settings,'stage-quiet','stage-exit')
         settings_icon=Gtk.Image.new_from_icon_name('emblem-system-symbolic',Gtk.IconSize.MENU)
         settings_icon.set_pixel_size(16);self.settings_button.set_image(settings_icon)
@@ -367,6 +378,8 @@ class FullscreenPlayer:
         self.pages.add_named(self.artist_view,'artist')
         self.dj=DJService(self.music);self.dj_view=DJView(self.dj,self.artwork,self.open_accounts,self.open_artist)
         self.pages.add_named(self.dj_view,'dj')
+        self.profile=ProfileView(self.dj,self.artwork,self.play_profile_mix,self.open_favourites,self.open_artist)
+        self.pages.add_named(self.profile,'profile')
         self.karaoke=KaraokeView(self);self.pages.add_named(self.karaoke,'karaoke')
         self.mashups=MashupView(self);self.pages.add_named(self.mashups,'mashup')
         self.pages.set_visible_child_name('playing')
@@ -518,6 +531,7 @@ class FullscreenPlayer:
             self.album_mode_text.set_text(text('Full album','Альбом целиком')+f'  ·  {index}/{total}  ·  '+self.music.album_title)
         self.nav_sync=True
         for key,b in self.page_tabs.items():b.set_active(key==(self.pending_page or self.page))
+        self.profile_button.set_active((self.pending_page or self.page)=='profile')
         self.nav_sync=False
 
     def page_finished(self):
@@ -525,17 +539,19 @@ class FullscreenPlayer:
         if page and self.visible and not self.closed:self.show_page(page)
 
     def show_page(self,page,force=False):
-        if not force and self.page_transition.active and page in self.page_tabs:
+        if not force and self.page_transition.active and (page in self.page_tabs or page=='profile'):
             # Finish one clean dissolve, then honour the latest request. Never
             # stack half-transparent copies of many pages during rapid clicks.
             self.pending_page=page;self.music_changed()
-            self.glass_navigation.select(self.page_tabs[page]);return
+            if page in self.page_tabs:self.glass_navigation.select(self.page_tabs[page])
+            return
         self.pending_page=None
         if not force and (self.reveal.active or page==self.page):
             self.music_changed();return
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
         self.album_shelf.deactivate()
         if self.page=='dj':self.dj_view.deactivate()
+        if self.page=='profile':self.profile.deactivate()
         if self.page=='karaoke':self.karaoke.deactivate()
         if self.page=='mashup':self.mashups.deactivate()
         if page!='artist' and self.visible:self.page_transition.prepare()
@@ -549,6 +565,7 @@ class FullscreenPlayer:
         elif page=='queue':self.queue_view.activate()
         elif page=='artist':self.artist_view.activate()
         elif page=='dj':self.dj_view.activate()
+        elif page=='profile':self.profile.activate()
         elif page=='podcasts':self.podcasts.activate()
         elif page=='karaoke':self.track=None;self.karaoke.activate()
         elif page=='mashup':self.mashups.activate()
@@ -559,7 +576,7 @@ class FullscreenPlayer:
         self.music_changed()
         if page in self.page_tabs:self.glass_navigation.select(self.page_tabs[page])
         else:
-            self.page_transition.finish()
+            if page!='profile':self.page_transition.finish()
             self.glass_navigation.finish();self.glass_navigation.current=None
         if self.visible:self.update()
         if page!='artist':
@@ -568,7 +585,7 @@ class FullscreenPlayer:
 
     def open_artist(self,item=None):
         if self.reveal.active:return
-        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','room','queue','dj') else 'playing'
+        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','room','queue','dj','profile') else 'playing'
         self.artist_view.set_reference(artist_ref(self.host,item))
         self.show_page('artist',force=True)
 
@@ -635,6 +652,19 @@ class FullscreenPlayer:
     def open_dj(self):
         self.open_tab('dj', self.dj_view.entry)
 
+    def open_profile(self):
+        self.open_tab('profile', self.profile_button)
+
+    def play_profile_mix(self):
+        self.show_page('dj')
+        self.dj.play_taste()
+
+    def open_favourites(self):
+        self.library_view.category='favorites'
+        self.library_view.selected=None
+        self.library_view.sync_tabs()
+        self.show_page('library')
+
     def open_podcasts(self):
         self.open_tab('podcasts', self.podcasts.entry)
 
@@ -664,7 +694,7 @@ class FullscreenPlayer:
         self.suspend_desktop_visuals(False)
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
         self.album_shelf.deactivate()
-        self.karaoke.deactivate();self.dj_view.deactivate();self.mashups.deactivate()
+        self.karaoke.deactivate();self.dj_view.deactivate();self.mashups.deactivate();self.profile.deactivate()
         self.track=None
         self.lyrics.set_track('','')
         self.motion_lookup.set_track('')
@@ -786,6 +816,7 @@ class FullscreenPlayer:
         self.library_view.card_size=max(128,min(240,(width-230)//6-26))
         self.artist_view.resize(width,height)
         self.dj_view.resize(width,height)
+        self.profile.resize(width,height)
         self.mashups.resize(width,height)
         small=height<850 or width<1200
         short=height<680
@@ -1121,6 +1152,7 @@ class FullscreenPlayer:
         if self.page=='library':self.library_view.update_playback()
         if self.page=='artist' and self.artist_view.source!=h.source:self.artist_view.activate()
         if self.page=='artist':self.artist_view.update_playback()
+        if self.page=='profile' and self.profile.signature[0]!=h.source:self.profile.refresh()
         if self.page=='queue':self.queue_view.render()
         seconds=max(0,h.position/1e6)
         if self.last_position!=h.position or not h.playing:
