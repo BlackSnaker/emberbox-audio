@@ -1073,7 +1073,7 @@ class FullscreenPlayer:
         if self.layout_size!=(width,height):
             from types import SimpleNamespace
             self.on_size(self.window,SimpleNamespace(width=width,height=height))
-        names={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка')}
+        names={'local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка')}
         mashup=self.mashup_active();preview=self.mashups.client
         source_name='ccMixter' if mashup else 'Apple Podcasts' if apple_podcast else names.get(h.source,h.source)
         playing=preview.playing if mashup else h.playing

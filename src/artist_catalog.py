@@ -56,6 +56,12 @@ def album_ref(host):
     if podcast and podcast.enabled:return None
     source=host.source
     title=host.album.get_text().strip()
+    if source=='local':
+        current=getattr(host.local_audio,'current',None)
+        if current:
+            values=host.local_library.browse('albums')['items']
+            return next((dict(v,name=v['title']) for v in values if v['id']==current.get('album_id')),None)
+        return None
     if source not in ('spotify','apple-music','yandex-music') or not title or not host.length:return None
     if source=='apple-music' and host.apple_mode!='native':return None
     ref=artist_ref(host)
@@ -155,6 +161,14 @@ class ArtistRepository:
 
     def load(self,source,category,ref,offset=0):
         ref=dict(ref or {});method={'artist':'artist','artist-section':'artistSection','release':'release'}[category]
+        if source=='local':
+            library=self.host.local_library
+            if category=='release':return library.browse('release',collection=ref,offset=offset)
+            name=str(ref.get('name') or '')
+            albums=library.browse('albums',term=name)['items']
+            return {'artist':{'id':'','name':name,'image':albums[0].get('image','') if albums else '', 'bio':''},
+                    'items':[], 'sections':[{'id':'albums','title':text('Local albums','Локальные альбомы'),'items':albums}],
+                    'note':text('Information from your local audio files.','Информация из твоих локальных аудиофайлов.')}
         if source=='apple-music':
             if self.host.apple_mode!='native':
                 raise RuntimeError(text('Connect the in-player Apple Music source in Accounts to explore artists.',

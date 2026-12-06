@@ -2,6 +2,12 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.4 — 2026-12-06 · Your music, close by
+
+- Local files and folders with search, albums, queues, favourites, reactive tubes and the Vinyl Room.
+- Custom JPEG, PNG or WebP artwork and three original Ember covers, per song or local album, without editing audio or tags.
+- [Release notes and installation](docs/releases/1.0.4.md#english)
+
 ## 1.0.2 — 2026-12-04
 
 - Saved albums in Yandex Music load with their metadata and tracks. Thanks to Boris Yumankulov for PR #4.

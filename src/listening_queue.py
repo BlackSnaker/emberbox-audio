@@ -4,7 +4,7 @@ import re
 import uuid
 from pathlib import Path
 
-SOURCES=('spotify','apple-music','youtube','yandex-music')
+SOURCES=('spotify','apple-music','youtube','yandex-music','local')
 LIMIT=200
 HISTORY=20
 
@@ -16,6 +16,7 @@ def track(value,source):
     valid=(re.fullmatch(r'spotify:(track|episode):[A-Za-z0-9]{1,64}',uri) if source=='spotify' else
            re.fullmatch(r'apple:(library-songs|songs):[\w.-]{1,200}',uri) if source=='apple-music' else
            re.fullmatch(r'youtube:[A-Za-z0-9_-]{11}',uri) if source=='youtube' else
+           re.fullmatch(r'local:track:[0-9a-f]{64}',uri) if source=='local' else
            re.fullmatch(r'yandex:track:\d{1,20}',uri))
     if not valid or not result['title'] or value.get('playable') is False:return None
     playlist=value.get('playlistId')
@@ -53,7 +54,8 @@ def matches(item,snapshot):
 class QueueBook:
     def __init__(self,path):
         self.path=Path(path) if path is not None else None
-        self.queues={s:[] for s in SOURCES};self.indices={s:-1 for s in SOURCES}
+        self.queues={s:[] for s in SOURCES}
+        self.indices={s:-1 for s in self.queues}
         self.active=None;self.revision=0
         if self.path is None:return
         try:

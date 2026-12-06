@@ -63,6 +63,9 @@ from widget_morph import WidgetMorph
 from music_library import MusicService
 from flow_control import FlowControl,CSS as FLOW_CSS
 import widget_restart
+from local_library import LocalLibrary
+from local_audio import LocalAudio
+from local_panel import LocalPanel, choose_cover, CSS as LOCAL_CSS
 from youtube_audio import YouTubeAudio
 from youtube_panel import YouTubePanel
 
@@ -210,7 +213,7 @@ def stamp(microseconds):
 class Widget:
     def __init__(self):
         provider = Gtk.CssProvider()
-        provider.load_from_data(CSS+QUALITY_CSS+FLOW_CSS+NOTICE_CSS+FAVORITE_CSS+WELCOME_CSS+CREDITS_CSS)
+        provider.load_from_data(CSS+QUALITY_CSS+FLOW_CSS+NOTICE_CSS+FAVORITE_CSS+WELCOME_CSS+CREDITS_CSS+LOCAL_CSS)
         Gtk.StyleContext.add_provider_for_screen(
             Gdk.Screen.get_default(), provider,
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -240,7 +243,7 @@ class Widget:
         except (OSError, ValueError):
             saved = {}
         self.source = saved.get('source', 'spotify')
-        if self.source not in ('spotify', 'apple-music', 'youtube','yandex-music'):
+        if self.source not in ('spotify', 'apple-music', 'youtube','yandex-music', 'local'):
             self.source = 'spotify'
         self.spotify_mode='desktop' if saved.get('spotify_mode')=='desktop' else 'native'
         self.browser_binding = str(saved.get('apple_browser', ''))
@@ -256,6 +259,9 @@ class Widget:
         self.youtube_last_sound = 0.
         self.youtube = YouTubeAudio(self.on_youtube_changed)
         self.podcast_audio = PodcastAudio(self.on_podcast_changed)
+        self.local_library=LocalLibrary()
+        self.local_audio=LocalAudio(self.on_local_changed,self.local_library)
+        self.local_audio.set_enabled(self.source=='local')
         self.monitor = Monitor(self.connection, self.on_sessions)
         self.accounts_visible = False
         self.accounts = Accounts(self.apple_web,self.on_accounts_changed,self.open_spotify_login,
@@ -539,11 +545,20 @@ class Widget:
         self.youtube_panel = YouTubePanel(self.artwork, self.play_youtube, self.youtube_status, lambda:self.youtube.queue)
         self.youtube_panel.layout_changed = self.reflow
         self.library_stack.add_named(self.youtube_panel, 'youtube')
+        self.local_panel=LocalPanel(self)
+        self.library_stack.add_named(self.local_panel,'local')
         self.drawer.add(self.library_stack)
         card.pack_start(self.drawer, False, False, 0)
         self.drawer.connect('notify::child-revealed', lambda *_args: self.reflow())
 
         self.music=MusicService(self)
+        if self.source=='local':
+            previous=self.music.book.current('local')
+            if previous:
+                try:
+                    self.local_audio.current=self.local_library.get(previous['id'])
+                    self.local_audio.duration=self.local_audio.current.get('duration_ms',0)/1000
+                except ValueError:pass
         self.flow_control=FlowControl(self.music.flow)
         self.time_row.pack_start(self.flow_control,False,False,0)
         self.favorite=FavoriteButton(self.music.favorites,34)
@@ -648,6 +663,8 @@ class Widget:
         self.cover_pause.close()
         self.youtube_panel.close()
         self.youtube.close()
+        self.local_panel.close()
+        self.local_audio.close()
         self.podcast_audio.close()
         self.accounts.close()
         self.mpris.close()
@@ -683,6 +700,7 @@ class Widget:
             self.apple_web.set_enabled(False)
             self.yandex_web.set_enabled(False)
             self.youtube.set_enabled(False)
+            self.local_audio.set_enabled(False)
             self.podcast_audio.set_enabled(True)
         self.podcast_audio.play(item, episodes)
         if self.podcast_audio.enabled:
@@ -697,6 +715,7 @@ class Widget:
             self.apple_web.set_enabled(self.apple_native())
             self.yandex_web.set_enabled(self.source == 'yandex-music')
             self.youtube.set_enabled(self.youtube_native())
+            self.local_audio.set_enabled(self.source=='local')
             self.update_source_ui()
 
     def on_podcast_changed(self):
@@ -928,6 +947,7 @@ class Widget:
         previous = self.session
         if not (self.youtube_native() and source == 'youtube' and session is None):
             self.youtube.set_enabled(False)
+        self.local_audio.set_enabled(source=='local')
         self.source = source
         if source=='spotify':self.spotify_mode='desktop' if session else 'native'
         if source == 'youtube':
@@ -978,11 +998,11 @@ class Widget:
         self.music.source_changed()
 
     def update_source_ui(self):
-        names = {'spotify':'SPOTIFY', 'apple-music':'APPLE MUSIC', 'youtube':'YOUTUBE','yandex-music':text('YANDEX MUSIC','ЯНДЕКС МУЗЫКА')}
+        names = {'local':text('LOCAL MUSIC','ЛОКАЛЬНАЯ МУЗЫКА'),'spotify':'SPOTIFY', 'apple-music':'APPLE MUSIC', 'youtube':'YOUTUBE','yandex-music':text('YANDEX MUSIC','ЯНДЕКС МУЗЫКА')}
         podcast=self.podcast_audio.enabled
         self.source_button.set_label('●  ' + ('APPLE PODCASTS' if podcast else names[self.source]) + '  ⌄')
-        self.compact_source.set_label('P⌄' if podcast else {'spotify':'S⌄','apple-music':'A⌄','youtube':'Y⌄','yandex-music':'Я⌄'}[self.source])
-        self.open.get_accessible().set_name({'spotify':'Open Spotify','apple-music':'Open Apple Music',
+        self.compact_source.set_label('P⌄' if podcast else {'local':'♪⌄','spotify':'S⌄','apple-music':'A⌄','youtube':'Y⌄','yandex-music':'Я⌄'}[self.source])
+        self.open.get_accessible().set_name({'local':text('Open local music','Открыть локальную музыку'),'spotify':'Open Spotify','apple-music':'Open Apple Music',
                                             'youtube':'Open YouTube','yandex-music':'Open Yandex Music'}[self.source])
         self.library_stack.set_visible_child_name('accounts' if self.accounts_visible else self.source)
         if self.accounts_visible:
@@ -993,6 +1013,8 @@ class Widget:
             name, hint = text('♫  Your library','♫  Медиатека'), text('Playlists · albums · songs','Плейлисты · альбомы · треки')
         elif self.source == 'yandex-music':
             name,hint = text('≈  My Wave','≈  Моя волна'),text('Personal stream · collection','Личный поток · коллекция')
+        elif self.source == 'local':
+            name,hint=text('♫  Local music','♫  Локальная музыка'),text('Files · albums · covers','Файлы · альбомы · обложки')
         else:
             name, hint = '♫  YouTube', text('Search · links · queue','Поиск · ссылки · очередь')
         self.discovery_name.set_text(name)
@@ -1002,7 +1024,7 @@ class Widget:
     def active_panel(self):
         if self.accounts_visible:
             return self.account_panel
-        return {'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}[self.source]
+        return {'local':self.local_panel,'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}[self.source]
 
     def youtube_native(self):
         return self.source == 'youtube' and self.youtube_mode == 'native'
@@ -1014,10 +1036,45 @@ class Widget:
         return self.source=='spotify' and self.spotify_mode=='native'
 
     def native_web(self):
+        if self.source=='local' and not self.podcast_audio.enabled:return self.local_audio
         if self.podcast_audio.enabled:return self.podcast_audio
         if self.spotify_native():return self.spotify_web
         if self.source=='yandex-music':return self.yandex_web
         return self.apple_web if self.apple_native() else None
+
+    def on_local_changed(self):
+        if not getattr(self,'resources_closed',True) and self.source=='local':self.render_apple()
+
+    def local_library_changed(self):
+        if self.local_audio.current:
+            try:self.local_audio.current.update(self.local_library.get(self.local_audio.current['id']))
+            except ValueError:pass
+        for book in (self.music.book,self.music.saved_book):
+            if book is None:continue
+            changed=False
+            for item in book.queues.get('local',[]):
+                try:image=self.local_library.get(item['id'])['image']
+                except ValueError:continue
+                if item.get('image')!=image:item['image']=image;changed=True
+            if changed:book.save()
+        self.local_panel.open()
+        self.on_local_changed()
+        self.music.changed()
+        if self.fullscreen:
+            self.fullscreen.library_view.cache.clear()
+            self.fullscreen.artist_view.cache.clear()
+            self.fullscreen.album_shelf.loaded=False
+            if self.fullscreen.visible:
+                if self.fullscreen.page=='library':self.fullscreen.library_view.load(refresh=True)
+                elif self.fullscreen.page=='room':self.fullscreen.album_shelf.load()
+
+    def edit_local_cover(self,item,parent=None):
+        choose_cover(self,item,parent or self.window)
+
+    def show_local_music(self):
+        if self.compact:self.toggle_compact(None)
+        self.expanded=True;self.drawer.set_reveal_child(True)
+        self.local_panel.open();self.save_position()
 
     def show_yandex(self):
         if self.compact:self.toggle_compact(None)
@@ -1074,7 +1131,7 @@ class Widget:
         state = apple.state
         podcast = apple is self.podcast_audio
         self.session = None
-        self.player = ('podcast-native' if podcast else 'spotify-native' if self.source=='spotify' else
+        self.player = ('podcast-native' if podcast else 'local-native' if self.source=='local' else 'spotify-native' if self.source=='spotify' else
                        'yandex-native' if self.source=='yandex-music' else 'apple-native') if apple.connected else None
         target = Target(APPLE_PODCASTS if podcast else self.source, apple.pid, '', self.player or '')
         if not podcast or time.monotonic() - self.youtube_last_sound >= .8 or getattr(self.sound, 'target', None) != target:
@@ -1087,9 +1144,9 @@ class Widget:
         self.position = int(max(0, float(state.get('position') or 0))*1_000_000)
         self.track_id = None
         authorized = state.get('authorized', False)
-        self.title.set_text(state.get('title') or ('Spotify' if self.source=='spotify' else text('Yandex Music','Яндекс Музыка') if self.source=='yandex-music' else 'Apple Music'))
-        self.artist.set_text(state.get('artist') or (text('Your library is inside Emberbox','Медиатека внутри плеера') if authorized else text('Connecting your music…','Подключаю твою музыку…')))
-        self.album.set_text(apple.error or (text('Loading episode…', 'Загружаю выпуск…') if podcast and apple.loading
+        self.title.set_text(state.get('title') or (text('Your music, close by','Твоя музыка рядом') if self.source=='local' else 'Spotify' if self.source=='spotify' else text('Yandex Music','Яндекс Музыка') if self.source=='yandex-music' else 'Apple Music'))
+        self.artist.set_text(state.get('artist') or (text('Local file','Локальный файл') if self.source=='local' else text('Your library is inside Emberbox','Медиатека внутри плеера') if authorized else text('Connecting your music…','Подключаю твою музыку…')))
+        self.album.set_text(apple.error or (text('Opening audio…','Открываю музыку…') if self.source=='local' and apple.loading else text('Loading episode…', 'Загружаю выпуск…') if podcast and apple.loading
                                             else 'Apple Podcasts' if podcast else state.get('album') or ''))
         self.quality.update(self)
         self.update_credits()
@@ -1098,7 +1155,7 @@ class Widget:
         locked=self.music.album_listening
         self.progress_event.set_sensitive(not locked and bool(authorized and self.length and state.get('canSeek',True)))
         can_previous=state.get('canPrevious');can_next=state.get('canNext')
-        if self.source=='yandex-music' and self.music.book.active==self.source:
+        if self.source in ('local','yandex-music') and self.music.book.active==self.source:
             book=self.music.book;index=book.indices[self.source]
             current=book.current(self.source) or {}
             can_previous=index>0 or self.position>0
@@ -1201,7 +1258,7 @@ class Widget:
             self.progress_event.set_sensitive(False)
             self.previous.set_sensitive(False);self.next.set_sensitive(False)
         self.publish_mpris()
-        panel={'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}[self.source]
+        panel={'spotify':self.panel,'apple-music':self.apple_panel,'youtube':self.youtube_panel,'yandex-music':self.yandex_panel}.get(self.source)
         if self.source=='yandex-music' and panel.category=='queue':
             book=self.music.book
             key=(book.active,book.indices['yandex-music'],book.revision)
@@ -1449,6 +1506,12 @@ class Widget:
             self.music.stop(pause_pending=True);self.music.pause(self.source);return
         if self.music.book.active==self.source and action in ('next','previous'):
             self.music.step(1 if action=='next' else -1);return
+        if self.source=='local':
+            if action=='open' or action=='toggle' and not self.local_audio.current:self.show_local_music()
+            elif action=='toggle' and not self.local_audio.loaded and self.music.book.current('local'):
+                self.music.start(self.music.book.indices['local'])
+            elif action in ('toggle','previous','next'):self.local_audio.action('transport',action=action)
+            return
         if self.spotify_native():
             if action=='open' or action=='toggle' and not self.spotify_web.state.get('title'):self.show_spotify_library()
             elif action in ('toggle','previous','next'):self.spotify_web.action('transport',action=action)

@@ -2,6 +2,7 @@
 from gi.repository import Gtk, GdkPixbuf
 
 MARKS = {
+    'local': '<path d="M6 11h8l2-3h10v17H6z"/><path d="M17 21v-7l6-1v6"/><circle cx="15" cy="22" r="2" fill="#d4b888"/>',
     'spotify': '<circle cx="16" cy="16" r="10" fill="#d4b888" stroke="none"/><path d="M9 13 Q16 10 23 14 M10 17 Q16 14 22 18 M11 21 Q16 18 21 21" stroke="#302b28" stroke-width="1.8"/>',
     'apple-music': '<path d="M14 21 V9 L24 7 V19 M14 12 L24 10"/><ellipse cx="10.5" cy="22" rx="3.5" ry="2.8" fill="#d4b888" stroke="none"/><ellipse cx="20.5" cy="20" rx="3.5" ry="2.8" fill="#d4b888" stroke="none"/>',
     'youtube': '<rect x="5" y="9" width="22" height="15" rx="5"/><path d="M14 13 L21 16.5 L14 20 Z" fill="#d4b888" stroke="none"/>',

@@ -29,6 +29,9 @@ def release_reference(source, item):
         if not match:return None
         identifier = match[1]
         kind, uri = 'album', 'spotify:album:'+identifier
+    elif source == 'local' and re.fullmatch(r'[0-9a-f]{64}',raw_id):
+        identifier=raw_id
+        kind,uri='album','local:album:'+identifier
     elif source == 'yandex-music' and re.fullmatch(r'\d{1,20}', raw_id):
         identifier = raw_id
         kind, uri = 'album', 'yandex:album:'+identifier

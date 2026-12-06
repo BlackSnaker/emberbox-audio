@@ -175,6 +175,10 @@ class LibraryView(Gtk.Box):
         foot.pack_start(self.notice,True,True,0)
         self.connect_button=button(text('Accounts','Аккаунты'),accounts)
         self.connect_button.set_no_show_all(True);foot.pack_end(self.connect_button,False,False,0)
+        self.local_import=button(text('＋ Files','＋ Файлы'),lambda:self.service.host.local_panel.choose_import(parent=self.get_toplevel()))
+        self.local_folder=button(text('＋ Folder','＋ Папка'),lambda:self.service.host.local_panel.choose_import(True,parent=self.get_toplevel()))
+        for control in (self.local_import,self.local_folder):
+            control.set_no_show_all(True);foot.pack_end(control,False,False,0)
         self.pack_end(foot,False,False,0)
         self.unsubscribe=service.subscribe(self.service_changed)
         self.favorite_revision=-1;self.favorite_tables=[];self.favorite_limit=200;self.rendered_key=None
@@ -194,6 +198,8 @@ class LibraryView(Gtk.Box):
             self.sync_tabs()
             self.next_offset=None;self.render()
         self.source_badge.set_text(NAMES[self.source].upper())
+        self.local_import.set_visible(self.source=='local')
+        self.local_folder.set_visible(self.source=='local')
         self.load()
 
     def deactivate(self):
@@ -283,7 +289,7 @@ class LibraryView(Gtk.Box):
 
     def open_collection(self,item):
         ref=release_reference(self.source,item)
-        if (self.category=='albums' and self.open_album and ref and
+        if (self.source!='local' and self.category=='albums' and self.open_album and ref and
                 (self.source!='apple-music' or self.service.host.apple_mode=='native')):
             self.open_album(ref)
             return
@@ -337,7 +343,7 @@ class LibraryView(Gtk.Box):
             count=len(self.songs())
             owner=self.selected.get('artist') or self.selected.get('subtitle') or NAMES[self.source]
             self.subtitle.set_text(owner+'  ·  '+song_count(count)+('  ·  '+length if seconds else ''))
-            if self.open_artist:self.artist_button.set_visible(self.selected.get('kind') in ('album','library-albums') and bool(self.selected.get('artist')))
+            if self.open_artist:self.artist_button.set_visible(self.source!='local' and self.selected.get('kind') in ('album','library-albums') and bool(self.selected.get('artist')))
             self.transition_button.set_visible(self.is_playlist())
             self.transition_button.set_sensitive(len(self.songs())>1)
             self.context.show();count=len(self.songs());self.add_all_button.set_label('+ '+text(f'Queue {count}',f'В очередь · {count}'))
@@ -349,7 +355,9 @@ class LibraryView(Gtk.Box):
             headings={'home':(text('A little more discovery.','Ещё немного открытий.'),text('Collections from your connected source','Подборки из подключённого источника')),
                 'albums':(text('Give an album its evening.','Вечер для целого альбома.'),text('Open a cover. Stay for the whole story.','Открой обложку. Послушай историю целиком.')),
                 'search':(text('Find your next favourite.','Найди свой следующий трек.'),text('Search the selected source','Поиск в выбранном источнике'))}
-            title,note=headings[self.category];self.title.set_text(title);self.subtitle.set_text(note)
+            title,note=headings[self.category]
+            if self.source=='local' and self.category=='home':title,note=text('Your music, close by','Твоя музыка рядом'),text('Albums and songs on this computer','Альбомы и песни на этом компьютере')
+            self.title.set_text(title);self.subtitle.set_text(note)
         collections=[i for i in self.items if collection(i)]
         if collections:
             flow=Gtk.FlowBox();flow.set_selection_mode(Gtk.SelectionMode.NONE);flow.set_homogeneous(True)
@@ -369,13 +377,14 @@ class LibraryView(Gtk.Box):
         context=tuple(self.songs())
         if tracks and collections:self.content.pack_start(label(text('TRACKS','ТРЕКИ'),'stage-section-label'),False,False,10)
         if tracks:
-            self.track_table=RecordList();self.content.pack_start(self.track_table,False,False,0)
+            self.track_table=RecordList(action_count=2 if self.source=='local' else 1);self.content.pack_start(self.track_table,False,False,0)
             for index,item in enumerate(tracks):
                 actions=[('list-add-symbolic',text('Add to queue: ','Добавить в очередь: ')+item.get('title',''),
                           lambda value=item:self.add([value]),bool(track(item,self.source)))]
+                if self.source=='local':actions.append(('insert-image-symbolic',text('Change cover','Изменить обложку'),lambda value=item:self.service.host.edit_local_cover(value,self.get_toplevel()),True))
                 row=RecordRow(item,index,self.source,self.artwork,
                               lambda value=item,items=context:self.service.play_now(value,context=items),
-                              (lambda value=item:self.open_artist(value)) if self.open_artist else None,actions)
+                              (lambda value=item:self.open_artist(value)) if self.open_artist and self.source!='local' else None,actions)
                 prime_on_hover(row.play_button,self.service,item)
                 prime_on_hover(row,self.service,item)
                 self.track_table.append(row)
@@ -383,8 +392,8 @@ class LibraryView(Gtk.Box):
         if not self.items and not self.busy:
             empty=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12);empty.set_margin_top(25)
             empty.pack_start(label('✦','stage-queue-empty'),False,False,0)
-            empty.pack_start(label(text('Music is one search away.','Музыка начинается с поиска.'),'stage-queue-empty',55),False,False,0)
-            empty.pack_start(label(text('Enter a name above or refresh your collections.','Введи название выше или обнови подборки.'),'stage-library-note',85),False,False,0)
+            empty.pack_start(label(text('Add your first album.','Добавь свой первый альбом.') if self.source=='local' else text('Music is one search away.','Музыка начинается с поиска.'),'stage-queue-empty',55),False,False,0)
+            empty.pack_start(label(text('Use Files or Folder below to add music from your computer.','Нажми «Файлы» или «Папка» внизу, чтобы добавить музыку с компьютера.') if self.source=='local' else text('Enter a name above or refresh your collections.','Введи название выше или обнови подборки.'),'stage-library-note',85),False,False,0)
             self.content.pack_start(empty,False,False,0)
         if self.next_offset is not None:
             more=button(text('Load more','Загрузить ещё'),lambda:self.load(append=True))

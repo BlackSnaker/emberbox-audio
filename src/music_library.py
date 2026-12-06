@@ -11,7 +11,7 @@ from source_picker import text
 from youtube_search import Search,video_url
 from artist_catalog import ArtistRepository
 
-NAMES={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':'Яндекс Музыка'}
+NAMES={'local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':'Яндекс Музыка'}
 
 
 def youtube_item(item):
@@ -44,6 +44,9 @@ class MusicRepository:
 
     def load(self,source,category,term='',collection=None,offset=0):
         h=self.host
+        if source=='local' and category!='whole-album':
+            if category in ('artist','artist-section'):return ArtistRepository(h).load(source,category,collection,offset)
+            return h.local_library.browse(category,term,collection,offset)
         if category=='whole-album':
             return self.load_whole_album(source,collection)
         # The native Apple bridge matches concurrent replies by request ID.
@@ -154,6 +157,8 @@ def snapshot(host):
     podcast = getattr(host, 'podcast_audio', None)
     if podcast and podcast.enabled:
         data=podcast.state;state.update(id=data.get('id', ''),uri=data.get('uri', ''),kind='episode',ended=bool(data.get('ended')))
+    elif source=='local':
+        data=host.local_audio.state;state.update(id=data.get('id',''),uri=data.get('uri',''),ended=bool(data.get('ended')))
     elif source=='spotify' and getattr(host,'spotify_mode','desktop')=='native':
         data=host.spotify_web.state;state.update(id=str(data.get('id') or ''),uri=str(data.get('uri') or ''),kind=data.get('kind'),ended=bool(data.get('ended')))
     elif source=='apple-music' and host.apple_mode=='native':
@@ -494,6 +499,9 @@ class MusicService:
         if self.play_future:self.play_future.cancel()
         self.loading=True;self.error='';self.started=time.monotonic();self.watch.reset();self.changed()
         alive=lambda:not self.closed and generation==self.play_generation and self.host.source==source
+        if source=='local':
+            self.host.local_audio.play(item,start=position)
+            self.loading=False;self.changed();return
         if source=='youtube':
             video=dict(item,channel=item['artist'],duration=item['duration_ms']/1000)
             self.host.play_youtube(video,[video],managed=True);self.loading=False;self.changed();return
@@ -543,6 +551,8 @@ class MusicService:
 
     def pause(self,source):
         h=self.host
+        if source=='local':
+            h.local_audio.action('transport',action='pause');return
         if source=='spotify' and getattr(h,'spotify_mode','desktop')=='native':
             h.spotify_web.action('transport',action='pause');return
         if source in ('apple-music','yandex-music'):

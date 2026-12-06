@@ -53,6 +53,8 @@ def matches(props, target):
         name = str(props.get('application.name') or '')
         # Several libmpv transports share the widget PID. A retained paused
         # publisher stream must never become the new music meter or volume.
+        if name == 'Emberbox Local Music' or target.player == 'local-native':
+            return target.player == 'local-native' and name == 'Emberbox Local Music'
         if name == 'Emberbox Apple Podcasts' or target.player == 'podcast-native':
             return target.player == 'podcast-native' and name == 'Emberbox Apple Podcasts'
         if target.player == 'yandex-native' and name:

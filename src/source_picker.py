@@ -52,7 +52,8 @@ class SourcePicker:
         services=(('spotify','Spotify',text('Your music','Твоя музыка')),
                   ('apple-music','Apple Music',text('Your library','Медиатека')),
                   ('youtube','YouTube',text('Search & play','Поиск и музыка')),
-                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна')))
+                  ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна')),
+                  ('local',text('Local music','Локальная музыка'),text('Files on this device','Файлы на компьютере')))
         from service_icons import service_icon
         for index,(key,name,detail) in enumerate(services):
             item=Gtk.Button()

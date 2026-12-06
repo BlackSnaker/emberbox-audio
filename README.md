@@ -6,6 +6,22 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+<a id="local-music-1-0-4"></a>
+
+## December 6, 2026 · Your music, close by
+
+[![Ember 1.0.4 — local music and your own covers](assets/updates/2026-12-06-local-music.jpg)](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.4)
+
+**Ember 1.0.4 for Linux. Your files. Your covers. Your music.** Bring your favourite recordings from your computer into a dedicated Local music source, with the same warm tubes and a place in your collection.
+
+- **Files and folders.** Import your music, search its tags, explore albums and listen in the regular player or the Vinyl Room.
+- **Make it yours.** Choose an image of your own or the original Afterglow, Velvet Hours and Slow Current covers. Style one song or an entire local album.
+- **Familiar controls.** Pause, seek, queues, favourites, decoded-quality details and reactive tubes work together. No uploads or intermediate audio compression; your original files and tags stay untouched.
+
+Start with **Music sources → Local music → Files / Folder**. EmberFlow is not yet enabled for this source.
+
+[**Download Ember 1.0.4 →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.4) · [Release notes and installation](docs/releases/1.0.4.md#english) · [Files and cover artwork](docs/LOCAL_MUSIC.md#english) · [По-русски](README.ru.md#local-music-1-0-4)
+
 <a id="spotify-1-0-3"></a>
 
 ## December 6, 2026 · Spotify, back in tune with Ember
@@ -50,7 +66,7 @@ The glass picks up the cover’s colours as arcs of light drift behind it. The s
 
 Amber bevels frame the cover and transport controls. In the compact player, the desktop wallpaper shows through like smoked glass. All seven themes now have their own illustrated badges in **Settings → Look**, with a warm rim around the active theme.
 
-The theme and redesigned picker are available on the experimental Linux branch. **1.0.3** is the current stable download.
+The theme and redesigned picker are available on the experimental Linux branch. **1.0.4** is the current stable download.
 
 [Development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x) · [See the theme badges](assets/updates/2026-12-04-theme-settings.png) · [По-русски](README.ru.md#smoked-glass-preview)
 

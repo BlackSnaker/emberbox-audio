@@ -48,6 +48,8 @@ def current_recording(host):
         mode, player = native[source]
         if getattr(host, mode, None) == 'native':
             web = getattr(host, player, None)
+    elif source == 'local':
+        web=getattr(host,'local_audio',None)
     elif source == 'yandex-music':
         web = getattr(host, 'yandex_web', None)
     data = web.state if web else {}

@@ -18,7 +18,7 @@ class ListeningMemory:
             if self.path.stat().st_size<2_000_000:
                 data=json.loads(self.path.read_text());sources=data.get('sources',{})
                 if isinstance(sources,dict):
-                    for source in ('spotify','apple-music','youtube','yandex-music'):
+                    for source in ('spotify','apple-music','youtube','yandex-music','local'):
                         values=sources.get(source,{})
                         if isinstance(values,dict):
                             self.sources[source]={}
