@@ -6,7 +6,21 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-> **Emberbox Audio 1.0.3 · Spotify.** Saved albums and the turntable room load again, album artwork uses larger images, and native playback no longer stays silent behind a 100% volume dial. [Download 1.0.3 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.3)
+<a id="spotify-1-0-3"></a>
+
+## December 6, 2026 · Spotify, back in tune with Ember
+
+[![Ember × Spotify — warm glowing tubes, vinyl and the 1.0.3 update](assets/updates/2026-12-06-spotify-1.0.3.jpg)](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.3)
+
+**Ember 1.0.3 · a stable update for Linux.** Your favourite albums return to the shelf, covers look sharper, and your music plays at the volume you choose.
+
+- **Your collection, restored.** Saved Spotify albums load into the collection and the Vinyl Room again.
+- **Artwork worth a closer look.** Ember uses available larger images instead of 64×64 thumbnails and bypasses the old blurry cache.
+- **A volume dial you can trust.** Fixed hidden attenuation of native Spotify streams that could leave the speakers silent while the playhead kept moving. Your system volume stays unchanged.
+
+This update focuses on Spotify. The new glass theme and personal profile remain on the development branch.
+
+[**Download Ember 1.0.3 →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.3) · [Release notes](docs/releases/1.0.3.md#english) · [По-русски](README.ru.md#spotify-1-0-3)
 
 > **Emberbox Audio 1.0.2.** Saved albums and FLAC playback in Yandex Music, thanks to [Boris Yumankulov](https://github.com/Boria138). [Download 1.0.2 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.2)
 
