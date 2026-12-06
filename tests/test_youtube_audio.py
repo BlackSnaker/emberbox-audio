@@ -47,6 +47,15 @@ class YouTubeAudioTests(unittest.TestCase):
             self.audio._loaded()
             self.assertEqual(self.audio.mpv.calls[-1],('set','pause','yes'))
 
+    def test_older_python_mpv_reads_native_version_property(self):
+        for version, extra in [('mpv 0.37.0', []), ('mpv v0.38.0', [-1])]:
+            self.audio.mpv = FakeMPV()
+            del self.audio.mpv.mpv_version_tuple
+            self.audio.mpv.mpv_version = version
+            self.audio.play(A)
+            self.assertEqual(self.audio.mpv.calls[-1],
+                             ('loadfile', A['url'], 'replace', *extra, 'start=0.0,pause=yes'))
+
     def test_loaded_play_queue_and_eof(self):
         self.audio.set_enabled(True);self.audio.play(A,[A,B]);self.audio._loaded()
         self.assertEqual(self.audio.mpv.calls[-1],('set','pause','no'))

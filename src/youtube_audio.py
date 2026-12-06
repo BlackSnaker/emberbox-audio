@@ -1,5 +1,6 @@
 """Audio-only YouTube transport. No browser window, account or cookie import."""
 import json
+import re
 from pathlib import Path
 import threading
 from gi.repository import GLib
@@ -125,7 +126,13 @@ class YouTubeAudio:
             self.loading = False
             return
         args = ['loadfile', self.current['url'], 'replace']
-        if self.mpv.mpv_version_tuple >= (0, 38, 0):
+        try:
+            version = self.mpv.mpv_version_tuple
+        except AttributeError:
+            # Older python-mpv forwards unknown attributes to libmpv.
+            match = re.search(r'(\d+)\.(\d+)', self.mpv.mpv_version)
+            version = tuple(map(int, match.groups())) if match else ()
+        if version >= (0, 38):
             args.append(-1)
         # Extraction can finish after a source switch: start paused, then let
         # _loaded use the current source choice before enabling any sound.
