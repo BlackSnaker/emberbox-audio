@@ -24,8 +24,8 @@ def still_candidates(url, pixels=1200):
     if host.endswith('.mzstatic.com'):
         path = path.replace('{w}', str(pixels)).replace('{h}', str(pixels)).replace('{f}', 'jpg')
         path = re.sub(r'/\d+x\d+[^/]*\.(?:jpg|jpeg|png|webp)$', f'/{pixels}x{pixels}bb.jpg', path, flags=re.I)
-    elif host == 'i.scdn.co':
-        path = re.sub(r'/image/ab67616d(?:00004851|00001e02)', '/image/ab67616d0000b273', path)
+    elif host == 'i.scdn.co' or host.endswith('.spotifycdn.com'):
+        path = re.sub(r'/image/ab67616d(?:00004851|00001e02|000011eb)', '/image/ab67616d0000b273', path)
     elif host in ('avatars.yandex.net', 'avatars.mds.yandex.net'):
         path = re.sub(r'/(?:\d+x\d+|%%)$', '/1000x1000', path)
     elif host in ('i.ytimg.com', 'img.youtube.com') and re.match(r'/vi(?:_webp)?/[\w-]{11}/', path):

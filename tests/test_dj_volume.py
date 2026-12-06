@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from spotify_volume import SpotifyVolume
+from stream_target import Target
 
 
 class DuckingTests(unittest.TestCase):
@@ -34,5 +35,24 @@ class DuckingTests(unittest.TestCase):
     def test_no_stream_configuration_does_not_write_a_default_volume(self):
         s=self.sound();s.configured=False;s.set_ducking(.2)
         self.assertEqual(s.duck_target,1)
+
+    def test_native_spotify_hidden_gain_is_reset_after_user_volume_and_mute(self):
+        s=self.sound();s.target=Target('spotify',123,'','spotify-native')
+        streams=[{'index':8,'properties':{'object.id':'80'}}]
+        with patch('spotify_volume.source_streams',return_value=streams),patch('spotify_volume.subprocess.run') as run:
+            s._sync(s.target,.2,True,False,True,set())
+        commands=[c.args[0] for c in run.call_args_list]
+        self.assertEqual(commands[0],['pactl','set-sink-input-volume','8','20.0%'])
+        self.assertEqual(commands[1],['pactl','set-sink-input-mute','8','1'])
+        self.assertEqual(commands[2],['pw-cli','set-param','80','Props','{ volume: 1.0 }'])
+        with patch('spotify_volume.source_streams',return_value=streams),patch('spotify_volume.subprocess.run') as run:
+            s._sync(s.target,.2,True,False,True,{8})
+        run.assert_not_called()
+
+    def test_hidden_gain_does_not_modify_other_sources(self):
+        s=self.sound();s.target=Target('apple-music',123,'','apple-native')
+        with patch('spotify_volume.source_streams',return_value=[{'index':8,'properties':{'object.id':'80'}}]),patch('spotify_volume.subprocess.run') as run:
+            s._sync(s.target,.2,False,True,True,set())
+        self.assertEqual(len(run.call_args_list),2)
 
 if __name__=='__main__':unittest.main()

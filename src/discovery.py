@@ -198,13 +198,13 @@ class LocalSpotify:
         from spotify_artist import SpotifyArtist
         SpotifyArtist(self).navigate('/collection/albums')
         script = r'''(() => {
-            const main=document.querySelector('main');
+            const main=document.querySelector('[data-testid="your-library"], [data-testid="library-rootlist"]')||document.querySelector('main');
             if(location.pathname!=='/collection/albums'||!main)return null;
             const seen=new Set(), albums=[];
             for(const link of main.querySelectorAll('a[href^="/album/"]')){
                 const id=link.getAttribute('href')?.match(/^\/album\/([A-Za-z0-9]{1,64})(?:$|\?)/)?.[1];
                 const card=link.closest('[data-encore-id="card"],[data-testid="grid-cell"],[role="listitem"],[role="row"]');
-                const title=(card?.querySelector('[data-encore-id="cardTitle"]')?.textContent||link.textContent).trim();
+                const title=(card?.querySelector('[data-encore-id="cardTitle"],[data-testid="listrow-title"]')?.textContent||link.textContent||link.getAttribute('aria-label')||'').trim();
                 if(!id||!title||seen.has(id))continue;
                 seen.add(id);albums.push({id,kind:'album',uri:'spotify:album:'+id,href:'/album/'+id,title,
                     artist:card?.querySelector('[data-encore-id="cardSubtitle"],a[href^="/artist/"]')?.textContent.trim()||'',

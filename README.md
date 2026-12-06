@@ -6,6 +6,8 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+> **Emberbox Audio 1.0.3 · Spotify.** Saved albums and the turntable room load again, album artwork uses larger images, and native playback no longer stays silent behind a 100% volume dial. [Download 1.0.3 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.3)
+
 > **Emberbox Audio 1.0.2.** Saved albums and FLAC playback in Yandex Music, thanks to [Boris Yumankulov](https://github.com/Boria138). [Download 1.0.2 for Linux](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.2)
 
 <a id="listening-profile-preview"></a>
@@ -34,7 +36,7 @@ The glass picks up the cover’s colours as arcs of light drift behind it. The s
 
 Amber bevels frame the cover and transport controls. In the compact player, the desktop wallpaper shows through like smoked glass. All seven themes now have their own illustrated badges in **Settings → Look**, with a warm rim around the active theme.
 
-The theme and redesigned picker are available on the experimental Linux branch. **1.0.2** is the current stable download.
+The theme and redesigned picker are available on the experimental Linux branch. **1.0.3** is the current stable download.
 
 [Development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x) · [See the theme badges](assets/updates/2026-12-04-theme-settings.png) · [По-русски](README.ru.md#smoked-glass-preview)
 

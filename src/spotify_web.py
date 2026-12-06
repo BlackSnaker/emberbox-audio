@@ -15,7 +15,7 @@ from gui_session import systemd_environment
 from spotify_artwork import artist_image
 
 ENGINE_CONFIG=CONFIG_DIR/'spotify-engine.json'
-ADAPTER_VERSION=6
+ADAPTER_VERSION=7
 
 
 def prepare(runtime=None,module=None):
@@ -68,7 +68,12 @@ class SpotifyWeb(AppleWeb):
             if self.error:raise BridgeUnavailable(self.error)
             time.sleep(.1)
         try:
-            result=self.bridge.request(method,**params)
+            for attempt in range(2):
+                try:
+                    result=self.bridge.request(method,**params);break
+                except BridgeUnavailable as error:
+                    if attempt or str(error)!='NOT_READY' or method not in ('browse','tracks','release'):raise
+                    time.sleep(.35)
             if method=='artist' and isinstance(result,dict) and isinstance(result.get('artist'),dict):
                 artist=result['artist']
                 result={**result,'artist':{**artist,'image':artist_image(artist.get('id'),artist.get('image',''))}}

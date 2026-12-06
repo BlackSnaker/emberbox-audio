@@ -35,6 +35,10 @@ class Artwork:
         existing = widget.get_pixbuf() if preserve else None
         widget.set_size_request(size, size)
         token = (url, size, radius) + (('original-v1',) if high_quality else ())
+        # Spotify library rows now supply 64px artwork. Separate the corrected
+        # source from already cached, enlarged thumbnails at every view size.
+        if '/image/ab67616d' in str(url) and still_candidates(url)[0]!=url:
+            token+=('spotify-original-v2',)
         if keep_aspect:token+=('aspect-v1',)
         widget._art_token = token
         if not getattr(widget, '_art_destroy_connected', False):
@@ -64,7 +68,7 @@ class Artwork:
             if not path.exists() or time.time() - path.stat().st_mtime > 86400:
                 if url.startswith('https://'):
                     source = None
-                    candidates = still_candidates(url, max(1200, size*2)) if 'original-v1' in token else [url]
+                    candidates = still_candidates(url, max(1200, size*2)) if ('original-v1' in token or 'spotify-original-v2' in token) else [url]
                     for candidate in candidates:
                         if getattr(widget, '_art_token', None) != token:
                             return
