@@ -382,7 +382,7 @@ try:
     vk = Session(
         'org.mpris.MediaPlayer2.firefox.instance99', 'Firefox', 'firefox', pid=24680,
         properties={'PlaybackStatus': 'Playing', 'CanGoNext': False, 'CanSeek': True,
-                    'Metadata': {'xesam:url': 'https://music.vk.com/app',
+                    'Metadata': {'xesam:url': 'https://vk.com/audio',
                                  'xesam:title': 'VK fixture', 'xesam:artist': ['Emberbox Sessions'],
                                  'mpris:length': 120_000_000, 'mpris:trackid': '/vk/current'}})
     app.sessions.append(vk)
@@ -392,14 +392,39 @@ try:
     assert app.sound.target.source == 'vk-music' and app.sound.target.pid == 24680
     assert not app.next.get_sensitive() and app.progress_event.get_sensitive()
     assert app.library_stack.get_visible_child_name() == 'vk-music'
+    vk_buttons = [button for button in app.library_stack.get_visible_child().get_children()
+                  if isinstance(button, Gtk.Button)]
+    with patch.object(app.vk_catalog,'browse_collection') as browse, \
+            patch.object(app.vk_catalog,'show') as show:
+        app.prepare_vk_catalog()
+        assert browse.call_count == 1 and browse.call_args.args[0] == 'tracks'
+        show.assert_not_called()
+    with patch.object(app,'show_vk_collection') as collection, patch.object(app.vk_catalog,'show') as show:
+        vk_buttons[0].clicked()
+        collection.assert_called_once_with()
+        show.assert_not_called()
+    with patch.object(app.vk_catalog,'show',return_value=False) as show, patch('widget.launch_desktop') as launch:
+        vk_buttons[1].clicked()
+        show.assert_called_once_with()
+        launch.assert_not_called()
     assert app.compact_source.get_label() == 'VK⌄'
     app.on_action(None, 'toggle')
     assert app.monitor.calls[-1] == (vk.name, 'PlayPause')
     app.select_source('vk-music', vk)
     assert app.vk_binding == vk.binding and app.browser_binding == apple_binding
-    with patch('widget.launch_desktop') as launch:
+    from vk_catalog import media_snapshot
+    app.vk_catalog._set_session(media_snapshot({'title':'Embedded VK fixture','artist':'Fixture artist',
+        'playing':True,'position':18,'duration':120,'canToggle':True,'canNext':True,'canSeek':True}))
+    assert app.title.get_text() == 'Embedded VK fixture' and app.position == 18_000_000
+    assert app.next.get_sensitive() and app.progress_event.get_sensitive()
+    with patch.object(app.vk_catalog,'action') as action:
+        app.on_action(None,'next')
+        action.assert_called_once_with('Next',None)
+    app.vk_catalog._set_session(None)
+    assert app.title.get_text() == 'VK fixture'
+    with patch.object(app,'show_vk_collection') as collection:
         app.on_action(None, 'open')
-        launch.assert_called_once_with(['xdg-open', 'https://music.vk.com/app'])
+        collection.assert_called_once_with()
     app.sessions.remove(vk)
     app.select_source('spotify')
     assert app.drawer.get_reveal_child()
@@ -455,6 +480,15 @@ try:
     assert app.quality.model['available']==['Dolby Atmos','Lossless']
     assert 'Atmos' not in app.quality.get_label()
     app.quality.popover.popdown()
+    app.apple_web.state['playing']=False
+    app.render_apple()
+    wait(lambda: not app.frame_health.tick, lambda: 'Paused lamps kept their frame callback')
+    frames=app.frame_health.frames
+    app.frame_health.check();settle()
+    assert app.frame_health.frames==frames, 'Watchdog woke intentionally idle lamps'
+    app.apple_web.state['playing']=True
+    app.render_apple()
+    wait(lambda: app.frame_health.frames>frames, lambda: 'Playback did not wake the frame callback')
     # Natural track changes briefly report empty/paused metadata. Cached cover
     # replacement, tint transitions and spectrum updates must keep painting.
     paints=app.frame_health.paints
@@ -472,10 +506,8 @@ try:
         assert app.title.get_text()==f'Next fixture {index}' and app.playing
         assert app.frame_health.paints>paints
         paints=app.frame_health.paints
-    # A lost frame callback is repaired by a GLib timer, while fully obscured
+    # A stalled frame callback is repaired by a GLib timer, while fully obscured
     # desktop windows are left asleep. This works without pycairo installed.
-    app.window.remove_tick_callback(app.frame_health.tick)
-    app.frame_health.tick=0
     app.frame_health.last_frame=time.monotonic()-3
     app.frame_health.obscured=True
     recovered=app.frame_health.recoveries

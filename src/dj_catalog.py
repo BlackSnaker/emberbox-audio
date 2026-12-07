@@ -337,6 +337,7 @@ def rank(values,source,intent,profile,affinity,exclude=(),limit=14,seed=''):
         if not direct and intent.search and not (context_score(value,intent,{})>0 or
                 source=='youtube' and set(normalized(intent.search).split())&set(normalized(style).split())):continue
         preference=profile.get(valid['uri']) or by_song.get((artist,normalized(valid['title'])),{})
+        if preference.get('excluded'):preference={}
         if int(preference.get('vote',0))<0:continue
         if any(genre_match(word,style) for word in intent.avoid):continue
         if intent.instrumental is True and not re.search(INSTRUMENTAL,info):continue

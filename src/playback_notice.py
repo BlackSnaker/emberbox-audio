@@ -37,7 +37,7 @@ def playback_notice(host):
     if not error and spatial.get('error'):error=text('Audio preparation failed · retry','Не удалось подготовить звук · повторить')
     if error:
         return Notice('error',str(error),False,'track' if getattr(music,'error','') else 'retry')
-    if getattr(music,'loading',False) or getattr(youtube,'loading',False) or spatial.get('switching') or spatial.get('phase')=='preparing':
+    if getattr(music,'loading',False) or getattr(client,'loading',False) or getattr(youtube,'loading',False) or spatial.get('switching') or spatial.get('phase')=='preparing':
         message=text('Loading your track…','Загружаю трек…')
         if source=='apple-music' and spatial.get('enabled') and spatial.get('phase')=='preparing':
             message=text('Preparing high-quality audio…','Готовлю звук высокого качества…')

@@ -29,6 +29,18 @@ def plain(value,limit=14000):
 
 def artist_ref(host,item=None):
     """Capture the clicked recording, not mutable host state inside a worker."""
+    if host.source=='soundcloud':
+        from soundcloud import profile_url
+        value=item
+        if value is None:
+            if getattr(host,'soundcloud_mode','native')=='web':
+                value=host.soundcloud_web.state
+            else:
+                value=host.soundcloud_audio.current or {}
+        track_url=str(value.get('url') or '')
+        return {'name':str(value.get('artist') or host.artist.get_text())[:300],
+                'url':profile_url(str(value.get('artistUrl') or ''),track_url),
+                'songUri':str(value.get('uri') or ''),'trackUrl':track_url}
     if item:
         return {'name':str(item.get('artist') or item.get('subtitle') or '')[:300],
                 'songId':str(item.get('id') or item.get('uri','').rsplit(':',1)[-1])[:200],
@@ -56,6 +68,12 @@ def album_ref(host):
     if podcast and podcast.enabled:return None
     source=host.source
     title=host.album.get_text().strip()
+    if source=='local':
+        current=getattr(host.local_audio,'current',None)
+        if current:
+            values=host.local_library.browse('albums')['items']
+            return next((dict(v,name=v['title']) for v in values if v['id']==current.get('album_id')),None)
+        return None
     if source not in ('spotify','apple-music','yandex-music') or not title or not host.length:return None
     if source=='apple-music' and host.apple_mode!='native':return None
     ref=artist_ref(host)
@@ -155,6 +173,17 @@ class ArtistRepository:
 
     def load(self,source,category,ref,offset=0):
         ref=dict(ref or {});method={'artist':'artist','artist-section':'artistSection','release':'release'}[category]
+        if source=='soundcloud':
+            from soundcloud_artist import load_artist
+            return sanitize(load_artist(category,ref,offset))
+        if source=='local':
+            library=self.host.local_library
+            if category=='release':return library.browse('release',collection=ref,offset=offset)
+            name=str(ref.get('name') or '')
+            albums=library.browse('albums',term=name)['items']
+            return {'artist':{'id':'','name':name,'image':albums[0].get('image','') if albums else '', 'bio':''},
+                    'items':[], 'sections':[{'id':'albums','title':text('Local albums','Локальные альбомы'),'items':albums}],
+                    'note':text('Information from your local audio files.','Информация из твоих локальных аудиофайлов.')}
         if source=='apple-music':
             if self.host.apple_mode!='native':
                 raise RuntimeError(text('Connect the in-player Apple Music source in Accounts to explore artists.',

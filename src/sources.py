@@ -2,12 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from urllib.parse import urlparse
 from gi.repository import Gio, GLib
 import control
 
 VK_SOURCE = 'vk-music'
-VK_URL = 'https://music.vk.com/app'
+VK_SIGN_IN_URL = 'https://id.vk.com/account/'
 
 BROWSERS = {
     'firefox': ('firefox', 'firefox-esr', 'librewolf', 'zen'),
@@ -75,9 +76,10 @@ class Session:
         url = self.media_url
         if not url or url.scheme != 'https':
             return False
+        section = url.path.split('/', 2)[1] if url.path.startswith('/') else ''
         return (url.hostname == 'music.vk.com' or
                 url.hostname in ('vk.com', 'vk.ru', 'www.vk.com', 'www.vk.ru', 'm.vk.com', 'm.vk.ru')
-                and url.path.split('/')[1:2] in (['audio'], ['music']))
+                and (section in ('audio', 'music') or re.fullmatch(r'audios-?[0-9]+', section) is not None))
 
     @property
     def apple(self):

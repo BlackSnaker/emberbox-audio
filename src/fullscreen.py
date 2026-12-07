@@ -1110,7 +1110,10 @@ class FullscreenPlayer:
         title,artist,album=h.title.get_text(),h.artist.get_text(),h.album.get_text()
         for item,value in ((self.title,title),(self.artist,artist),(self.album,album)):
             if item.get_text()!=value:item.set_text(value);metadata_changed=True
-        self.artist_button.set_sensitive(bool(artist and h.length>0 and not episode and h.source!='vk-music'))
+        can_open_artist=bool(artist and h.length>0 and not episode and h.source!='vk-music')
+        if can_open_artist and h.source=='soundcloud' and getattr(h,'soundcloud_mode','native')=='web':
+            can_open_artist=bool(artist_ref(h).get('url'))
+        self.artist_button.set_sensitive(can_open_artist)
         accessible_name=text('Open artist: ','Открыть артиста: ')+artist
         if self.artist_button.get_accessible().get_name()!=accessible_name:
             self.artist_button.get_accessible().set_name(accessible_name)
@@ -1125,7 +1128,8 @@ class FullscreenPlayer:
         if self.layout_size!=(width,height):
             from types import SimpleNamespace
             self.on_size(self.window,SimpleNamespace(width=width,height=height))
-        names={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка'),'vk-music':text('VK Music','VK Музыка')}
+        names={'soundcloud':'SoundCloud','local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка'),'vk-music':text('VK Music','VK Музыка')}
+        if getattr(h,'soundcloud_mode','native')=='web':names['soundcloud']=text('SoundCloud · account','SoundCloud · аккаунт')
         mashup=self.mashup_active();preview=self.mashups.client
         source_name='ccMixter' if mashup else 'Apple Podcasts' if apple_podcast else names.get(h.source,h.source)
         playing=preview.playing if mashup else h.playing

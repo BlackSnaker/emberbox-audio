@@ -6,6 +6,14 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## SoundCloud joins Ember · Development preview
+
+![Ember and SoundCloud emblems](assets/updates/soundcloud-development.svg)
+
+Discover public tracks, mixes and artist pages from the SoundCloud source. To use your account, choose **Settings → Accounts & sign-in → Sign in to SoundCloud**. The official player opens in its own Ember window. Go+ playback quality follows the subscription, track and settings in that player.
+
+[Explore the development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x)
+
 > **Development preview (0.41.0).** VK Music is available in the source picker with browser playback and Ember controls. [Setup and supported controls](docs/VK_MUSIC.md)
 
 <a id="emberbox-1-0"></a>

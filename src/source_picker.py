@@ -46,7 +46,7 @@ class SourcePicker:
                 callback()
             return run
 
-        grid=Gtk.Grid(column_spacing=9,row_spacing=9)
+        grid=Gtk.Grid(column_spacing=9,row_spacing=7)
         grid.set_column_homogeneous(True)
         grid.get_style_context().add_class('source-grid')
         self.service_buttons={}
@@ -54,7 +54,9 @@ class SourcePicker:
                   ('apple-music','Apple Music',text('Your library','Медиатека')),
                   ('youtube','YouTube',text('Search & play','Поиск и музыка')),
                   ('yandex-music',text('Yandex Music','Яндекс Музыка'),text('My Wave','Моя волна')),
-                  (VK_SOURCE,text('VK Music','VK Музыка'),text('Browser · beta','Браузер · бета')))
+                  (VK_SOURCE,text('VK Music','VK Музыка'),text('Browser · beta','Браузер · бета')),
+                  ('soundcloud','SoundCloud',text('Tracks and mixes','Треки и миксы')),
+                  ('local',text('Local music','Локальная музыка'),text('Files on this device','Файлы на компьютере')))
         from service_icons import service_icon
         for index,(key,name,detail) in enumerate(services):
             item=Gtk.Button()
@@ -81,7 +83,7 @@ class SourcePicker:
                 '. Play inside Ember.', '. Воспроизведение внутри Ember.')
             item.get_accessible().set_description(detail + description)
             item.connect('clicked',activate(lambda k=key:self.changed(k,None)))
-            grid.attach(item,index%2,index//2,1,1)
+            grid.attach(item,index%2,index//2,2 if index==len(services)-1 and index%2==0 else 1,1)
             self.service_buttons[key]=item
         box.pack_start(grid,False,False,0)
 

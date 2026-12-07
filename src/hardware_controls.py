@@ -147,6 +147,7 @@ class VolumeKnob(Gtk.EventBox):
         super().__init__()
         self.changed = changed
         self.sprite_height = sprite_height
+        self.get_style_context().add_class('glass-volume')
         self.set_visible_window(False)
         self.set_can_focus(True)
         self.image = Gtk.Image()

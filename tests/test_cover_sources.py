@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 from PIL import Image
 
@@ -45,6 +45,68 @@ class Covers(unittest.TestCase):
         unknown='https://example.invalid/image/180x180.jpg?signature=unchanged'
         self.assertEqual(still_candidates(unknown),[unknown])
         self.assertEqual(still_candidates('file:///tmp/cover.jpg'),['file:///tmp/cover.jpg'])
+
+    def test_spotify_library_sizes_and_cdn_hosts_preserve_album_identity(self):
+        for host in ('i.scdn.co','image-cdn-ak.spotifycdn.com','image-cdn-fa.spotifycdn.com'):
+            for size in ('000011eb','00004851','00001e02'):
+                url=f'https://{host}/image/ab67616d{size}662ca2ebec199607ebf37ce0'
+                self.assertEqual(still_candidates(url)[0],f'https://{host}/image/ab67616d0000b273662ca2ebec199607ebf37ce0')
+        artist='https://i.scdn.co/image/ab67616100005174abc'
+        self.assertEqual(still_candidates(artist),[artist])
+
+    def test_spotify_thumbnail_bypasses_the_previously_upscaled_cache(self):
+        import hashlib
+        loader=Artwork()
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                loader.folder=Path(folder)
+                url='https://i.scdn.co/image/ab67616d000011eb662ca2ebec199607ebf37ce0'
+                old=loader.folder/(hashlib.sha256(repr((url,280,0)).encode()).hexdigest()+'.png')
+                Image.new('RGB',(280,280),'red').save(old)
+                widget=SimpleNamespace(set_size_request=Mock(),connect=Mock(),set_from_file=Mock(),set_from_pixbuf=Mock())
+                with patch.object(loader.pool,'submit'):
+                    loader.load(widget,url,280,0)
+                widget.set_from_file.assert_not_called()
+                self.assertIn('spotify-original-v2',widget._art_token)
+                raw=io.BytesIO();Image.new('RGB',(640,640),'green').save(raw,format='PNG');raw.seek(0)
+                with patch('artwork.urllib.request.urlopen',return_value=raw) as request,patch('artwork.GLib.idle_add'):
+                    loader._fetch(widget,widget._art_token,None)
+                self.assertEqual(request.call_args.args[0],still_candidates(url)[0])
+                new=next(path for path in loader.folder.glob('*.png') if path!=old)
+                with Image.open(new) as image:self.assertEqual(image.getpixel((140,140))[:3],(0,128,0))
+        finally:loader.pool.shutdown(wait=False,cancel_futures=True)
+
+    def test_soundcloud_thumbnail_resolves_on_worker_and_caches_image(self):
+        from soundcloud_artist import track_artwork
+
+        track='https://soundcloud.com/fixture/track'
+        cover='https://i1.sndcdn.com/artworks-fixture-large.jpg'
+        page=io.BytesIO((f'window.__sc_hydration = [{{"hydratable":"sound","data":{{'
+                         f'"permalink_url":"{track}","artwork_url":"{cover}"}}}}];').encode())
+        page.geturl=lambda:track
+        raw=io.BytesIO();Image.new('RGB',(90,90),'green').save(raw,format='PNG');raw.seek(0)
+        widget=Mock()
+        widget._art_destroy_connected=False
+        loader=Artwork()
+        try:
+            with tempfile.TemporaryDirectory() as folder, patch.object(loader.pool,'submit') as submit, \
+                    patch('soundcloud_artist.urlopen',return_value=page) as metadata, \
+                    patch('artwork.urllib.request.urlopen',return_value=raw) as download, patch('artwork.GLib.idle_add'):
+                loader.folder=Path(folder)
+                loader.load(widget,track,30,6,resolve_url=track_artwork)
+                metadata.assert_not_called()
+                worker,*arguments=submit.call_args.args
+                worker(*arguments)
+                self.assertEqual(metadata.call_args.args[0].full_url,track)
+                self.assertEqual(download.call_args.args[0],cover)
+                with Image.open(next(loader.folder.glob('*.png'))) as image:
+                    self.assertEqual(image.getpixel((15,15))[:3],(0,128,0))
+                submit.reset_mock()
+                loader.load(widget,track,30,6,resolve_url=track_artwork)
+                widget.set_from_file.assert_called_once()
+                submit.assert_not_called()
+        finally:
+            loader.pool.shutdown(wait=False,cancel_futures=True)
 
     def test_public_url_checks_and_song_schema_ignore_recommendations(self):
         page=ApplePage()

@@ -71,11 +71,12 @@ def fixed(widget,width):
 
 
 class RecordRow(Gtk.ListBoxRow):
-    def __init__(self,item,index,source,artwork,play,artist,actions,*,show_art=True):
+    def __init__(self,item,index,source,artwork,play,artist,actions,*,show_art=True,page_playable=False):
         super().__init__()
         self.item=item;self.record=track(item,source);self.index=index;self.play=play;self.display_state=None
+        self.page_playable=page_playable
         self.get_style_context().add_class('record-row')
-        self.set_activatable(bool(self.record));self.set_selectable(False)
+        self.set_activatable(bool(self.record) or page_playable);self.set_selectable(False)
         self.get_accessible().set_name(item.get('title','')+' · '+item.get('artist',''))
         box=Gtk.Box(spacing=14);self.add(box)
         self.rank=Gtk.Stack();self.rank.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -95,7 +96,7 @@ class RecordRow(Gtk.ListBoxRow):
         self.play_button=Gtk.Button();self.play_button.set_has_tooltip(False)
         self.play_button.set_can_focus(False);self.play_button.get_style_context().add_class('record-title')
         self.name=ellipsis(item.get('title',''),'record-title')
-        self.play_button.add(self.name);self.play_button.set_sensitive(bool(self.record))
+        self.play_button.add(self.name);self.play_button.set_sensitive(self.get_activatable())
         self.play_button.get_accessible().set_name(text('Play: ','Слушать: ')+item.get('title',''))
         self.play_button.connect('clicked',lambda _b:play())
         names.pack_start(self.play_button,False,False,0)
@@ -155,11 +156,12 @@ class RecordList(Gtk.Box):
         self.header.pack_start(self.album_heading,False,False,0)
         time=Gtk.Label(label=text('TIME','ВРЕМЯ'));time.set_xalign(1);time.get_style_context().add_class('record-heading')
         self.header.pack_start(fixed(time,60),False,False,0)
-        self.header.pack_end(fixed(Gtk.Label(),34*action_count+6*(action_count-1)),False,False,0)
+        if action_count:
+            self.header.pack_end(fixed(Gtk.Label(),34*action_count+6*(action_count-1)),False,False,0)
         self.pack_start(self.header,False,False,0)
         self.list=Gtk.ListBox();self.list.set_selection_mode(Gtk.SelectionMode.NONE)
         self.list.set_activate_on_single_click(True);self.list.get_style_context().add_class('record-list')
-        self.list.connect('row-activated',lambda _list,row:row.play() if row.record else None)
+        self.list.connect('row-activated',lambda _list,row:row.play() if row.get_activatable() else None)
         self.pack_start(self.list,False,False,0)
 
     def append(self,row):self.rows.append(row);self.list.add(row)
@@ -176,5 +178,8 @@ class RecordList(Gtk.Box):
     def set_state(self,state,pending=None):
         for row in self.rows:
             current=bool(row.record and state.get('valid') and matches(row.record,state))
+            if row.page_playable and state.get('valid'):
+                current=(row.item['title'].strip().casefold()==str(state.get('title') or '').strip().casefold()
+                         and (not row.item.get('artist') or row.item['artist'].strip().casefold()==str(state.get('artist') or '').strip().casefold()))
             starting=bool(row.record and pending and matches(row.record,pending))
             row.state(current,bool(state.get('playing')),starting)

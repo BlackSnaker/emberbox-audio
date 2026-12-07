@@ -3,11 +3,28 @@ from gi.repository import Gtk,GLib,Pango
 from source_picker import text
 from listening_library import label,button
 from editorial_translation import identity,is_russian
+from cover_tint import BASE_COLOR,cover_color
 
 CSS=b'''
 .editorial-card { background-image: linear-gradient(to bottom right,rgba(67,63,43,.64),rgba(22,30,23,.82));
   border: 1px solid rgba(239,216,166,.09); border-radius: 27px; padding: 28px 36px;
   box-shadow: inset 0 1px rgba(255,240,202,.055),0 8px 24px rgba(0,0,0,.08); }
+.editorial-card.artist-editorial {
+  padding: 21px 23px; border-radius: 24px;
+  background-image: radial-gradient(ellipse at 12% 0%,rgba(151,115,68,.22),transparent 59%),
+    linear-gradient(148deg,#252923,#171e1c 75%);
+  border: 1px solid rgba(234,216,181,.18);
+  box-shadow: inset 0 1px rgba(255,244,218,.08),0 10px 24px rgba(0,0,0,.2); }
+.artist-editorial .editorial-title { font-family: serif; font-size: 31px; }
+.artist-editorial .editorial-body { font-family: "Noto Serif", serif; font-size: 15px; color: #e5dbc6; }
+.artist-editorial-portrait { padding: 3px; border-radius: 17px;
+  border: 1px solid rgba(244,221,184,.24); background-color: rgba(15,16,16,.47);
+  box-shadow: 0 4px 12px rgba(0,0,0,.26),inset 0 1px rgba(255,240,214,.10); }
+.artist-editorial .editorial-source { color: #d3b887; font-size: 11px; }
+.artist-editorial .editorial-status { margin-top: 6px; }
+.ember-stage .small-screen .editorial-card.artist-editorial { padding: 22px 24px; }
+.ember-stage .small-screen .artist-editorial .editorial-title { font-size: 27px; }
+.ember-stage .small-screen .artist-editorial .editorial-body { font-size: 15px; }
 .editorial-kicker { color: #c5a867; font-size: 9px; letter-spacing: 2.2px; }
 .editorial-title { color: #f6e8c3; font-family: serif; font-weight: normal; font-size: 31px; }
 .editorial-rule { background-color: rgba(229,205,155,.09); min-height: 1px; }
@@ -35,10 +52,10 @@ def animations():
     return settings is not None and settings.get_property('gtk-enable-animations')
 
 
-def prose(value):
+def prose(value, artist=False):
     body=label('','editorial-body');body.set_line_wrap(True)
     body.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
-    body.set_max_width_chars(78);body.set_xalign(0);body.set_yalign(0)
+    body.set_max_width_chars(36 if artist else 78);body.set_xalign(0);body.set_yalign(0)
     body.set_selectable(True);body.set_hexpand(True)
     # One selectable layout keeps copy/paste natural. Escape every source and
     # translated character; editorial markup is never executed.
@@ -48,48 +65,76 @@ def prose(value):
         (separator+GLib.markup_escape_text(rest) if separator else '')) if first else GLib.markup_escape_text(rest))
     if hasattr(Pango,'attr_line_height_new'):
         attrs=body.get_attributes() or Pango.AttrList()
-        attrs.insert(Pango.attr_line_height_new(1.55));body.set_attributes(attrs)
+        attrs.insert(Pango.attr_line_height_new(1.38 if artist else 1.55));body.set_attributes(attrs)
     return body
 
 
 class EditorialReader(Gtk.Box):
-    def __init__(self,original,title,source,translator,album=False):
+    def __init__(self,original,title,source,translator,album=False, *, portrait=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.artist=not album
         self.original=original;self.translator=translator;self.result=None
         self.closed=False;self.loading=False;self.translated=False;self.cancel=None
         self.pulse=0;self.entrance_idle=0
-        self.get_style_context().add_class('editorial-card')
+        style=self.get_style_context()
+        style.add_class('editorial-card')
+        if self.artist:style.add_class('artist-editorial')
         self.entrance=Gtk.Revealer();self.entrance.set_transition_type(Gtk.RevealerTransitionType.CROSSFADE)
         self.entrance.set_transition_duration(520);self.pack_start(self.entrance,False,False,0)
         column=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=17)
-        column.set_halign(Gtk.Align.CENTER);column.set_hexpand(True)
+        column.set_halign(Gtk.Align.FILL if self.artist else Gtk.Align.CENTER);column.set_hexpand(True)
         self.entrance.add(column)
-        column.pack_start(label(text('THE LINER NOTES','ИСТОРИЯ АЛЬБОМА') if album else
-            text('BEHIND THE MUSIC','ЗА МУЗЫКОЙ'),'editorial-kicker'),False,False,0)
-        self.heading=Gtk.Box(spacing=20)
-        name=label(title,'editorial-title',48);name.set_hexpand(True)
-        self.heading.pack_start(name,True,True,0)
+        kicker=label(text('THE LINER NOTES','ИСТОРИЯ АЛЬБОМА') if album else
+            text('ARTIST PROFILE','ОБ АРТИСТЕ'),'editorial-kicker')
+        self.heading=Gtk.Box(spacing=18)
+        name=label(title,'editorial-title',26 if self.artist else 48);name.set_hexpand(True)
         self.translate_button=button(text('Translate to Russian','Перевести на русский'),self.toggle,'editorial-translate')
         self.translate_button.set_valign(Gtk.Align.CENTER)
-        self.heading.pack_end(self.translate_button,False,False,0)
-        column.pack_start(self.heading,False,False,0)
-        meta=Gtk.Box(spacing=12)
-        credit=label(source+'  /  '+text('Editorial','Редакционный текст'),'editorial-source',48)
-        credit.set_hexpand(True);meta.pack_start(credit,True,True,0)
         self.language=label(text('Original','Оригинал'),'editorial-language')
-        meta.pack_end(self.language,False,False,0);column.pack_start(meta,False,False,0)
+        actions=None
+        if self.artist:
+            identity_row=Gtk.Box(spacing=17)
+            if portrait and portrait[1]:
+                artwork,url=portrait
+                image=Gtk.Image()
+                image.get_style_context().add_class('artist-editorial-portrait')
+                image.set_valign(Gtk.Align.CENTER)
+                identity_row.pack_start(image,False,False,0)
+                artwork.load(image,url,64,11,high_quality=True,on_loaded=self.tint)
+            identity_text=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4,valign=Gtk.Align.CENTER)
+            identity_text.pack_start(kicker,False,False,0)
+            identity_text.pack_start(name,False,False,0)
+            identity_text.pack_start(label(source,'editorial-source',32),False,False,0)
+            identity_row.pack_start(identity_text,True,True,0)
+            self.heading.pack_start(identity_row,True,True,0)
+            column.pack_start(self.heading,False,False,0)
+            if original:
+                actions=Gtk.Box(spacing=8)
+                actions.pack_start(self.translate_button,False,False,0)
+                self.language.set_valign(Gtk.Align.CENTER)
+                actions.pack_start(self.language,False,False,0)
+        else:
+            column.pack_start(kicker,False,False,0)
+            self.heading.pack_start(name,True,True,0)
+            self.heading.pack_end(self.translate_button,False,False,0)
+            column.pack_start(self.heading,False,False,0)
+            meta=Gtk.Box(spacing=12)
+            credit=label(source+'  /  '+text('Editorial','Редакционный текст'),'editorial-source',48)
+            credit.set_hexpand(True);meta.pack_start(credit,True,True,0)
+            meta.pack_end(self.language,False,False,0);column.pack_start(meta,False,False,0)
         line=Gtk.Separator();line.get_style_context().add_class('editorial-rule');column.pack_start(line,False,False,0)
         self.pages=Gtk.Stack();self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.pages.set_transition_duration(520)
         # Reserve the larger layout once the translation arrives. Crossfades
         # only composite opacity: no paragraph reflow/layout on every frame.
         self.pages.set_homogeneous(True);self.pages.set_interpolate_size(False)
-        self.original_label=prose(original);self.pages.add_named(self.original_label,'original')
+        self.original_label=prose(original or text('This service has no description yet.','У сервиса пока нет описания.'),self.artist);self.pages.add_named(self.original_label,'original')
         column.pack_start(self.pages,False,False,0)
+        if actions is not None:column.pack_start(actions,False,False,0)
         self.status=label(text('Google translation · only this description is sent on request',
             'Перевод Google · по нажатию отправляется только текст описания'),'editorial-status')
         self.status.set_line_wrap(True);self.status.set_max_width_chars(90)
-        column.pack_start(self.status,False,False,0)
+        if original:column.pack_start(self.status,False,False,0)
         self.progress=Gtk.ProgressBar();self.progress.get_style_context().add_class('editorial-progress')
         self.progress.set_no_show_all(True);self.progress.set_pulse_step(.025)
         column.pack_start(self.progress,False,False,0)
@@ -99,10 +144,24 @@ class EditorialReader(Gtk.Box):
             self.language.set_text(text('Russian','Русский'))
             self.translate_button.set_label(text('Already in Russian','Уже на русском'));self.translate_button.set_sensitive(False)
             self.status.set_text(text('Original text supplied by the music service','Оригинальный текст музыкального сервиса'))
-        elif identity(original) in translator.preferred:
+        elif original and identity(original) in translator.preferred:
             self.begin_translation()
 
+    def tint(self,pixbuf):
+        if self.closed or not pixbuf:return
+        color=cover_color(pixbuf)
+        if color==BASE_COLOR:return
+        red,green,blue=(max(0,min(255,125+7*(v-base))) for v,base in zip(color,BASE_COLOR))
+        provider=Gtk.CssProvider()
+        provider.load_from_data(f"""
+            .artist-editorial {{
+              background-image: radial-gradient(ellipse at 13% 0%,rgba({red},{green},{blue},.28),transparent 64%),
+                linear-gradient(148deg,#242725,#171c1c 75%);
+            }}""".encode())
+        self.get_style_context().add_provider(provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
+
     def resize(self,_widget,allocation):
+        if self.artist:return
         orientation=Gtk.Orientation.VERTICAL if allocation.width<640 else Gtk.Orientation.HORIZONTAL
         if self.heading.get_orientation()!=orientation:
             self.heading.set_orientation(orientation)
@@ -159,7 +218,7 @@ class EditorialReader(Gtk.Box):
                 'Перевод временно недоступен. Оригинал сохранён — можно повторить.'))
             self.status.get_style_context().add_class('editorial-error');return
         self.result=result;self.translated=True
-        self.russian_label=prose(result);self.pages.add_named(self.russian_label,'russian');self.russian_label.show()
+        self.russian_label=prose(result,self.artist);self.pages.add_named(self.russian_label,'russian');self.russian_label.show()
         self.show_language()
 
     def show_language(self):

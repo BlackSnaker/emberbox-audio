@@ -332,7 +332,7 @@ try:
         settle(.25)
         assert_menu_fits(picker.popover)
         assert_painted(picker.popover)
-        assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music', 'vk-music'}
+        assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music', 'vk-music', 'local', 'soundcloud'}
         for button in picker.service_buttons.values():
             assert_reachable(button, picker.popover)
             assert button.get_can_focus()

@@ -28,9 +28,13 @@ def spotify_command():
 
 
 class Accounts:
-    def __init__(self, apple, changed, open_spotify, open_picks, choose_source, yandex=None, spotify=None):
+    def __init__(self, apple, changed, open_spotify, open_picks, choose_source, yandex=None, spotify=None,
+                 *, soundcloud=None, soundcloud_ready=None):
         self.apple,self.yandex,self.changed = apple,yandex,changed
         self.spotify_web=spotify
+        self.soundcloud=soundcloud
+        self.soundcloud_ready=soundcloud_ready
+        self.soundcloud_error=False
         self.open_spotify,self.open_picks,self.choose_source = open_spotify,open_picks,choose_source
         self.pool = ThreadPoolExecutor(max_workers=2,thread_name_prefix='accounts')
         self.spotify = None
@@ -79,6 +83,14 @@ class Accounts:
         return next((s for s in self.sessions if s.name.startswith('org.mpris.MediaPlayer2.spotify')),None)
 
     def state(self,source):
+        if source=='soundcloud':
+            ready=bool(self.soundcloud_ready and self.soundcloud_ready())
+            return {'ready':ready,'busy':False,'details':False,
+                    'status':text('Player connected','Плеер подключён') if ready else text('Official player','Официальный плеер'),
+                    'button':text('Open SoundCloud','Открыть SoundCloud') if ready else text('Sign in to SoundCloud','Войти в SoundCloud'),
+                    'description':text('Could not open the SoundCloud player. Try again.','Не удалось открыть плеер SoundCloud. Повтори попытку.')
+                    if self.soundcloud_error else text('Sign in and play a track in the SoundCloud window inside Ember.',
+                        'Войди и включи трек в окне SoundCloud внутри Ember.')}
         if source == 'spotify' and not self.spotify_web:
             session = self.spotify_session()
             ready = bool(session and session.metadata.get('xesam:title'))
@@ -131,6 +143,10 @@ class Accounts:
 
     def connect(self,source):
         if self.closed:
+            return
+        if source=='soundcloud':
+            self.soundcloud_error=not (self.soundcloud and self.soundcloud())
+            self.changed()
             return
         if source == 'spotify' and not self.spotify_web:
             if not self.spotify and not self.spotify_session():

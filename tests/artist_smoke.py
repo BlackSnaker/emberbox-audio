@@ -162,8 +162,11 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         shot(stage,'artist-sparse')
         view.set_reference({'id':'A','name':profile['name']});view.load('artist',view.reference)
         wait(lambda:view.profile is not None and view.profile['id']=='A')
-        view.filters['about'].clicked();f.settle(.2)
-        assert any('Original demonstration biography.' in value for value in f.labels(view))
+        assert 'about' not in view.filters and view.reader is view.overview_panels['story']
+        tracks_x,tracks_y,tracks_w,_=rectangle(view.overview_panels['songs'],stage.window)
+        reader_x,reader_y,_,_=rectangle(view.reader,stage.window)
+        assert 0<reader_x-(tracks_x+tracks_w)<=24 and abs(reader_y-tracks_y)<=1
+        assert 'Original demonstration biography.' in view.reader.original_label.get_text()
         assert not plays
         shot(stage,'artist-about')
         translations=[]
@@ -198,15 +201,20 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert view.get_style_context().has_class('artist-glass-room'),'Returning from a release must restore the artist material'
         assert view.section=='albums' and len(plays)==1,'Back must restore the discography without restarting music'
         view.filters['overview'].clicked();f.settle(.2)
-        for width,height in ((1024,600),(1280,720),(1920,1080)):
+        for width,height in ((1024,600),(1280,720),(1600,900),(1920,1080)):
             stage.window.unfullscreen();stage.window.resize(width,height);f.settle(.3)
             assert stage.window.get_size()==(width,height)
             for child in (view.back_button,view.refresh_button,view.scroll,stage.knob,stage.play_button,view.play_all_button,*view.filters.values()):
                 x,y=child.translate_coordinates(stage.window,0,0);a=child.get_allocation()
                 assert child.get_mapped() and x>=0 and y>=0 and x+a.width<=width+2 and y+a.height<=height+2,(type(child).__name__,(x,y,a.width,a.height),(width,height))
             assert view.content.get_allocation().width<=view.scroll.get_allocation().width+2,'Artist page overflowed horizontally'
+            wait(lambda:view.hero_banner.get_allocated_width()>1)
             banner=view.hero_banner
             bx,by,bw,bh=rectangle(banner,stage.window);cx,cy,cw,ch=rectangle(banner.content,stage.window)
+            rx,_,rw,_=rectangle(view.reader,stage.window)
+            assert abs((rx+rw)-(bx+bw))<=2,('The artist card must meet the masthead’s right edge',(width,height),(bx,bw),(rx,rw))
+            if width>=1600:
+                assert .30<=rw/bw<=.33,('The biography should use about a third of a wide overview',(width,height),(bw,rw))
             assert banner.photo_area_width>0,'Reserve the full portrait before painting the heading'
             assert cx+cw<=bx+bw-banner.photo_area_width+2,('Artist text must not overlap the complete photo',(width,height),(bx,by,bw,bh),(cx,cy,cw,ch),banner.photo_area_width)
             assert cy>=by and cy+ch<=by+bh+2,('The heading and controls must stay inside the masthead',(width,height),(bx,by,bw,bh),(cx,cy,cw,ch))
@@ -252,6 +260,6 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert apple_requests==[('release','100'),('release','200')]
         stage.hide();assert not view.active
         stage.close();assert view.closed
-        print('PASS dense artist overview, sparse real catalogue, in-room navigation, prose, background loading, accessible controls, queue continuation, choices, source guards and three screen sizes')
+        print('PASS dense artist overview, sparse real catalogue, in-room navigation, prose, background loading, accessible controls, queue continuation, choices, source guards and four screen sizes')
     finally:
         release.set();stage.close();host.window.destroy()

@@ -11,7 +11,7 @@ from source_picker import text
 from youtube_search import Search,video_url
 from artist_catalog import ArtistRepository
 
-NAMES={'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':'Яндекс Музыка','vk-music':'VK Музыка'}
+NAMES={'soundcloud':'SoundCloud','local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':'Яндекс Музыка','vk-music':'VK Музыка'}
 
 
 def youtube_item(item):
@@ -44,6 +44,14 @@ class MusicRepository:
 
     def load(self,source,category,term='',collection=None,offset=0):
         h=self.host
+        if source=='soundcloud':
+            if category in ('artist','artist-section','release'):
+                return ArtistRepository(h).load(source,category,collection,offset)
+            return {'items': [], 'note': text('Search public tracks or paste a playlist link.',
+                                               'Найди публичный трек или вставь ссылку на плейлист.')}
+        if source=='local' and category!='whole-album':
+            if category in ('artist','artist-section'):return ArtistRepository(h).load(source,category,collection,offset)
+            return h.local_library.browse(category,term,collection,offset)
         if category=='whole-album':
             return self.load_whole_album(source,collection)
         # The native Apple bridge matches concurrent replies by request ID.
@@ -157,6 +165,10 @@ def snapshot(host):
     podcast = getattr(host, 'podcast_audio', None)
     if podcast and podcast.enabled:
         data=podcast.state;state.update(id=data.get('id', ''),uri=data.get('uri', ''),kind='episode',ended=bool(data.get('ended')))
+    elif source in ('local','soundcloud'):
+        audio=host.local_audio if source=='local' else host.soundcloud_web if getattr(host,'soundcloud_mode','native')=='web' else host.soundcloud_audio
+        data=audio.state;state.update(id=data.get('id',''),uri=data.get('uri',''),url=data.get('url',''),ended=bool(data.get('ended')))
+        if source=='soundcloud':state['artistUrl']=data.get('artistUrl','')
     elif source=='spotify' and getattr(host,'spotify_mode','desktop')=='native':
         data=host.spotify_web.state;state.update(id=str(data.get('id') or ''),uri=str(data.get('uri') or ''),kind=data.get('kind'),ended=bool(data.get('ended')))
     elif source=='apple-music' and host.apple_mode=='native':
@@ -197,6 +209,9 @@ class MusicService:
         self.album_pool=ThreadPoolExecutor(max_workers=2,thread_name_prefix='ember-apple-album')
         self.play_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='ember-queue')
         self.youtube=Search(self._youtube_results);self.youtube_done=None
+        from soundcloud import search_command, search_items
+        self.soundcloud=Search(self._soundcloud_results,command=search_command,items=search_items)
+        self.soundcloud_done=None
         from ember_flow import EmberFlow
         self.flow=EmberFlow(self,self.book.path.with_name('ember-flow.json'))
         from favorites import Favorites
@@ -215,6 +230,9 @@ class MusicService:
         if self.browse_future:self.browse_future.cancel()
         self.browse_generation+=1;generation=self.browse_generation;source=self.host.source
         self.youtube.cancel();self.youtube_done=None
+        self.soundcloud.cancel();self.soundcloud_done=None
+        if source=='soundcloud' and category=='search' and term.strip():
+            self.soundcloud_done=(generation,source,done);self.soundcloud.start(term);return
         if source=='youtube' and category=='search':
             try:parsed=video_url(term)
             except ValueError as error:done(None,error);return
@@ -240,8 +258,14 @@ class MusicService:
         if value and not self.closed and value[:2]==(self.browse_generation,self.host.source):
             value[2]({'items':[youtube_item(i) for i in items]},RuntimeError(error) if error else None)
 
+    def _soundcloud_results(self,items,error):
+        value=self.soundcloud_done
+        if value and not self.closed and value[:2]==(self.browse_generation,self.host.source):
+            value[2]({'items':items},RuntimeError(error) if error else None)
+
     def cancel_browse(self):
         self.browse_generation+=1;self.youtube.cancel();self.youtube_done=None
+        self.soundcloud.cancel();self.soundcloud_done=None
         if self.browse_future:self.browse_future.cancel()
 
     def start_yandex_wave(self,*,playlist=None,recording=None):
@@ -276,6 +300,10 @@ class MusicService:
 
     def play_album(self, title, items):
         source=self.host.source
+        if source=='soundcloud' and getattr(self.host,'soundcloud_mode','native')=='web':
+            self.error=text('Play the full playlist in the SoundCloud window.', 'Запусти плейлист целиком в окне SoundCloud.')
+            self.changed()
+            return 0
         songs=[song for item in items if (song:=track(item,source)) and song['kind']!='episode']
         if not songs:return 0
         self.restore_queue()
@@ -491,12 +519,23 @@ class MusicService:
             index=self.book.indices[source] if self.error and self.book.current(source) else pending[0][0] if pending else max(0,self.book.indices[source])
         item=self.book.select(source,index)
         if not item:return
+        if source=='soundcloud' and getattr(self.host,'soundcloud_mode','native')=='web':
+            self.restore_queue()
+            self.book.active=None
+            self.loading=False
+            self.host.open_soundcloud_web(item['url'])
+            self.changed()
+            return
         self.playback_retry_at=position if retry else None;self.playback_failed_at=None
         if getattr(self.host, 'exit_apple_podcast', None):self.host.exit_apple_podcast()
         self.play_generation+=1;generation=self.play_generation
         if self.play_future:self.play_future.cancel()
         self.loading=True;self.error='';self.started=time.monotonic();self.watch.reset();self.changed()
         alive=lambda:not self.closed and generation==self.play_generation and self.host.source==source
+        if source in ('local','soundcloud'):
+            player=self.host.local_audio if source=='local' else self.host.soundcloud_audio
+            player.play(item,start=position)
+            self.loading=False;self.changed();return
         if source=='youtube':
             video=dict(item,channel=item['artist'],duration=item['duration_ms']/1000)
             self.host.play_youtube(video,[video],managed=True);self.loading=False;self.changed();return
@@ -546,6 +585,12 @@ class MusicService:
 
     def pause(self,source):
         h=self.host
+        if source=='soundcloud' and getattr(h,'soundcloud_mode','native')=='web':
+            if h.soundcloud_web.connected:h.soundcloud_web.action('transport',action='pause')
+            return
+        if source in ('local','soundcloud'):
+            player=h.local_audio if source=='local' else h.soundcloud_audio
+            player.action('transport',action='pause');return
         if source=='spotify' and getattr(h,'spotify_mode','desktop')=='native':
             h.spotify_web.action('transport',action='pause');return
         if source in ('apple-music','yandex-music'):
@@ -664,6 +709,6 @@ class MusicService:
 
     def close(self):
         self.cancel_prime();self.closed=True;self.flow.close();self.favorites.close();self.play_generation+=1;self.cancel_browse()
-        GLib.source_remove(self.timer);self.youtube.close();self.listeners.clear()
+        GLib.source_remove(self.timer);self.youtube.close();self.soundcloud.close();self.listeners.clear()
         self.browse_pool.shutdown(wait=False,cancel_futures=True);self.album_pool.shutdown(wait=False,cancel_futures=True)
         self.play_pool.shutdown(wait=False,cancel_futures=True)

@@ -119,6 +119,7 @@ CSS = b'''
  background-image: linear-gradient(145deg,rgba(255,245,214,.06),rgba(255,255,255,0) 65%,rgba(207,216,245,.02));
  box-shadow: inset 0 1px rgba(255,248,226,.035),0 3px 8px rgba(0,0,0,.12);
 }
+.ember-glass-menu .source-grid button.source-card { padding: 7px 10px; }
 .ember-glass-menu button.source-card.selected { border-color: rgba(239,208,147,.38); background-color: rgba(212,184,118,.07); }
 .ember-glass-menu .source-title { color: #f0e3c7; font-size: 12px; font-weight: bold; }
 .ember-glass-menu .source-detail { color: #b6af9c; font-size: 10px; }

@@ -12,13 +12,18 @@ def label(value,style):
     return item
 
 
-class AccountPanel(Gtk.Box):
+class AccountPanel(Gtk.ScrolledWindow):
     def __init__(self,accounts,back,parent,layout_changed):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=10)
+        super().__init__()
+        self.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        self.set_propagate_natural_height(True)
+        self.set_max_content_height(320)
+        self.content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10)
+        self.add(self.content)
         self.accounts,self.parent,self.layout_changed = accounts,parent,layout_changed
         self.cards = {}
         self.previous = {}
-        self.set_margin_start(18);self.set_margin_end(18);self.set_margin_bottom(18)
+        self.content.set_margin_start(18);self.content.set_margin_end(18);self.content.set_margin_bottom(18)
         heading = Gtk.Box(spacing=9)
         button = Gtk.Button(label='‹')
         button.get_style_context().add_class('mini-button')
@@ -29,10 +34,12 @@ class AccountPanel(Gtk.Box):
         titles.pack_start(label(text('Your music accounts','Твои музыкальные аккаунты'),'drawer-heading'),False,False,0)
         titles.pack_start(label(text('Connect once. Keep your music close.','Подключи один раз — музыка всегда рядом.'),'caption'),False,False,0)
         heading.pack_start(titles,True,True,0)
-        self.pack_start(heading,False,False,2)
+        self.content.pack_start(heading,False,False,2)
         for source,title in (('spotify','Spotify'),('apple-music','Apple Music'),*([('yandex-music',text('Yandex Music','Яндекс Музыка'))] if accounts.yandex else [])):
             self._card(source,title)
-        self.pack_start(label(text('Sign-in opens in the service’s own window. Return here when you’re done.',
+        if accounts.soundcloud:
+            self._card('soundcloud','SoundCloud')
+        self.content.pack_start(label(text('Sign-in opens in the service’s own window. Return here when you’re done.',
                                   'Вход откроется в окне сервиса. После него возвращайся сюда.'),'caption'),False,False,2)
         self.show_all()
         self.update()
@@ -68,7 +75,7 @@ class AccountPanel(Gtk.Box):
             details.pack_start(picks,False,False,0)
             details.pack_start(label(text('May restart Spotify once to enable your collections.',
                 'Для подключения подборок Spotify может один раз перезапуститься.'),'caption'),False,False,0)
-        else:
+        elif source!='soundcloud':
             for key,caption in (('runtime',text('Choose playback engine…','Выбрать движок…')),
                                 ('module',text('Choose Widevine folder…','Выбрать папку Widevine…'))):
                 choose = Gtk.Button(label=caption)
@@ -78,7 +85,7 @@ class AccountPanel(Gtk.Box):
         card.pack_start(details,False,False,0)
         self.cards[source] = dict(status=status,description=description,connect=connect,listen=listen,
                                   details=details,spinner=spinner)
-        self.pack_start(card,False,False,0)
+        self.content.pack_start(card,False,False,0)
 
     def choose_file(self,key,source='apple-music'):
         dialog = Gtk.FileChooserDialog(title=text('Music playback setup','Настройка воспроизведения'),

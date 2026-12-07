@@ -174,6 +174,18 @@ class SpotifyVolume:
                     return [], set()
                 subprocess.run(['pactl', command, str(index), value], check=True,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=2)
+            # Chromium has a second gain independent of Pulse channel volume.
+            # Spotify can restore it almost to zero while our dial reads 100%.
+            # Apply the user's volume/mute first, then remove that hidden gain
+            # only for this owned native stream, once on attach or dial changes.
+            if target.source=='spotify' and target.player=='spotify-native':
+                stream=next(item for item in streams if item['index']==index)
+                node=str(stream.get('properties',{}).get('object.id',''))
+                if node.isdecimal() and not self.closed and self.target==target:
+                    try:
+                        subprocess.run(['pw-cli','set-param',node,'Props','{ volume: 1.0 }'],check=True,
+                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
+                    except (OSError,subprocess.SubprocessError):pass
         return streams, apply
 
     def _done(self, revision, future):

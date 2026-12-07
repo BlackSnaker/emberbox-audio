@@ -56,10 +56,25 @@ class SpotifyWebTests(unittest.TestCase):
         h=self.host();c=SpotifyClient(h.spotify_web);c.home();h.spotify_web.request.assert_called_with('browse',category='home')
         c.play('spotify:track:TRACK');h.spotify_web.request.assert_called_with('play',uri='spotify:track:TRACK')
 
+    def test_slow_catalogue_retries_once_but_playback_does_not(self):
+        from spotify_web import BridgeUnavailable
+        app=SpotifyWeb.__new__(SpotifyWeb);app.ensure_started=Mock();app.closed=False
+        app.bridge=Mock(connected=True)
+        app.bridge.request.side_effect=[BridgeUnavailable('NOT_READY'),{'items':[{'id':'ALBUM'}]}]
+        with patch('spotify_web.time.sleep'):
+            self.assertEqual(app._request('browse',category='albums')['items'][0]['id'],'ALBUM')
+        self.assertEqual(app.bridge.request.call_count,2)
+        app.bridge.request.reset_mock();app.bridge.request.side_effect=BridgeUnavailable('NOT_READY')
+        with self.assertRaises(BridgeUnavailable):app._request('play',uri='spotify:track:TRACK')
+        self.assertEqual(app.bridge.request.call_count,1)
+        app.bridge.request.reset_mock()
+        with patch('spotify_web.time.sleep'),self.assertRaises(BridgeUnavailable):app._request('tracks',uri='spotify:album:ALBUM')
+        self.assertEqual(app.bridge.request.call_count,2)
+
     def test_favourites_adapter_upgrade_restores_the_recording_position_and_pause(self):
         app=SpotifyWeb.__new__(SpotifyWeb);app.closed=False;app.enabled=True;app._start_engine=Mock()
-        states=[{'ready':True,'authorized':False,'integrationVersion':6},
-                {'ready':True,'authorized':True,'integrationVersion':6}]
+        states=[{'ready':True,'authorized':False,'integrationVersion':7},
+                {'ready':True,'authorized':True,'integrationVersion':7}]
         def request(method,**params):
             if method=='status':return states.pop(0)
             self.assertFalse(states,'Playback must wait for the signed-in engine')

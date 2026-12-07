@@ -39,6 +39,14 @@ class SourceTests(unittest.TestCase):
             properties={'Metadata':{'xesam:url':'https://music.apple.com.evil.example/song'}})
         self.assertIsNone(choose_session([spoof],'apple-music'))
 
+    def test_soundcloud_window_opens_only_official_track_urls(self):
+        from soundcloud_web import site_url
+
+        self.assertEqual(site_url('https://soundcloud.com/artist/track?share=ignored#track'),
+                         'https://soundcloud.com/artist/track')
+        self.assertFalse(site_url('https://soundcloud.com.example/track'))
+        self.assertFalse(site_url('https://user@soundcloud.com/track'))
+
     def test_vk_routing_checks_hosts_paths_and_explicit_browser_binding(self):
         def session(url, instance=1):
             return Session(f'org.mpris.MediaPlayer2.firefox.instance{instance}', 'Firefox', 'firefox',
@@ -48,6 +56,8 @@ class SourceTests(unittest.TestCase):
         social_music = session('https://vk.ru/audio', 2)
         self.assertIs(choose_session([vk, self.youtube], 'vk-music'), vk)
         self.assertIs(choose_session([social_music], 'vk-music'), social_music)
+        profile_music = session('https://vk.ru/audios42', 3)
+        self.assertIs(choose_session([profile_music], 'vk-music'), profile_music)
         self.assertIsNone(choose_session([vk, social_music], 'vk-music'))
         self.assertIs(choose_session([vk, social_music], 'vk-music', current=vk.name), vk)
         self.assertIsNone(choose_session([self.firefox], 'vk-music'))

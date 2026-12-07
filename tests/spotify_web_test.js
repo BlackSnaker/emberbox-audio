@@ -44,6 +44,25 @@ vm.runInContext(fs.readFileSync('src/apple_web_host/spotify.js','utf8')+'\ngloba
  main.querySelector=q=>q==='[data-testid="entity-header"]'?header:null;
  main.querySelectorAll=q=>q==='a[href*="/album/"]'?[album]:q==='a[href]'?[album]:q==='div'?[decoration]:[];
  const a=await context.command({method:'artist',params:{id:'ARTIST123'}});assert.equal(a.artist.name,'Fixture artist');assert.equal(a.sections[0].items.length,1);assert.equal(a.artist.image,'','Page decorations are not artist portraits');
+ // Saved albums can be library rows while the main pane still shows Home.
+ // Do not substitute Home recommendations or playlists for the saved shelf.
+ context.location.pathname='/collection/albums';
+ const query=doc.querySelector;
+ const rowLink=(kind,id,title)=>{
+  const row={querySelector:q=>q.includes('cardTitle')?{textContent:title}:q==='img'?{src:'https://i.scdn.co/image/cover'}:null};
+  return {textContent:'',getAttribute:key=>key==='href'?'/'+kind+'/'+id:'',closest:selector=>selector.includes('[role="row"]')?row:null};
+ };
+ const savedAlbum=rowLink('album','SAVED123','Saved album');
+ const library={querySelectorAll:()=>[rowLink('playlist','LIST123','Playlist'),savedAlbum,savedAlbum]};
+ doc.querySelector=q=>q.includes('your-library')?library:q==='[data-testid="home-page"]'?{}:query(q);
+ const saved=await context.command({method:'browse',params:{category:'albums'}});
+ assert.deepEqual(Array.from(saved.items,v=>v.uri),['spotify:album:SAVED123']);
+ assert.equal(saved.items[0].title,'Saved album');
+ assert(!JSON.stringify(saved).includes('PRIVATE-SENTINEL'));
+ library.querySelectorAll=()=>[];
+ doc.querySelector=q=>q.includes('empty-library')?{}:q.includes('your-library')?library:q==='[data-testid="home-page"]'?{}:query(q);
+ assert.equal((await context.command({method:'browse',params:{category:'albums'}})).items.length,0);
+ doc.querySelector=query;
  const podcastLink=(href,title)=>({textContent:title,getAttribute:key=>key==='href'?href:'',closest:()=>({
   querySelector:q=>q.includes('episode-description')&&href.startsWith('/episode/')?{innerText:'First paragraph\n\nSecond paragraph'}:null
  })});

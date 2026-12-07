@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from artist_catalog import ArtistRepository,artist_ref,album_ref,plain,sanitize,ReleaseCatalog
 
@@ -63,6 +63,50 @@ class Artists(unittest.TestCase):
         host.yandex_web.request.assert_called_once_with('artistSection',id='321',section='compilations',offset=24)
         result=repo.load('youtube','artist',{'name':'A channel'})
         self.assertTrue(result['searchOnly']);self.assertEqual(result['sections'],[])
+
+    def test_soundcloud_uses_account_link_and_keeps_artist_identity_in_queue(self):
+        from listening_queue import track
+        from music_library import MusicRepository
+        from soundcloud import search_items
+
+        current = {'id':'1','url':'https://soundcloud.com/first/track','artist':'Same name'}
+        host = SimpleNamespace(source='soundcloud',artist=MagicMock(),
+                               soundcloud_audio=SimpleNamespace(current=current))
+        host.artist.get_text.return_value='Same name'
+        # Existing saved tracks have URLs but no stored uploader profile.
+        self.assertEqual(artist_ref(host)['url'],'https://soundcloud.com/first')
+        result = next(search_items('{"id":"2","title":"A track","uploader":"Same name",'
+                                   '"webpage_url":"https://soundcloud.com/second/track",'
+                                   '"uploader_url":"https://soundcloud.com/second?tracking=1"}'))
+        saved = track(result,'soundcloud')
+        reference = artist_ref(host,saved)
+        self.assertEqual(reference['url'],'https://soundcloud.com/second')
+
+        with patch('soundcloud_artist.profile_details',return_value={'name':'Same name','bio':'<p>Biography</p>'}), \
+             patch('soundcloud_artist.catalogue_page',return_value=({'id':'42'}, [
+                 {'id':'2','url':result['url'],'title':'A track'}],None)) as page:
+            artist = MusicRepository(host).load('soundcloud','artist',collection=reference)
+        page.assert_called_once_with('https://soundcloud.com/second/tracks',0,size=8)
+        self.assertEqual(artist['artist']['bio'],'Biography')
+        self.assertEqual(track(artist['sections'][0]['items'][0],'soundcloud')['artist'],'Same name')
+
+    def test_soundcloud_playlist_uses_public_metadata_by_track_id(self):
+        from soundcloud_artist import load_artist
+
+        url='https://soundcloud.com/author/sets/mix'
+        flat=[{'id':'7','url':'https://soundcloud.com/other/first'}]
+        metadata={'public':True,'tracks':[{'id':7,'title':'The first track','duration':91000,
+            'artwork_url':'https://i1.sndcdn.com/artworks-fixture-large.jpg',
+            'user':{'username':'Other','permalink_url':'https://soundcloud.com/other'}}]}
+        with patch('soundcloud_artist.catalogue_page',return_value=({'title':'Mix','uploader':'Author'},flat,24)), \
+             patch('soundcloud_artist.page_resource',return_value=(metadata,url)):
+            page=load_artist('release',{'url':url,'kind':'playlist'})
+        item=page['items'][0]
+        self.assertEqual((item['title'],item['artist'],item['duration_ms']),('The first track','Other',91000))
+        self.assertEqual(item['artistUrl'],'https://soundcloud.com/other')
+        self.assertEqual(page['next'],24)
+        with self.assertRaises(ValueError):
+            load_artist('artist',{'name':'Same name','url':'https://unrelated.example/same-name'})
 
     def test_response_sizes_are_bounded(self):
         with self.assertRaises(ValueError):sanitize({'items':[{}]*500})

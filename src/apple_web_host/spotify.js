@@ -171,10 +171,10 @@ async function emberboxSpotifyCommand(request) {
   const seen=new Set(),out=[];
   for(const a of root?.querySelectorAll('a[href]')||[]){
    const m=a.getAttribute('href')?.match(/^\/(playlist|album)\/([A-Za-z0-9]{1,64})(?:$|\?)/);if(!m||seen.has(m[0]))continue;
-   const c=a.closest('[data-encore-id="card"],[data-testid="grid-cell"],[role="listitem"]');if(!c)continue;
-   const title=clean(c.querySelector('[data-encore-id="cardTitle"]')?.textContent||a.textContent);if(!title)continue;
+   const c=a.closest('[data-encore-id="card"],[data-testid="grid-cell"],[role="listitem"],[role="row"],[data-testid="library-row"]');if(!c)continue;
+   const title=clean(c.querySelector('[data-encore-id="cardTitle"],[data-testid="listrow-title"]')?.textContent||a.textContent||a.getAttribute('aria-label'));if(!title)continue;
    seen.add(m[0]);out.push({id:m[2],kind:m[1],uri:'spotify:'+m[1]+':'+m[2],href:'/'+m[1]+'/'+m[2],title,
-    subtitle:clean(c.querySelector('[data-encore-id="cardSubtitle"]')?.textContent),image:image(c.querySelector('img')?.src)});
+    subtitle:clean(c.querySelector('[data-encore-id="cardSubtitle"],[data-testid="listrow-subtitle"]')?.textContent),image:image(c.querySelector('img')?.src)});
    if(out.length>=100)break;
   }return out;
  }
@@ -266,6 +266,18 @@ async function emberboxSpotifyCommand(request) {
  if(request.method==='browse'){
   const category=p.category||'home';if(!['home','playlists','albums','collection','dj','recent'].includes(category))throw Error('INVALID_ARGUMENTS');
   await navigate(category==='albums'?'/collection/albums':category==='playlists'||category==='collection'?'/collection/playlists':'/');
+  if(category==='albums'){
+   const albums=await wait(()=>{
+    const roots=[document.querySelector('[data-testid="your-library"], [data-testid="library-rootlist"], [aria-label="Your Library"], [aria-label="Моя медиатека"]')];
+    if(!document.querySelector('[data-testid="home-page"]'))roots.push(document.querySelector('main'));
+    const values=roots.flatMap(root=>root?cards(root):[]).filter(v=>v.kind==='album');
+    const unique=Array.from(new Map(values.map(v=>[v.id,v])).values());
+    if(unique.length)return unique;
+    if(document.querySelector('[data-testid="empty-library"], [data-testid="library-empty-state"]'))return [];
+    return null;
+   });
+   return {items:albums,shelves:albums.length?[{title:'Spotify',items:albums}]:[],next:null};
+  }
   let shelves=await wait(()=>{const existing=(() => {
   if (!document.querySelector('[data-testid="home-page"]')) return null;
   const shelves = Array.from(document.querySelectorAll('main section[data-testid="component-shelf"]'));

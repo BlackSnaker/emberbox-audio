@@ -67,12 +67,33 @@ def video_url(text):
 
 
 class Search:
-    def __init__(self, done):
+    def __init__(self, done, *, command=None, items=None):
         self.done = done
+        self.command = command or self.youtube_command
+        self.items = items or self.youtube_items
         self.process = None
         self.lock = threading.Lock()
         self.generation = 0
         self.closed = False
+
+    @staticmethod
+    def youtube_command(query):
+        return [
+                    yt_dlp_executable(), '--ignore-config', '--flat-playlist',
+                    '--dump-single-json', '--no-warnings', '--socket-timeout', '12',
+                    '--retries', '1', '--extractor-retries', '1', *js_runtime_args(), '--', f'ytsearch8:{query}']
+
+    @staticmethod
+    def youtube_items(stdout):
+        for item in json.loads(stdout).get('entries', []):
+            video = item.get('id', '')
+            if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video):
+                continue
+            yield {'id': video, 'url': f'https://www.youtube.com/watch?v={video}',
+                            'title': item.get('title') or 'Видео YouTube',
+                            'channel': item.get('channel') or item.get('uploader') or '',
+                            'duration': item.get('duration') or 0,
+                            'live': item.get('live_status') == 'is_live'}
 
     def cancel(self):
         with self.lock:
@@ -96,30 +117,19 @@ class Search:
             with self.lock:
                 if self.closed or generation != self.generation:
                     return
-                process = subprocess.Popen([
-                    yt_dlp_executable(), '--ignore-config', '--flat-playlist',
-                    '--dump-single-json', '--no-warnings', '--socket-timeout', '12',
-                    '--retries', '1', '--extractor-retries', '1', *js_runtime_args(), '--', f'ytsearch8:{query}'],
+                process = subprocess.Popen(self.command(query),
                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 self.process = process
             stdout, stderr = process.communicate(timeout=38)
             if process.returncode:
                 raise RuntimeError('Search is unavailable. Check your connection and try again.')
-            for item in json.loads(stdout).get('entries', []):
-                video = item.get('id', '')
-                if not re.fullmatch(r'[A-Za-z0-9_-]{11}', video):
-                    continue
-                results.append({'id': video, 'url': f'https://www.youtube.com/watch?v={video}',
-                                'title': item.get('title') or 'Видео YouTube',
-                                'channel': item.get('channel') or item.get('uploader') or '',
-                                'duration': item.get('duration') or 0,
-                                'live': item.get('live_status') == 'is_live'})
+            results = list(self.items(stdout))
         except subprocess.TimeoutExpired:
             process.kill()
             process.communicate()
-            error = 'YouTube is taking a while. Try again.'
+            error = 'Search is taking a while. Try again.'
         except Exception as exc:
-            error = str(exc) if isinstance(exc, RuntimeError) else 'Could not search YouTube.'
+            error = str(exc) if isinstance(exc, (RuntimeError, ValueError)) else 'Search failed.'
         finally:
             with self.lock:
                 if self.process is process:

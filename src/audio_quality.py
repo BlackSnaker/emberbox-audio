@@ -84,6 +84,13 @@ def current(host):
     if podcast and podcast.enabled:
         return describe({'audioQuality':podcast.quality if podcast.loaded else {}})
     source=getattr(host,'source','')
+    if source=='local':
+        audio=getattr(host,'local_audio',None)
+        return describe({'audioQuality':audio.quality if audio and audio.loaded else {}})
+    if source=='soundcloud':
+        if getattr(host,'soundcloud_mode','native')=='web':
+            return describe({**host.soundcloud_web.state,'qualityPreference':{'mode':'external'}})
+        return describe(getattr(getattr(host,'soundcloud_audio',None),'state',{}) or {})
     if source=='spotify' and getattr(host,'spotify_mode','')=='native':
         return describe(getattr(getattr(host,'spotify_web',None),'state',{}) or {})
     if source=='apple-music' and getattr(host,'apple_mode','')=='native':
@@ -102,6 +109,11 @@ def has_track(host):
     """A pending duration must not hide quality for an already selected song."""
     if getattr(host,'length',0) or getattr(host,'playing',False):return True
     source=getattr(host,'source','')
+    if source=='local':return bool(getattr(getattr(host,'local_audio',None),'current',None))
+    if source=='soundcloud':
+        if getattr(host,'soundcloud_mode','native')=='web':
+            return bool(host.soundcloud_web.state.get('title'))
+        return bool(getattr(getattr(host,'soundcloud_audio',None),'current',None))
     if source=='spotify' and getattr(host,'spotify_mode','')=='native':
         state=getattr(getattr(host,'spotify_web',None),'state',{}) or {}
     elif source=='apple-music' and getattr(host,'apple_mode','')=='native':
