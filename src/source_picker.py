@@ -22,7 +22,7 @@ class SourcePicker:
     def show(self, anchor, source, sessions, binding, youtube_binding='', youtube_mode='native', *, vk_binding=''):
         if self.popover:
             self.popover.destroy()
-        popup = self.popover = GlassPopover(anchor, 'source-popover', width=376)
+        popup = self.popover = GlassPopover(anchor, 'source-popover', width=376, scroll_body=True)
         appearance=getattr(anchor.get_toplevel(),'ember_appearance',None)
         if appearance:appearance.decorate_popup(popup)
         popup.heading(text('Music sources', 'Источники музыки'),
@@ -101,7 +101,7 @@ class SourcePicker:
                 'Optional browser sessions and the Spotify desktop client.',
                 'Необязательные сеансы браузера и настольный клиент Spotify.'))
             external=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
-            self.session_scroll=popup.scroller(external,max_height=min(120,max(72,popup.content_height-360)))
+            self.session_scroll=popup.scroller(external,max_height=120)
             self.external_expander.add(self.session_scroll)
             box.pack_start(self.external_expander,False,False,0)
 
@@ -170,4 +170,10 @@ class SourcePicker:
             self.accounts_button.get_accessible().set_name(text('Accounts & sign-in','Аккаунты и вход'))
             self.accounts_button.connect('clicked',activate(self.accounts))
             box.pack_start(self.accounts_button,False,False,0)
+        if self.session_scroll:
+            # Include the translated cards and accounts footer in the collapsed height.
+            box.show_all()
+            _minimum, collapsed = box.get_preferred_size()
+            session_height = min(120, max(48, popup.height_limit - collapsed.height))
+            self.session_scroll.set_max_content_height(session_height)
         popup.present()

@@ -77,8 +77,10 @@ def assert_menu_fits(popup):
     allocated = popup.get_allocation()
     # GtkPopover owns its native popup window on X11. Width/height are in the
     # same logical coordinate system as GdkMonitor, including GDK_SCALE=2.
-    assert popup.get_allocated_width() <= width-16, (allocated, width, height)
-    assert popup.get_allocated_height() <= height-16, (allocated, width, height)
+    popup_size = allocated.width, allocated.height
+    workarea_size = width, height
+    assert allocated.width <= width-16, (popup_size, workarea_size)
+    assert allocated.height <= height-16, (popup_size, workarea_size)
     if WAYLAND:
         # GDK cannot report global toplevel coordinates on Wayland. The
         # compositor applies move_to_rect's flip/slide constraints instead.
@@ -343,6 +345,7 @@ try:
         picker.external_expander.set_expanded(True)
         settle(.4)
         assert_menu_fits(picker.popover)
+        assert_reachable(picker.accounts_button, picker.popover)
         adjustment = picker.session_scroll.get_vadjustment()
         assert adjustment.get_upper() > adjustment.get_page_size(), 'Many browser sessions must scroll independently'
         adjustment.set_value(adjustment.get_upper()-adjustment.get_page_size())

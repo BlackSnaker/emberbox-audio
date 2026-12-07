@@ -163,7 +163,7 @@ class GlassPopover(Gtk.Window):
     __gsignals__ = {'closed': (GObject.SignalFlags.RUN_LAST, None, ())}
     _active = weakref.WeakKeyDictionary()
 
-    def __init__(self, anchor, css_class, width=408):
+    def __init__(self, anchor, css_class, width=408, *, scroll_body=False):
         super().__init__(type=Gtk.WindowType.POPUP)
         self._anchor = anchor
         self._owner = anchor.get_toplevel()
@@ -218,11 +218,17 @@ class GlassPopover(Gtk.Window):
         monitor = monitor or display.get_monitor(0)
         area = monitor.get_workarea()
         self.menu_width = max(240, min(width, area.width - 36))
+        self.height_limit = max(1, area.height - 20)
         self.content_height = max(170, min(540, area.height - 64))
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.body.get_style_context().add_class('menu-body')
         self.body.set_size_request(self.menu_width - 2, -1)
-        self.add(self.body)
+        if scroll_body:
+            scroll = self.scroller(self.body)
+            scroll.set_max_content_height(self.height_limit)
+            self.add(scroll)
+        else:
+            self.add(self.body)
 
     def get_relative_to(self):
         return self._anchor
