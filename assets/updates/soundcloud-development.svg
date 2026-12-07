@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="420" viewBox="0 0 1000 420"><title>Ember and SoundCloud</title><defs><radialGradient id="warm"><stop stop-color="#503020"/><stop offset="1" stop-color="#121313"/></radialGradient></defs><rect width="1000" height="420" rx="40" fill="url(#warm)"/><svg x="260" y="106" width="208" height="208" viewBox="0 0 128 128" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <title>Ember</title>
+  <defs>
+    <linearGradient id="shell" x1="0%" y1="0%" x2="82%" y2="100%">
+      <stop stop-color="#53524b"/>
+      <stop offset=".46" stop-color="#27292a"/>
+      <stop offset="1" stop-color="#101315"/>
+    </linearGradient>
+    <linearGradient id="bevel" x2="58%" y2="100%">
+      <stop stop-color="#edddbc" stop-opacity=".57"/>
+      <stop offset=".5" stop-color="#706456" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#080909"/>
+    </linearGradient>
+    <radialGradient id="glass" cx="55%" cy="47%" r="68%">
+      <stop stop-color="#433023"/>
+      <stop offset=".56" stop-color="#201d19"/>
+      <stop offset="1" stop-color="#111416"/>
+    </radialGradient>
+    <linearGradient id="reflection" x2="30%" y2="100%">
+      <stop stop-color="#fff5df" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#fff5df" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="filament" x1="22%" y1="0%" x2="72%" y2="100%">
+      <stop stop-color="#fff1c6"/>
+      <stop offset=".43" stop-color="#ffc074"/>
+      <stop offset="1" stop-color="#ff8037"/>
+    </linearGradient>
+    <path id="mark" d="M88 37H59c-7.7 0-12.1 3.6-14.1 11L35.6 80c-2.1 7.2 1.5 11 8.5 11H74M40 64h36"/>
+  </defs>
+  <rect x="5" y="7" width="118" height="118" rx="30" fill="#101214"/>
+  <rect x="5.5" y="4.5" width="117" height="117" rx="29.5" fill="url(#shell)" stroke="url(#bevel)"/>
+  <rect x="13" y="12" width="102" height="102" rx="23" fill="#0d1011" stroke="#d7b992" stroke-opacity=".19"/>
+  <rect x="16" y="15" width="96" height="96" rx="20" fill="url(#glass)"/>
+  <path d="M16 36a21 21 0 0 1 21-21h54a21 21 0 0 1 20 15C80 27 48 44 16 65z" fill="url(#reflection)"/>
+  <g id="ignition" opacity="1">
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+      <use href="#mark" xlink:href="#mark" stroke="#fa661e" stroke-width="20" opacity=".10"/>
+      <use href="#mark" xlink:href="#mark" stroke="#f17830" stroke-width="14" opacity=".23"/>
+      <use href="#mark" xlink:href="#mark" stroke="url(#filament)" stroke-width="8"/>
+    </g>
+    <circle cx="93" cy="64" r="7" fill="#ed6b25" opacity=".17"/>
+    <circle cx="93" cy="64" r="3.8" fill="#ffd197"/>
+  </g>
+</svg><circle cx="500" cy="210" r="3" fill="#ad886b"/><g transform="translate(532 106) scale(6.5)"><rect x=".8" y=".8" width="30.4" height="30.4" rx="10" fill="#2b211b" stroke="#ae744f" stroke-width=".2"/><g fill="none" stroke="#ff884d" stroke-width="1.7" stroke-linecap="round"><path d="M4 17v4m3-6v8m3-11v11m3-13v13m3-13v13m0 0h9a4 4 0 0 0 0-8h-1a6 6 0 0 0-8-5"/></g></g></svg>

@@ -7,6 +7,14 @@
 
 ### Твоя музыка. Чуть теплее.
 
+## SoundCloud в Ember · Версия для разработки
+
+![Эмблемы Ember и SoundCloud](assets/updates/soundcloud-development.svg)
+
+Ищи открытые треки и миксы, открывай страницы артистов и слушай музыку в Ember. Для входа с аккаунтом выбери **Настройки → Аккаунты и вход → Войти в SoundCloud**. Официальный плеер откроется в окне Ember. Качество Go+ зависит от подписки, трека и настроек SoundCloud.
+
+[Перейти в ветку разработки](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x)
+
 <a id="local-music-1-0-4"></a>
 
 ## 6 декабря 2026 · Твоя музыка рядом
