@@ -22,11 +22,15 @@ class FrameSuspension(TestCase):
 
     def test_resume_restores_exactly_one_visual_clock(self):
         health=FrameHealth.__new__(FrameHealth);health.closed=False;health.suspended=False;health.tick=4
-        health.window=Mock();health.window.add_tick_callback.return_value=7;health.request_frame=Mock()
+        health.window=Mock();health.window.add_tick_callback.return_value=7
+        health.window.get_mapped.return_value=True
+        health.window.get_window.return_value=None
+        health.window.get_frame_clock.return_value=None
         health.set_suspended(True);health.set_suspended(True)
         health.window.remove_tick_callback.assert_called_once_with(4);self.assertEqual(health.tick,0)
         health.set_suspended(False);health.set_suspended(False)
-        health.window.add_tick_callback.assert_called_once();health.request_frame.assert_called_once()
+        health.window.add_tick_callback.assert_called_once()
+        health.window.queue_draw.assert_called_once()
         self.assertEqual(health.tick,7)
         health.closed=True;health.set_suspended(True)
         self.assertEqual(health.tick,7,'Closing must never restart clocks')
