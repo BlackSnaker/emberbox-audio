@@ -17,7 +17,10 @@ def load(source,category,term='',collection=None,offset=0):
         return {'artist':{'id':'100','name':'Emberbox Sessions','image':'fixture:artist','bio':'Original biography.'},
                 'sections':[{'id':'latest-release','items':[releases[0]]}]}
     if category=='artist-section':
-        assert source=='apple-music' and ref['section']=='discography'
+        assert source=='apple-music'
+        if ref['section']=='appears':
+            return {'items':[]}
+        assert ref['section']=='discography'
         if offset==100 and not failed[0]:failed[0]=True;raise RuntimeError('Fixture network interruption')
         if offset==200 and not blocked[0]:blocked[0]=True;entered.set();assert resume.wait(4)
         values=copy.deepcopy(releases[offset:offset+100])
@@ -53,9 +56,11 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         stage.window.get_frame_clock().connect('after-paint',lambda *_:painted.__setitem__(0,painted[0]+1))
         f.settle(.2);assert painted[0]>0,'A waiting catalogue page blocked GTK'
         stage.play_button.clicked();assert host.calls[-1]==('apple-music','toggle')
-        # Leave while an API call is outstanding. Its late page must not commit.
-        view.filters['about'].clicked();resume.set();f.settle(.3)
-        assert len(view.catalog.items)==200 and not view.catalog.complete and not view.busy
+        # Switch to a section outside the discography while its next page is outstanding.
+        view.filters['appears'].clicked()
+        assert view.section=='appears' and view.busy
+        resume.set();wait(lambda:not view.busy)
+        assert len(view.catalog.items)==200 and view.catalog.offset==200 and not view.catalog.complete
         view.filters['discography'].clicked();wait(lambda:view.catalog.complete)
         assert len(view.catalog.items)==317 and len(view.catalog.seen)==317
         assert len(view.album_buttons)==48 and view.catalog.storefront=='us'
