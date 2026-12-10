@@ -3,6 +3,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 import threading
+from types import SimpleNamespace
 from unittest.mock import patch
 import fullscreen_smoke as f
 import fullscreen
@@ -86,6 +87,74 @@ def fits(stage,widgets):
         assert child.get_mapped(),type(child).__name__
         x,y=child.translate_coordinates(stage.window,0,0);a=child.get_allocation()
         assert 0<=x and 0<=y and x+a.width<=width+2 and y+a.height<=height+2,(type(child).__name__,(x,y,a.width,a.height),(width,height))
+
+
+def check_deck_mounting_faces():
+    from math import ceil, floor
+    from record_decks import NATIVE_MOUNTS, PHILIPS_CAPS
+    from record_turntable import STAGE_DENSITY, imported_deck, render_asset
+
+    # Sound Burger's controls live on its clamp, composited over the record.
+    # The two other models carry their controls in the opaque cabinet render.
+    for deck, mounts in NATIVE_MOUNTS.items():
+        imported = imported_deck(deck)
+        assert imported is not None, ('Missing imported turntable', deck)
+        picture = render_asset('record-deck-portable-clamp.png') if deck == 'portable' else imported[0]
+        assert picture is not None and picture.get_has_alpha()
+        if deck == 'retro':
+            assert 565 <= mounts['volume'][0] < 578 < 596 < mounts['volume'][2] <= 605
+            assert 173 <= mounts['volume'][1] < 193 < mounts['volume'][3] <= 205
+            assert 565 <= mounts['mute'][0] < 578 < mounts['mute'][2] < 591
+            assert 144 <= mounts['mute'][1] < 163 < mounts['mute'][3] <= 175
+            handles = render_asset('record-deck-retro-handles.png')
+            assert handles is not None and handles.get_has_alpha()
+            for left, top, right, bottom in PHILIPS_CAPS:
+                cap = handles.new_subpixbuf(left*STAGE_DENSITY, top*STAGE_DENSITY,
+                                            (right-left)*STAGE_DENSITY, (bottom-top)*STAGE_DENSITY)
+                raw, stride = cap.get_pixels(), cap.get_rowstride()
+                alphas = [alpha for row in range(cap.get_height())
+                          for alpha in raw[row*stride+3:row*stride+cap.get_width()*4:4]]
+                assert min(alphas) == 0 and max(alphas) >= 250, 'Missing separated factory fader cap'
+        pixels = picture.get_pixels()
+        stride, channels = picture.get_rowstride(), picture.get_n_channels()
+        if deck == 'studio':
+            for y in range(103*STAGE_DENSITY):
+                start = y*stride+channels-1
+                assert not any(pixels[start:start+picture.get_width()*channels:channels]), (
+                    'Studio must have only the cabinet and lower hinges',y)
+        for part, (left, top, right, bottom) in mounts.items():
+            x0, y0 = (floor((edge-1)*STAGE_DENSITY) for edge in (left, top))
+            x1, y1 = (ceil((edge+1)*STAGE_DENSITY) for edge in (right, bottom))
+            assert 0 <= x0 < x1 <= picture.get_width() and 0 <= y0 < y1 <= picture.get_height()
+            for y in range(y0, y1):
+                start = y*stride+x0*channels+channels-1
+                alphas = pixels[start:start+(x1-x0)*channels:channels]
+                assert min(alphas) >= 250, (
+                    'Control leaves its opaque factory surface', deck, part, (left, top, right, bottom), y)
+
+
+def check_deck_controls(stage, cue, deck, size):
+    assert not cue.hardware.get_mapped(), ('Imported deck shows the generic hardware strip', deck)
+    volume = cue.native_dial if deck == 'studio' else cue.fader
+    unused = cue.fader if deck == 'studio' else cue.native_dial
+    assert not unused.get_mapped()
+    if deck != 'studio':
+        assert cue.fader.get_orientation() == Gtk.Orientation.VERTICAL and cue.fader.get_inverted()
+    controls = {'transport': cue.native_play, 'mute': cue.native_mute, 'volume': volume}
+    fits(stage, [cue.native_paint, *controls.values()])
+    for part, control in controls.items():
+        mount = cue.renderer.native_mounts[part]
+        expected = cue.renderer.project_mount(*size, mount)
+        x, y = control.translate_coordinates(cue, 0, 0)
+        actual = x, y, control.get_allocated_width(), control.get_allocated_height()
+        assert actual == expected, ('Control misses its factory mount', deck, size, part, actual, expected)
+        if deck == 'portable' and part == 'volume':
+            from math import pi
+            left,top,right,bottom = mount
+            x1,y1,x2,y2 = cue.renderer.deck_bounds(mount)
+            assert (x2-x1,y2-y1) == (bottom-top,right-left)
+            assert cue.renderer.pose(1.)[3] == pi/2 and actual[3] > actual[2], (
+                'The disc and volume rail follow the vertical Sound Burger',actual)
 
 
 def shot(stage,name):
@@ -410,6 +479,50 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         needle_paused=shelf.cue.needle
         f.settle(.25)
         assert shelf.cue.needle==needle_paused,'The needle moved while playback was paused'
+        from room_showroom import RoomChoices
+        shelf.cue_showroom.clicked()
+        showroom=shelf.showroom
+        wait(lambda:showroom.get_mapped())
+        assert showroom.cards['deck']['classic'][0].get_active()
+        fits(stage,[showroom.done,*[card for card,_ in showroom.cards['deck'].values()]])
+        shot(stage,'vinyl-showroom-decks')
+        session=(service.book,host.position,needle_paused,shelf.cue.spin,list(plays),list(host.calls))
+        for deck, room in (('studio','velvet'),('portable','blue-hour'),('retro','walnut')):
+            showroom.sections.set_visible_child_name('deck')
+            showroom.cards['deck'][deck][0].clicked()
+            showroom.sections.set_visible_child_name('room')
+            showroom.cards['room'][room][0].clicked()
+            assert shelf.cue.renderer.deck_id==deck and shelf.cue.renderer.room_id==room
+            restored=RoomChoices(shelf.room_choices.path)
+            assert (restored.deck,restored.room)==(deck,room)
+            assert session==(service.book,host.position,shelf.cue.needle,shelf.cue.spin,list(plays),list(host.calls))
+        showroom.cards['room']['velvet'][0].clicked()
+        f.settle(.25)
+        shot(stage,'vinyl-showroom-interiors')
+        assert f.key(stage.window,'Escape') and not showroom.get_visible() and shelf.cue_open
+        assert stage.window.get_focus() is shelf.cue_showroom
+        f.settle(.12)
+        cue = shelf.cue
+        check_deck_controls(stage, cue, 'retro', stage.window.get_size())
+        check_deck_mounting_faces()
+        for size in ((1024, 600), (1920, 1080)):
+            stage.window.resize(*size)
+            wait(lambda: stage.window.get_size() == size)
+            for deck in ('studio', 'portable', 'retro'):
+                cue.apply_appearance(deck, 'velvet')
+                f.settle(.12)
+                check_deck_controls(stage, cue, deck, size)
+        assert (cue.renderer.deck_id, cue.renderer.room_id) == ('retro', 'velvet')
+        assert session==(service.book,host.position,cue.needle,cue.spin,list(plays),list(host.calls))
+        previous_volume = host.sound.volume
+        previous_fader = cue.fader.get_value()
+        adjustment = cue.fader.get_adjustment()
+        target = .27 if previous_volume > .5 else .73
+        cue.fader.set_value(adjustment.get_lower()+target*(adjustment.get_upper()-adjustment.get_lower()))
+        assert host.sound.calls[-1][0] == 'volume' and abs(host.sound.volume-target) < .02
+        cue.fader.set_value(previous_fader)
+        assert abs(host.sound.volume-previous_volume) < .02
+        shot(stage,'vinyl-philips-velvet')
         assert f.key(stage.window,'Escape') and not shelf.cue_open
         assert stage.page=='room' and service.album_listening
         wait(lambda:stage.console.get_mapped() and shelf.play_key.get_mapped())
@@ -456,6 +569,69 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert stage.progress.get_sensitive() and stage.next_button.get_sensitive()
         stage.request_seek(42);stage.action('next');stage.action('previous')
         assert host.calls[-3:]==[('spotify','seek',42),('spotify','next'),('spotify','previous')]
+        # Both entry points share a daily playlist without opening transport.
+        stage.dj.memory.record('spotify',dict(tracks[0],genres=['jazz']),'listen')
+        mix_tracks=[dict(tracks[0],uri=f'spotify:track:Mix{i}',title=f'Mix {i}',
+                         artist=f'New artist {i}',genres=['swing']) for i in range(24)]
+        recent_plays=len(plays)
+        with patch.object(stage.dj.catalog,'collect',return_value=(mix_tracks,[],[])) as collect:
+            stage.show_page('library',force=True)
+            view.select('home')
+            wait(lambda:view.daily_mix_button is not None and not view.busy)
+            daily_card=view.daily_mix_button
+            flow_child=daily_card.get_parent()
+            assert isinstance(flow_child,Gtk.FlowBoxChild) and flow_child.get_index()==0
+            assert daily_card.get_mapped() and text('For you','Для тебя') in list(f.labels(daily_card))
+            daily_card.clicked()
+            daily=stage.daily_mix
+            wait(lambda:stage.page=='daily-mix' and daily.mix.status=='ready')
+            initial={row.item['uri'] for row in daily.table.rows}
+            assert len(initial)==18 and len(plays)==recent_plays
+            assert daily.art.clock
+            shot(stage,'daily-mix')
+            daily.refresh.clicked()
+            wait(lambda:daily.mix.status=='ready' and len(daily.table.rows)==6)
+            refreshed={row.item['uri'] for row in daily.table.rows}
+            assert not initial.intersection(refreshed) and len(plays)==recent_plays
+            stage.show_page('profile',force=True)
+            assert not daily.art.clock
+            settings=Gtk.Settings.get_default()
+            animations=settings.get_property('gtk-enable-animations')
+            settings.set_property('gtk-enable-animations',False)
+            try:
+                stage.profile.mix.clicked()
+                wait(lambda:stage.page=='daily-mix' and daily.mix.status=='ready')
+                assert not daily.art.clock and daily.art.progress==1.
+            finally:
+                settings.set_property('gtk-enable-animations',animations)
+            assert {row.item['uri'] for row in daily.table.rows}==refreshed
+            daily.table.rows[0].play_button.clicked()
+            wait(lambda:len(plays)>recent_plays and not service.loading)
+            assert plays[-1] in refreshed
+            assert collect.call_count>=2
+        vk_album={'id':'1:1','kind':'album','title':'VK album','image':''}
+        vk_playlist={'id':'1:2','kind':'playlist','title':'VK playlist','image':''}
+        vk_song={'id':'2:1','kind':'song','title':'VK recording','artist':'Fixture','image':''}
+        vk_items=[vk_album,vk_playlist];vk_actions=[];vk_categories=[]
+        def browse_vk(category,done):
+            vk_categories.append(category)
+            done(list(vk_items))
+        def activate_vk(item,done):
+            vk_actions.append(item['id'])
+            if item['kind']!='song':vk_items[:]=[vk_song]
+            done(True)
+        host.vk_catalog=SimpleNamespace(scan_collection=lambda done:done(list(vk_items)),
+                                        browse_collection=browse_vk,
+                                        activate_collection_item=activate_vk,cancel_browse=lambda:None)
+        host.source='vk-music'
+        stage.show_page('library',force=True)
+        assert view.category=='tracks' and vk_categories==['tracks']
+        view.select('playlists')
+        assert view.tabs['playlists'].get_visible() and [item['id'] for _,item in view.album_buttons]==['1:2']
+        view.album_buttons[0][0].clicked()
+        assert view.track_table.rows[0].play_button.get_sensitive()
+        view.track_table.rows[0].play_button.clicked()
+        assert vk_actions==['1:2','2:1']
         stage.close()
         assert service.closed
         print('PASS fullscreen collection, responsive album loading, in-player search, queue edits/playback and source isolation')

@@ -22,6 +22,7 @@ class StageReveal(Gtk.Overlay):
         self.window,self.background,self.layout=window,background,layout
         self.cover,self.art_shell=cover,art_shell
         self.current_art=current_art or cover.get_pixbuf
+        self.current_background=background.get_pixbuf
         self.active=False;self.started=None;self.last_now=None;self.progress=1.;self.handed_off=False
         self.origin=(0,0,1,1);self.cover_origin=None;self.cover_pixels=None
         self.driver=None;self.error='';self.fallback=False
@@ -96,7 +97,7 @@ class StageReveal(Gtk.Overlay):
         if getattr(getattr(host,'appearance',None),'velvet',False):self.pigment=(.106,.051,.078)
         self.active=True;self.started=None;self.progress=1. if reverse else 0.;self.handed_off=False
         self.reversing=reverse
-        self.backdrop=self.background.get_pixbuf()
+        self.backdrop=self.current_background()
         self.fallback=self.driver is None or self.area.get_error() is not None
         if self.fallback:
             # Never fade the native window out: that looks like closing the
@@ -177,13 +178,13 @@ class StageReveal(Gtk.Overlay):
 
     def capture(self,allocation,without_art=False):
         if self.active:
-            self.backdrop=self.background.get_pixbuf()
+            self.backdrop=self.current_background()
             try:self.room=self.scene(allocation,without_art or self.fallback)
             except (OSError,AttributeError,RuntimeError):self.room=None
             self.cover_end=self.cover_rect()
             if self.fallback:
                 if self.room is None:self.finish();return
-                try:self.paint.prepare(self.room,self.previous,self.background.get_pixbuf(),self.current_art() or self.cover_pixels)
+                try:self.paint.prepare(self.room,self.previous,self.backdrop,self.current_art() or self.cover_pixels)
                 except (OSError,AttributeError,RuntimeError):self.finish();return
                 for widget in (self.background,self.layout):widget.set_no_show_all(True);widget.hide()
                 self.area.hide();self.paint.area.show();self.show();self.queue_render()

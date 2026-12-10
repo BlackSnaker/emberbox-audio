@@ -113,6 +113,37 @@ class UnderstandingTests(unittest.TestCase):
 
 
 class RecommendationTests(unittest.TestCase):
+    def test_personal_playlist_balances_favorites_verified_discoveries_and_variety(self):
+        playlist=[song(1,artist='A',_favorite=True),song(2,artist='A',_favorite=True),
+                  song(3,artist='A',_favorite=True),song(4,artist='B',_favorite=True),
+                  song(5,artist='C',_dj_related='A'),song(6,artist='D',_dj_related='B'),
+                  song(7,artist='E',_dj_related='A'),song(8,artist='F',_personal=True)]
+        profile={playlist[0]['uri']:{'vote':-1}}
+        items=rank(playlist,'apple-music',Intent(mode='taste'),profile,{'a':8,'b':5},seed='fixture')
+        self.assertEqual(items[0]['_reason'],'favorite')
+        self.assertEqual(items[2]['_reason'],'similar')
+        self.assertNotIn('1',[v['id'] for v in items])
+        self.assertLessEqual(sum(v['artist']=='A' for v in items),2)
+
+    def test_taste_catalog_uses_two_anchors_and_discards_unverified_similar_hits(self):
+        host=SimpleNamespace()
+        catalogue=DJCatalog(SimpleNamespace(host=host,repository=SimpleNamespace()))
+        seen=[]
+        def nearby(_source,intent,_deadline):
+            name,=intent.artists
+            seen.append(name)
+            start={'a':10,'b':20}[name]
+            return {'items':[song(start+i,_dj_related=name) for i in range(5)]+[song(99)]}
+        catalogue.personal=lambda *_: {'tracks':[song(8,_personal=True)],'recent':[]}
+        catalogue.similar=nearby
+        try:
+            values,_,warnings=catalogue.collect('apple-music',Intent(mode='taste'),{'a':6,'b':4,'c':2})
+            self.assertCountEqual(seen,['a','b'])
+            self.assertEqual(len(values),11)
+            self.assertNotIn('99',[value['id'] for value in values])
+            self.assertFalse(warnings)
+        finally:catalogue.close()
+
     def test_similar_uses_real_source_relationships_instead_of_a_name_search(self):
         calls=[]
         def request(method,**kw):

@@ -53,6 +53,22 @@ class QualityTests(unittest.TestCase):
         q=describe({'qualityPreference':{'mode':'maximum','applied':True}})
         self.assertFalse(q['known']);self.assertNotEqual(q['policy'],'')
         self.assertNotIn('Lossless',q['badge'])
+
+    def test_soundcloud_reports_decoder_quality_separately_from_requested_maximum(self):
+        from soundcloud import SoundCloudAudio
+
+        audio=SoundCloudAudio(lambda:None)
+        self.addCleanup(audio.close)
+        host=SimpleNamespace(source='soundcloud',soundcloud_audio=audio)
+        self.assertFalse(has_track(host))
+        audio.current={'title':'Public stream'}
+        self.assertTrue(has_track(host))
+        self.assertFalse(current(host)['known'])
+        self.assertTrue(current(host)['policy'])
+        audio.loaded=True
+        audio.quality={'evidence':'mpv','codec':'aac','sampleRate':44100,'bitrate':160000}
+        self.assertEqual(current(host)['name'],'AAC')
+        self.assertIn('160',current(host)['details'])
     def test_malformed_fields_are_ignored(self):
         q=describe({'audioQuality':{'codec':'aac','sampleRate':'nan','channels':{},'bitrate':float('inf'),'evidence':'mpv'},'availableFormats':{}})
         self.assertEqual(q['details'],'AAC');self.assertEqual(q['available'],[])

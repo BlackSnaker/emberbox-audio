@@ -30,7 +30,7 @@ gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 from seasonal_theme import Appearance
-from source_picker import SourcePicker
+from source_picker import SourcePicker, text
 from sources import Session
 from widget_settings import SettingsMenu, settings_button
 
@@ -77,8 +77,10 @@ def assert_menu_fits(popup):
     allocated = popup.get_allocation()
     # GtkPopover owns its native popup window on X11. Width/height are in the
     # same logical coordinate system as GdkMonitor, including GDK_SCALE=2.
-    assert popup.get_allocated_width() <= width-16, (allocated, width, height)
-    assert popup.get_allocated_height() <= height-16, (allocated, width, height)
+    popup_size = allocated.width, allocated.height
+    workarea_size = width, height
+    assert allocated.width <= width-16, (popup_size, workarea_size)
+    assert allocated.height <= height-16, (popup_size, workarea_size)
     if WAYLAND:
         # GDK cannot report global toplevel coordinates on Wayland. The
         # compositor applies move_to_rect's flip/slide constraints instead.
@@ -272,7 +274,7 @@ try:
         menu.show(host.anchor, False)
         menu.select_section('appearance')
         settle(.3)
-        for theme in ('classic', 'christmas', 'mirrorball', 'velvet', 'nocturne'):
+        for theme in ('classic', 'christmas', 'mirrorball', 'velvet', 'nocturne', 'smoked-glass'):
             assert_reachable(menu.theme_cards[theme], menu.popover)
             menu.theme_cards[theme].clicked()
             assert host.appearance.theme == theme, 'The visible theme card did not apply the actual preference'
@@ -332,7 +334,7 @@ try:
         settle(.25)
         assert_menu_fits(picker.popover)
         assert_painted(picker.popover)
-        assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music', 'local'}
+        assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music', 'vk-music', 'local', 'soundcloud'}
         for button in picker.service_buttons.values():
             assert_reachable(button, picker.popover)
             assert button.get_can_focus()
@@ -343,6 +345,7 @@ try:
         picker.external_expander.set_expanded(True)
         settle(.4)
         assert_menu_fits(picker.popover)
+        assert_reachable(picker.accounts_button, picker.popover)
         adjustment = picker.session_scroll.get_vadjustment()
         assert adjustment.get_upper() > adjustment.get_page_size(), 'Many browser sessions must scroll independently'
         adjustment.set_value(adjustment.get_upper()-adjustment.get_page_size())
@@ -350,6 +353,20 @@ try:
         picker.session_buttons[-1].clicked()
         wait(lambda: not picker.popover.get_mapped(), 'Selecting a source left its menu open')
         assert host.calls == [('source', 'apple-music', sessions[23])], host.calls
+        host.calls.clear()
+        vk = Session('org.mpris.MediaPlayer2.firefox.instance24', 'Firefox VK', 'firefox-24',
+                     properties={'Metadata': {'xesam:url': 'https://music.vk.com/app'}})
+        picker.show(host.source_anchor, 'vk-music', [sessions[23], vk], '', vk_binding=vk.binding)
+        picker.external_expander.set_expanded(True)
+        settle(.25)
+        assert_menu_fits(picker.popover)
+        vk_row = picker.session_buttons[-1]
+        assert vk_row.get_accessible().get_name().startswith(text('VK Music · Firefox VK', 'VK Музыка · Firefox VK'))
+        assert vk_row.get_style_context().has_class('selected')
+        assert_reachable(vk_row, picker.popover)
+        vk_row.clicked()
+        wait(lambda: not picker.popover.get_mapped(), 'Selecting VK left its menu open')
+        assert host.calls == [('source', 'vk-music', vk)], host.calls
         host.calls.clear()
         chat = Session('org.mpris.MediaPlayer2.chromium.instance1', 'ChatGPT')
         unrelated = Session('org.mpris.MediaPlayer2.firefox.instance25', 'Firefox news', 'firefox-25',

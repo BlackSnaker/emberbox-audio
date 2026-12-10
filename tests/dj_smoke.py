@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 import fullscreen_smoke as f
 import fullscreen
+from source_picker import text
 from dj_intent import local_intent
 import json
 from gi.repository import Gdk,Gtk
@@ -56,6 +57,119 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         release.set();slow[0]=False;wait(lambda:not s.busy and len(v.rows)>0);wait(lambda:not stage.music.loading)
         assert plays and s.session and any(i['uri']=='spotify:track:Manual' for _,i in stage.music.book.upcoming('spotify'))
         assert s.prompt=='Relaxing music';shot(stage,'dj-1920')
+        # A taste mix is one click and never needs the prompt model.
+        favorite=dict(tracks[0],source='spotify')
+        stage.music.favorites.items[favorite['uri']]=favorite
+        for item in tracks[1:4]:
+            s.memory.record('spotify',item,'listen')
+        s.memory.record('apple-music',{'uri':'apple:songs:80','title':'Other source','artist':'Private Artist'},'listen')
+        stage.profile_button.clicked()
+        wait(lambda:stage.page=='profile' and not stage.page_transition.active)
+        assert stage.profile.timer and stage.profile_button.get_active()
+        profile=stage.profile
+        assert profile.pages.get_visible_child_name()=='for-you'
+        assert profile.hero_art.light_tick
+        mood_button=profile.mood_buttons[0]
+        mood=mood_button.get_child().get_child()
+        mood_button.set_state_flags(Gtk.StateFlags.PRELIGHT,False)
+        wait(lambda:mood.hover>.95 and not mood.light_tick)
+        settings=Gtk.Settings.get_default()
+        motion=settings.get_property('gtk-enable-animations')
+        settings.set_property('gtk-enable-animations',False)
+        try:
+            assert not profile.hero_art.light_tick and mood.hover==0.
+        finally:
+            mood_button.unset_state_flags(Gtk.StateFlags.PRELIGHT)
+            settings.set_property('gtk-enable-animations',motion)
+        wait(lambda:bool(profile.hero_art.light_tick))
+        assert len(profile.data['history'])==3, 'Listening history must follow the selected source'
+        assert sum(isinstance(row,Gtk.Button) for row in profile.rows['for-you'].get_children())==3
+        for key,count in (('favorites',1),('history',3),('artists',4)):
+            profile.tabs[key].clicked()
+            assert profile.pages.get_visible_child_name()==key
+            assert sum(isinstance(row,Gtk.Button) for row in profile.rows[key].get_children())==count
+        profile.tabs['favorites'].clicked()
+        with patch.object(stage.music.favorites,'play') as play:
+            profile.fill()
+            profile.rows['favorites'].get_children()[0].clicked()
+            play.assert_called_once_with(favorite)
+        # A discovery preview never starts playback or edits the queue.
+        wait(lambda:not s.discovery_busy)
+        queue_before=[item['uri'] for item in stage.music.book.queues['spotify']]
+        discovery=dict(tracks[5],uri='spotify:track:Fresh',_dj_related=favorite['artist'])
+        s.catalog.collect=lambda *_a,**_k:([discovery],[],[])
+        s.prepare_discoveries(refresh=True)
+        wait(lambda:not s.discovery_busy)
+        assert [item['uri'] for item in s.discoveries]==[discovery['uri']]
+        assert [item['uri'] for item in stage.music.book.queues['spotify']]==queue_before
+        s.catalog.collect=collect
+        with patch('profile_view.album_ref',return_value={'title':'Fixture album','id':'123','kind':'albums'}):
+            profile.pin_album()
+        assert s.profile_preferences.state('spotify')['pins'][0]['title']=='Fixture album'
+        assert len(profile.pin_box.get_children())==1
+        profile.tabs['month'].clicked();f.settle(.2)
+        month_labels=set(f.labels(profile.month_content))
+        assert {'3',text('Listens','Прослушивания'),text('Unique tracks','Разные треки'),
+                text('Heard for the first time','Впервые услышал')} <= month_labels
+        assert 'Private Artist' not in month_labels
+        assert len(profile.month_panels.get_children())==2
+        shot(stage,'profile-month')
+        profile.tabs['preferences'].clicked();f.settle(.2)
+        assert profile.preference_content.get_children()
+        profile.tabs['for-you'].clicked();f.settle(.25)
+        # Cards keep real playable listening visible while discoveries are loading.
+        s.discoveries=[];s.discovery_busy=True;profile.service_changed()
+        familiar=profile.discovery_grid.get_children()
+        assert familiar and all(isinstance(item,Gtk.Button) for item in familiar)
+        with patch.object(stage.music.favorites,'play') as play:
+            familiar[0].clicked();assert play.call_count==1
+        s.discovery_busy=False
+        # Resuming uses the saved source-owned session, not a new random mix.
+        s.profile_preferences.update('spotify',resume={'track':favorite,'position':42,'queue':[favorite]})
+        profile.update_resume(s.profile_preferences.state('spotify'))
+        with patch.object(s,'resume_listening') as resume:
+            profile.resume_button.clicked();resume.assert_called_once_with()
+        # Another account/source must not keep the previous source's resume artwork.
+        original_source=host.source;host.source='apple-music'
+        profile.data={};profile.update_resume(s.profile_preferences.state('apple-music'))
+        assert not profile.has_bookmark and profile.resume_item=={}
+        assert profile.resume_image.get_pixbuf() is None
+        host.source=original_source;profile.signature=None;profile.refresh()
+        s.discoveries=[discovery];profile.service_changed()
+        profile.discovery_refresh.clicked();f.settle(.2)
+        assert profile.pages.get_visible_child_name()=='discoveries'
+        assert profile.discovery_all.get_children(), 'See all must open playable recommendations'
+        with patch.object(stage.music.favorites,'play') as play:
+            profile.discovery_all.get_children()[0].clicked();assert play.call_count==1
+        profile.tabs['for-you'].clicked();f.settle(.2)
+        viewport=profile.scrollers['for-you']
+        bottom=viewport.translate_coordinates(stage.window,0,0)[1]+viewport.get_allocated_height()
+        for card in profile.discovery_grid.get_children():
+            assert card.translate_coordinates(stage.window,0,0)[1]+card.get_allocated_height()<=bottom+1, (stage.window.get_size(),card.translate_coordinates(stage.window,0,0),card.get_allocated_height(),bottom)
+        shot(stage,'profile-1920')
+        stage.window.unfullscreen();stage.window.resize(1024,600);f.settle(.35)
+        fits(stage,[stage.profile_button,stage.profile.mix,stage.play_button])
+        shot(stage,'profile-1024')
+        stage.window.resize(1920,1080);f.settle(.3)
+        taste_calls=[]
+        def taste_collect(source,intent,affinity,*_args):
+            assert source=='spotify' and intent.mode=='taste'
+            assert affinity[favorite['artist'].casefold()]>0
+            taste_calls.append(intent)
+            discovery=dict(tracks[3],_dj_related=favorite['artist'])
+            return [*tracks,discovery],[],[]
+        s.catalog.collect=taste_collect
+        profile.mix.clicked()
+        wait(lambda:stage.page=='daily-mix')
+        wait(lambda:not profile.hero_art.get_mapped())
+        assert not profile.hero_art.motion and not profile.hero_art.light_tick
+        stage.show_page('dj',force=True)
+        with patch.object(s.brain,'interpret',side_effect=AssertionError('Taste does not need a model')):
+            s.play_taste();wait(lambda:not s.busy)
+        assert not stage.profile.timer and not stage.profile_button.get_active()
+        assert taste_calls and s.intents['spotify'].mode=='taste' and v.title.get_text() in ('Для тебя','Made for you')
+        assert not s.prompt and not v.wish.get_visible()
+        shot(stage,'dj-for-you')
         # A late cache result finishes the SAME wish without asking the user
         # to submit it again or running the interpreter for a second time.
         pending_calls=[]

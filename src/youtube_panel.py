@@ -7,24 +7,30 @@ from youtube_search import Search, video_url
 
 
 class YouTubePanel(Gtk.Box):
-    def __init__(self, artwork, play, show_status, queue):
+    def __init__(self, artwork, play, show_status, queue, *, soundcloud=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=9)
         self.artwork, self.play_track = artwork, play
         self.show_status, self.queue = show_status, queue
         self.layout_changed = lambda: False
         self.results = []
         self.selected_id = ''
-        self.search = Search(self.on_results)
+        self.soundcloud = soundcloud
+        if soundcloud:
+            from soundcloud import search_command, search_items
+            self.search = Search(self.on_results, command=search_command, items=search_items)
+        else:
+            self.search = Search(self.on_results)
+        service = 'SoundCloud' if soundcloud else 'YouTube'
         self.set_margin_start(18)
         self.set_margin_end(18)
         self.set_margin_bottom(17)
-        heading = label('YouTube', 'drawer-heading')
+        heading = label(service, 'drawer-heading')
         self.pack_start(heading,False,False,0)
-        caption = label(text('Music without an account', 'Музыка без аккаунта'), 'caption')
-        self.pack_start(caption,False,False,0)
+        self.caption = label(text('Music without an account', 'Музыка без аккаунта'), 'caption')
+        self.pack_start(self.caption,False,False,0)
         row = Gtk.Box(spacing=7)
         self.entry = Gtk.Entry()
-        self.entry.set_placeholder_text(text('Song, artist or YouTube link', 'Трек, исполнитель или ссылка YouTube'))
+        self.entry.set_placeholder_text(text(f'Song, artist or {service} link', f'Трек, исполнитель или ссылка {service}'))
         self.entry.get_style_context().add_class('track-search')
         self.entry.connect('activate', self.submit)
         row.pack_start(self.entry,True,True,0)
@@ -33,7 +39,7 @@ class YouTubePanel(Gtk.Box):
         search_icon.set_pixel_size(15)
         self.search_button.add(search_icon)
         self.search_button.get_style_context().add_class('warm-button')
-        self.search_button.get_accessible().set_name(text('Search YouTube','Искать на YouTube'))
+        self.search_button.get_accessible().set_name(text(f'Search {service}',f'Искать на {service}'))
         self.search_button.connect('clicked',self.submit)
         row.pack_start(self.search_button,False,False,0)
         self.pack_start(row,False,False,0)
@@ -62,6 +68,11 @@ class YouTubePanel(Gtk.Box):
     def submit(self, _widget=None):
         query=self.entry.get_text().strip()[:300]
         if not query:
+            return
+        if self.soundcloud:
+            self.notice.set_text(text('Searching SoundCloud…','Ищу на SoundCloud…'))
+            self.spinner.start()
+            self.search.start(query)
             return
         try:
             parsed=video_url(query)
@@ -107,7 +118,7 @@ class YouTubePanel(Gtk.Box):
             button.get_accessible().set_name(item['title'])
             row=Gtk.Box(spacing=9)
             image=Gtk.Image()
-            self.artwork.load(image,f"https://i.ytimg.com/vi/{item['id']}/hqdefault.jpg",44,8)
+            self.artwork.load(image,item.get('image','') if self.soundcloud else f"https://i.ytimg.com/vi/{item['id']}/hqdefault.jpg",44,8)
             row.pack_start(image,False,False,0)
             info=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
             info.pack_start(label(item['title'],'track-title',35),False,False,0)

@@ -7,7 +7,12 @@ from pathlib import Path
 
 from gi.repository import GdkPixbuf, GLib
 
-from cover_pause_paint import ease, gradient, rounded
+from cover_pause_paint import ease, rounded
+from record_decks import (
+    DECKS, DECK_IDS, NATIVE_MOUNTS, PAINTERS, PHILIPS_CAPS, DeckGeometry, cabinet_meter,
+    fill, lines, outline, oval, pilot_light, portable_clamp, portable_hardware, studio_hardware, wash,
+)
+from room_atmospheres import DEFAULT_ROOM, ROOMS, room_asset
 
 
 SCENE_WIDTH, SCENE_HEIGHT = 720, 268
@@ -29,40 +34,11 @@ MODEL_FEET_X = (156,884)
 MODEL_FEET_Y = (397.25,672.98)
 CAIRO_BILINEAR = 4
 AMBER = (.99, .73, .38)
-
-
-def fill(c, cr, color):
-    c.cairo_set_source_rgba(cr, *color)
-    c.cairo_fill(cr)
-
-
-def outline(c, cr, color, width=1):
-    c.cairo_set_source_rgba(cr, *color)
-    c.cairo_set_line_width(cr, width)
-    c.cairo_stroke(cr)
-
-
-def wash(c, cr, x0, y0, x1, y1, stops):
-    pattern = gradient(c, x0, y0, x1, y1, stops)
-    c.cairo_set_source(cr, pattern)
-    c.cairo_fill(cr)
-    c.cairo_pattern_destroy(pattern)
-
-
-def oval(c, cr, x, y, rx, ry):
-    c.cairo_new_path(cr)
-    c.cairo_save(cr)
-    c.cairo_translate(cr, x, y)
-    c.cairo_scale(cr, rx, ry)
-    c.cairo_arc(cr, 0, 0, 1, 0, math.tau)
-    c.cairo_restore(cr)
-
-
-def lines(c, cr, points):
-    c.cairo_new_path(cr)
-    c.cairo_move_to(cr, *points[0])
-    for point in points[1:]:
-        c.cairo_line_to(cr, *point)
+PORTABLE_SPINDLE = (495, 117)
+PORTABLE_ROLL = math.pi/2
+PORTABLE_ARM_AREA = (428, 145, 567, 245)
+DECK_CONTACTS = {'studio': (510, 250, 158, 16), 'portable': (496, 238, 37, 8),
+                 'retro': (507, 231, 125, 13)}
 
 
 def asset_path(filename):
@@ -74,7 +50,15 @@ def asset_path(filename):
     return None
 
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=len(ROOMS))
+def available_room(room_id):
+    for filename in (room_asset(room_id), room_asset(DEFAULT_ROOM)):
+        if asset_path(filename):
+            return filename
+    return None
+
+
+@lru_cache(maxsize=10)
 def render_asset(filename='record-deck.png'):
     path = asset_path(filename)
     if path:
@@ -83,6 +67,35 @@ def render_asset(filename='record-deck.png'):
         except GLib.Error:
             pass
     return None
+
+
+@lru_cache(maxsize=3)
+def imported_deck(deck_id):
+    """Use a baked cabinet only with its matching projected coordinates."""
+    picture = render_asset(f'record-deck-{deck_id}.png')
+    layout_path = asset_path(f'record-deck-{deck_id}.json')
+    expected_size = SCENE_WIDTH*STAGE_DENSITY, SCENE_HEIGHT*STAGE_DENSITY
+    if not picture or not layout_path or (picture.get_width(),picture.get_height()) != expected_size:
+        return None
+    try:
+        layout = json.loads(layout_path.read_text())
+        tilt = layout['tilt']
+        pivot,rest,lead = (tuple(layout[key]) for key in ('pivot','rest','lead'))
+        if (any(len(point) != 2 for point in (pivot,rest,lead)) or not .1 < tilt < 1
+                or not all(math.isfinite(value) for value in (*pivot,*rest,*lead))):
+            return None
+        if any(not (270 <= x <= SCENE_WIDTH and 0 <= y <= SCENE_HEIGHT) for x,y in (pivot,rest,lead)):
+            return None
+        if (math.hypot(pivot[0]-lead[0],pivot[1]-lead[1]) < 8 or
+                math.hypot(pivot[0]-PLATTER_X,pivot[1]-PLATTER_Y) < 8):
+            return None
+        if deck_id == 'retro':
+            handles = render_asset('record-deck-retro-handles.png')
+            if not handles or (handles.get_width(),handles.get_height()) != expected_size:
+                return None
+        return picture,DeckGeometry(tilt,pivot,rest,lead)
+    except (OSError,ValueError,TypeError,KeyError):
+        return None
 
 
 @lru_cache(maxsize=1)
@@ -128,12 +141,17 @@ class TurntablePaint:
 
     def __init__(self, canvas):
         self.c, self.gdk, self.pointer = canvas.c, canvas.gdk, canvas.pointer
+        self.deck_id = 'classic'
+        self.room_id = DEFAULT_ROOM
         self.art = None
         self.sleeve = self.label = self.stage = self.disc = None
         self.arm = None
         self.arm_layout = None
         self.room = self.room_frame = None
         self.room_image_size = self.room_size = None
+        self.preview = None
+        self.philips_caps = ()
+        self.portable_shell = None
         for name in ('cairo_push_group','cairo_pop_group_to_source'):
             function = getattr(self.c,name)
             function.argtypes = [C.c_void_p]
@@ -141,13 +159,41 @@ class TurntablePaint:
 
     def clear(self):
         self.art = None
-        for surface in (self.sleeve,self.label,self.stage,self.disc,self.arm,self.room,self.room_frame):
+        for surface in (self.sleeve,self.label,self.stage,self.disc,self.arm,self.room,self.room_frame,
+                        self.preview,self.portable_shell,*self.philips_caps):
             if surface:
                 self.c.cairo_surface_destroy(surface)
         self.sleeve = self.label = self.stage = self.disc = None
         self.arm = self.arm_layout = None
         self.room = self.room_frame = None
         self.room_image_size = self.room_size = None
+        self.preview = None
+        self.philips_caps = ()
+        self.portable_shell = None
+
+    def set_deck(self, deck_id):
+        if deck_id not in DECK_IDS or deck_id == self.deck_id:
+            return False
+        self.deck_id = deck_id
+        for part in ('stage', 'preview'):
+            if surface := getattr(self, part):
+                self.c.cairo_surface_destroy(surface)
+                setattr(self, part, None)
+        return True
+
+    def set_room(self, room_id):
+        if room_id not in ROOMS or room_id == self.room_id:
+            return False
+        had_stage = bool(self.stage)
+        self.room_id = room_id
+        for part in ('room', 'room_frame', 'stage'):
+            if surface := getattr(self, part):
+                self.c.cairo_surface_destroy(surface)
+                setattr(self, part, None)
+        self.room_image_size = self.room_size = None
+        if had_stage:
+            self.prepare_stage()
+        return True
 
     def bake(self, width, height, painter):
         c = self.c
@@ -160,23 +206,34 @@ class TurntablePaint:
         return surface
 
     def set_art(self, pixbuf):
-        if self.sleeve and self.art is pixbuf:
-            return
-        for surface in (self.sleeve, self.label):
-            if surface:
-                self.c.cairo_surface_destroy(surface)
-        self.art = pixbuf
-        self.sleeve = self.bake(SLEEVE_SIZE, SLEEVE_SIZE, self.make_sleeve)
-        self.label = self.bake(LABEL_SIZE, LABEL_SIZE, self.make_label)
+        if not self.sleeve or self.art is not pixbuf:
+            for surface in (self.sleeve, self.label):
+                if surface:
+                    self.c.cairo_surface_destroy(surface)
+            self.art = pixbuf
+            self.sleeve = self.bake(SLEEVE_SIZE, SLEEVE_SIZE, self.make_sleeve)
+            self.label = self.bake(LABEL_SIZE, LABEL_SIZE, self.make_label)
+        self.prepare_stage()
+
+    def prepare_stage(self):
         if not self.stage:
-            if room := render_asset('record-deck-room-v2.jpg'):
-                self.room_image_size = room.get_width(),room.get_height()
-                self.room = self.bake(*self.room_image_size,lambda cr:self.pixbuf(cr,room))
+            if not self.room:
+                room = render_asset(room_asset(self.room_id)) or render_asset(room_asset(DEFAULT_ROOM))
+                if room:
+                    self.room_image_size = room.get_width(),room.get_height()
+                    self.room = self.bake(*self.room_image_size,lambda cr:self.pixbuf(cr,room))
             def stage_at_density(cr):
                 self.c.cairo_scale(cr,STAGE_DENSITY,STAGE_DENSITY)
                 self.make_stage(cr)
             self.stage = self.bake(SCENE_WIDTH*STAGE_DENSITY, SCENE_HEIGHT*STAGE_DENSITY, stage_at_density)
+        self.prepare_record_parts()
+
+    def prepare_record_parts(self):
+        if not self.label:
+            self.label = self.bake(LABEL_SIZE, LABEL_SIZE, self.make_label)
+        if not self.disc:
             self.disc = self.bake(DISC_SIZE, DISC_SIZE, self.make_disc)
+        if self.deck_id == 'classic' and not self.arm:
             if frames := arm_asset():
                 picture,self.arm_layout = frames
                 self.arm = self.bake(picture.get_width(),picture.get_height(),
@@ -260,9 +317,9 @@ class TurntablePaint:
         oval(c, cr, center, center, 60, 60)
         fill(c, cr, (.025, .021, .020, 1))
 
-    def make_stage(self, cr):
+    def make_stage(self, cr, backdrop=True):
         c = self.c
-        if not self.room:
+        if backdrop and not self.room:
             glow = c.cairo_pattern_create_radial(382, 128, 20, 382, 128, 326)
             for stop in ((0, .51, .29, .14, .66), (.43, .32, .17, .095, .35),
                          (.78, .18, .10, .06, .14), (1, .12, .07, .034, 0)):
@@ -272,15 +329,32 @@ class TurntablePaint:
             c.cairo_fill(cr)
             c.cairo_pattern_destroy(glow)
 
-        c.cairo_save(cr)
-        c.cairo_translate(cr,0,-self.lift)
-        self.contact_shadow(cr,150,229,104,11,.60)
-        self.contact_shadow(cr,148,229,76,4,.54)
-        c.cairo_restore(cr)
+        lift = self.lift if backdrop else 0
+        if backdrop:
+            c.cairo_save(cr)
+            c.cairo_translate(cr,0,-lift)
+            self.contact_shadow(cr,150,229,104,11,.60)
+            self.contact_shadow(cr,148,229,76,4,.54)
+            c.cairo_restore(cr)
+        if painter := PAINTERS.get(self.deck_id):
+            c.cairo_save(cr)
+            c.cairo_translate(cr,0,-lift)
+            if model := imported_deck(self.deck_id):
+                picture,_geometry = model
+                self.contact_shadow(cr,*DECK_CONTACTS[self.deck_id],.78)
+                c.cairo_save(cr)
+                self.orient_deck(cr)
+                c.cairo_scale(cr,1/STAGE_DENSITY,1/STAGE_DENSITY)
+                self.pixbuf(cr,picture)
+                c.cairo_restore(cr)
+            else:
+                painter(self,cr)
+            c.cairo_restore(cr)
+            return
         asset = render_asset()
         if asset:
             c.cairo_save(cr)
-            c.cairo_translate(cr,0,-self.lift)
+            c.cairo_translate(cr,0,-lift)
             x,y = model_point((sum(MODEL_FEET_X)/2,sum(MODEL_FEET_Y)/2+25))
             self.contact_shadow(cr,x,y,146,47,.64)
             for foot_x in MODEL_FEET_X:
@@ -351,23 +425,23 @@ class TurntablePaint:
         c.cairo_pattern_destroy(shadow)
         c.cairo_restore(cr)
 
-    def make_platter(self, cr):
+    def make_platter(self, cr, tilt=DRAWN_TILT):
         c = self.c
         x, y = PLATTER_X, PLATTER_Y
-        oval(c, cr, x, y+6, 92, 61)
+        oval(c, cr, x, y+6, 92, 61*tilt/DRAWN_TILT)
         fill(c, cr, (.038, .028, .023, .96))
-        oval(c, cr, x, y+3.5, 88.7, 57)
+        oval(c, cr, x, y+3.5, 88.7, 57*tilt/DRAWN_TILT)
         wash(c, cr, x-94, y, x+94, y+7, ((0, .72, .51, .30, 1), (.33, .35, .24, .17, 1),
                                          (.66, .13, .096, .075, 1), (1, .63, .47, .29, 1)))
-        oval(c, cr, x, y, 88, 56)
+        oval(c, cr, x, y, 88, 56*tilt/DRAWN_TILT)
         wash(c, cr, x-40, y-57, x+23, y+61, ((0, .34, .27, .20, 1), (.54, .13, .103, .084, 1),
                                              (1, .26, .21, .17, 1)))
-        oval(c, cr, x, y, 83.5, 53.4)
+        oval(c, cr, x, y, 83.5, 53.4*tilt/DRAWN_TILT)
         fill(c, cr, (.055, .050, .046, 1))
         for radius in (25, 37, 50, 63, 76, 81):
-            oval(c, cr, x, y, radius, radius*.64)
+            oval(c, cr, x, y, radius, radius*tilt)
             outline(c, cr, (.74, .62, .48, .13), .77)
-        oval(c, cr, x, y, 87, 55)
+        oval(c, cr, x, y, 87, 55*tilt/DRAWN_TILT)
         outline(c, cr, (.99, .79, .53, .48), .76)
         self.spindle(cr, x, y)
 
@@ -428,14 +502,19 @@ class TurntablePaint:
         c.cairo_restore(cr)
 
     def paint_arm(self, cr, progress, needle):
-        model = render_asset()
+        model = self.deck_id == 'classic' and render_asset()
         if self.arm and model:
             self.paint_arm_atlas(cr,progress,needle)
             return
         c = self.c
+        c.cairo_save(cr)
+        self.orient_deck(cr)
         lift = (1-ease((progress-.94)/.06))*3.8
         sweep = ease((progress-.73)/.21)
-        if model:
+        if geometry := self.deck_geometry:
+            pivot,rest,lead = geometry.pivot,geometry.rest,geometry.lead
+            scale = geometry.tilt
+        elif model:
             pivot,rest,lead = map(model_point,(MODEL_PIVOT,MODEL_REST,MODEL_STYLUS))
             scale = RECORD_TILT
         else:
@@ -449,8 +528,11 @@ class TurntablePaint:
         angle = rest_angle+(lead_angle-rest_angle)*sweep+groove_rotation(pivot,lead,scale,needle)
         tip = (x+math.cos(angle)*radius,y+math.sin(angle)*radius*scale-lift)
         tilt = math.atan2(tip[1]-y,tip[0]-x)
-        elbow = (x+(tip[0]-x)*.73+5, y+(tip[1]-y)*.67+4)
-        arm = ((x, y), elbow, tip)
+        if self.deck_id == 'portable':
+            arm = ((x, y), tip)
+        else:
+            elbow = (x+(tip[0]-x)*.73+5, y+(tip[1]-y)*.67+4)
+            arm = ((x, y), elbow, tip)
         lines(c, cr, tuple((px+1, py+3+lift*.44) for px, py in arm))
         outline(c, cr, (.028, .020, .017, .7), 6)
         lines(c, cr, arm)
@@ -468,6 +550,7 @@ class TurntablePaint:
         wash(c, cr, 0, -3.5, 0, 3.5, ((0, .51, .36, .22, 1), (1, .12, .082, .059, 1)))
         lines(c, cr, ((8, -2.1), (8, 2.2)))
         outline(c, cr, (*AMBER, .93), 1.2)
+        c.cairo_restore(cr)
         c.cairo_restore(cr)
 
     def paint_arm_atlas(self, cr, progress, needle):
@@ -514,14 +597,28 @@ class TurntablePaint:
         c.cairo_restore(cr)
 
     def viewport(self, width, height):
-        scale = min(width/SCENE_WIDTH, height/SCENE_HEIGHT, 2.25)
         # Keep the deck's feet on the room console on tall displays as well.
-        y_anchor = .866 if self.room else .5
+        # GTK allocates the controls before Cairo has baked the room surface.
+        y_anchor = .866 if available_room(self.room_id) else .5
+        scale = min(width/SCENE_WIDTH,height/SCENE_HEIGHT,2.25)
         return (width-SCENE_WIDTH*scale)/2, (height-SCENE_HEIGHT*scale)*y_anchor, scale
 
     @property
     def lift(self):
-        return ROOM_LIFT if self.room and render_asset() else 0
+        return ROOM_LIFT if available_room(self.room_id) and (self.deck_id != 'classic' or render_asset()) else 0
+
+    @property
+    def record_tilt(self):
+        if geometry := self.deck_geometry:
+            return geometry.tilt
+        return RECORD_TILT if render_asset() else DRAWN_TILT
+
+    @property
+    def deck_geometry(self):
+        if self.deck_id == 'classic':
+            return None
+        model = imported_deck(self.deck_id)
+        return model[1] if model else DECKS[self.deck_id]
 
     def make_room_frame(self, cr, width, height):
         c = self.c
@@ -542,13 +639,39 @@ class TurntablePaint:
             c.cairo_restore(cr)
 
     def controls_bounds(self, width, height):
-        x,y,scale = self.viewport(width,height)
-        # The visible wood between the cabinet shoulders is the mounting surface.
+        if geometry := DECKS.get(self.deck_id):
+            return self.project_mount(width,height,geometry.controls)
         if render_asset():
             left,top = model_point((97,562))
             right,bottom = model_point((945,663))
         else:
             left,top,right,bottom = 336,216,640,246
+        return self.project_mount(width,height,(left,top,right,bottom))
+
+    @property
+    def native_mounts(self):
+        return NATIVE_MOUNTS.get(self.deck_id,{}) if imported_deck(self.deck_id) else {}
+
+    @property
+    def upright_portable(self):
+        return self.deck_id == 'portable' and imported_deck('portable') is not None
+
+    def orient_deck(self, cr):
+        if self.upright_portable:
+            self.c.cairo_translate(cr,*PORTABLE_SPINDLE)
+            self.c.cairo_rotate(cr,PORTABLE_ROLL)
+            self.c.cairo_translate(cr,-PLATTER_X,-PLATTER_Y)
+
+    def deck_bounds(self, bounds):
+        if not self.upright_portable:
+            return bounds
+        left,top,right,bottom = bounds
+        x,y = PORTABLE_SPINDLE
+        return x+PLATTER_Y-bottom,y+left-PLATTER_X,x+PLATTER_Y-top,y+right-PLATTER_X
+
+    def project_mount(self, width, height, bounds):
+        x,y,scale = self.viewport(width,height)
+        left,top,right,bottom = self.deck_bounds(bounds)
         return (round(x+left*scale),round(y+(top-self.lift)*scale),
                 round((right-left)*scale),round((bottom-top)*scale))
 
@@ -564,13 +687,18 @@ class TurntablePaint:
 
     def label_damage(self, width, height):
         radius = LABEL_RADIUS+3
-        tilt = RECORD_TILT if render_asset() else DRAWN_TILT
-        return self.damage(width,height,PLATTER_X-radius,PLATTER_Y-radius*tilt,
-                           PLATTER_X+radius,PLATTER_Y+radius*tilt)
+        tilt = self.record_tilt
+        bounds = self.deck_bounds((PLATTER_X-radius,PLATTER_Y-radius*tilt,
+                                   PLATTER_X+radius,PLATTER_Y+radius*tilt))
+        return self.damage(width,height,*bounds)
 
     def arm_damage(self, width, height):
         # Include the bearing and the full projected sweep.
-        return self.damage(width,height,440,92,626,206)
+        if self.deck_id == 'classic':
+            return self.damage(width,height,440,92,626,206)
+        if self.upright_portable:
+            return self.damage(width,height,*self.deck_bounds(PORTABLE_ARM_AREA))
+        return self.damage(width,height,405,54,688,234)
 
     def damage(self, width, height, left, top, right, bottom):
         x, y, scale = self.viewport(width,height)
@@ -585,16 +713,20 @@ class TurntablePaint:
         points = (self.pose(previous),self.pose(progress))
         left = min(x for x,*_ in points)-DISC_RADIUS-10
         right = max(x for x,*_ in points)+DISC_RADIUS+10
-        top = min(y-DISC_RADIUS*squash-17 for _,y,squash,*_ in points)
-        bottom = max(y+DISC_RADIUS*squash+31 for _,y,squash,*_ in points)
+        extents = [(y,DISC_RADIUS*math.hypot(math.sin(roll),squash*math.cos(roll)))
+                   for _,y,squash,roll,*_ in points]
+        top = min(y-extent-17 for y,extent in extents)
+        bottom = max(y+extent+31 for y,extent in extents)
         if progress>.73:
-            if self.arm_layout:
+            if self.deck_id == 'classic' and self.arm_layout:
                 layout = self.arm_layout
                 x,y = model_point((layout['x'],layout['y']))
                 scale = MODEL_SCALE/layout['density']
                 arm = x-2,y-2,x+layout['width']*scale+2,y+layout['height']*scale+2
+            elif self.upright_portable:
+                arm = self.deck_bounds(PORTABLE_ARM_AREA)
             else:
-                arm = 490,92,627,217
+                arm = 405,54,688,234
             left,top,right,bottom = min(left,arm[0]),min(top,arm[1]),max(right,arm[2]),max(bottom,arm[3])
         return self.damage(width,height,left,top,right,bottom)
 
@@ -602,10 +734,19 @@ class TurntablePaint:
         pull = ease(progress/.38)
         flight = ease((progress-.30)/.53)
         arc = math.sin(math.pi*flight)
-        return (150+120*pull+(PLATTER_X-270)*flight,
-                145+(PLATTER_Y-145)*flight-57*arc,
-                1-(1-(RECORD_TILT if render_asset() else DRAWN_TILT))*flight-.27*arc,
-                -.072*(1-flight)-.12*arc, arc, flight)
+        upright = self.upright_portable
+        x,y = PORTABLE_SPINDLE if upright else (PLATTER_X,PLATTER_Y)
+        roll = PORTABLE_ROLL*flight if upright else 0
+        return (150+120*pull+(x-270)*flight,
+                145+(y-145)*flight-57*arc,
+                1-(1-self.record_tilt)*flight-.27*arc,
+                roll-.072*(1-flight)-.12*arc, arc, flight)
+
+    def paint_spindle(self, cr):
+        self.c.cairo_save(cr)
+        self.orient_deck(cr)
+        self.spindle(cr,PLATTER_X,PLATTER_Y)
+        self.c.cairo_restore(cr)
 
     def paint(self, cr, width, height, progress, spin=0., needle=0.):
         if width <= 1 or height <= 1:
@@ -623,18 +764,110 @@ class TurntablePaint:
                   SCENE_WIDTH*STAGE_DENSITY,SCENE_HEIGHT*STAGE_DENSITY)
         c.cairo_translate(cr,0,-self.lift)
         x,y,squash,roll,arc,flight = self.pose(progress)
-        if flight > .03:
+        shadow = (1-flight) if self.upright_portable else 1.
+        if flight > .03 and shadow > .015:
             oval(c, cr, x+3, y+(25*arc)+6, DISC_RADIUS*(1+.08*arc),
                  DISC_RADIUS*squash+6*arc)
-            fill(c, cr, (.016, .012, .010, (.36-.19*arc)*min(1, 8*flight)))
+            fill(c, cr, (.016, .012, .010, (.36-.19*arc)*min(1, 8*flight)*shadow))
         self.paint_record(cr, x, y, squash, roll, spin+.78*flight)
         if flight >= 1:
-            self.spindle(cr, PLATTER_X, PLATTER_Y)
+            self.paint_spindle(cr)
+        self.paint_clamp(cr)
         self.paint_sleeve(cr)
         self.paint_arm(cr,progress,needle)
-        if not render_asset():
+        if self.deck_id == 'classic' and not render_asset():
             glow = .35+.65*ease((progress-.82)/.18)
             for radius, opacity in ((8, .09), (5, .21), (2.6, .96)):
                 oval(c, cr, 574, 181, radius, radius)
                 fill(c, cr, (*AMBER, opacity*glow))
         c.cairo_restore(cr)
+
+    def paint_clamp(self, cr):
+        if self.deck_id != 'portable':
+            return
+        if not imported_deck(self.deck_id):
+            portable_clamp(self,cr)
+            return
+        if picture := render_asset('record-deck-portable-clamp.png'):
+            c = self.c
+            width,height = picture.get_width(),picture.get_height()
+            if not self.portable_shell:
+                self.portable_shell = self.bake(width,height,lambda frame:self.pixbuf(frame,picture))
+            c.cairo_save(cr)
+            self.orient_deck(cr)
+            self.blit(cr,self.portable_shell,0,0,width/STAGE_DENSITY,height/STAGE_DENSITY,width,height)
+            c.cairo_restore(cr)
+
+    def paint_philips_caps(self, cr, volume, muted):
+        c = self.c
+        if not self.philips_caps:
+            picture = render_asset('record-deck-retro-handles.png')
+            caps = []
+            for left,top,right,bottom in PHILIPS_CAPS:
+                w,h = (right-left)*STAGE_DENSITY,(bottom-top)*STAGE_DENSITY
+                crop = picture.new_subpixbuf(left*STAGE_DENSITY,top*STAGE_DENSITY,w,h)
+                caps.append(self.bake(w,h,lambda frame:self.pixbuf(frame,crop)))
+            self.philips_caps = tuple(caps)
+        volume_offset = -3.5-13*volume
+        for index,(surface,(left,top,right,bottom)) in enumerate(zip(self.philips_caps,PHILIPS_CAPS)):
+            moved = volume_offset if index < 2 else (-2 if muted else -13)
+            rail_top,rail_bottom = (174,201) if index < 2 else (146,174)
+            c.cairo_save(cr)
+            c.cairo_rectangle(cr,left,rail_top,right-left,rail_bottom-rail_top)
+            c.cairo_clip(cr)
+            self.blit(cr,surface,left,top+moved,right-left,bottom-top,
+                      (right-left)*STAGE_DENSITY,(bottom-top)*STAGE_DENSITY)
+            c.cairo_restore(cr)
+
+    def paint_native_controls(self, cr, width, height, volume, playing, muted, levels):
+        mounts = self.native_mounts
+        if not mounts:
+            return
+        c = self.c
+        x,y,scale = self.viewport(width,height)
+        c.cairo_save(cr)
+        c.cairo_translate(cr,x,y-self.lift*scale)
+        c.cairo_scale(cr,scale,scale)
+        self.orient_deck(cr)
+        cabinet_meter(c,cr,mounts['meter'],levels,self.deck_id == 'portable')
+        if self.deck_id == 'retro':
+            self.paint_philips_caps(cr,volume,muted)
+            pilot_light(c,cr,548,198,playing)
+        elif self.deck_id == 'studio':
+            studio_hardware(c,cr,volume,playing,muted)
+        else:
+            portable_hardware(c,cr,volume,playing,muted)
+        c.cairo_restore(cr)
+
+    def paint_deck_preview(self, cr, width, height, deck_id=None):
+        """Draw one cached cutout. The showroom owns a renderer per card."""
+        if width <= 1 or height <= 1:
+            return
+        if deck_id is not None:
+            self.set_deck(deck_id)
+        left,top,right,bottom = 273,8,700,264
+        if self.deck_id == 'studio':
+            left,top,right = 344,103,676
+        elif self.upright_portable:
+            left,top,right,bottom = 416,28,574,250
+        scene_width,scene_height = right-left,bottom-top
+        density = STAGE_DENSITY
+        pixels = scene_width*density,scene_height*density
+        if not self.preview:
+            self.prepare_record_parts()
+            def preview_at_density(frame):
+                c = self.c
+                c.cairo_scale(frame,density,density)
+                c.cairo_translate(frame,-left,-top)
+                self.make_stage(frame,backdrop=False)
+                x,y,squash,roll,*_ = self.pose(1.)
+                self.paint_record(frame,x,y,squash,roll,.78)
+                self.paint_spindle(frame)
+                self.paint_clamp(frame)
+                self.paint_arm(frame,1.,.18)
+                if self.deck_id == 'retro' and self.native_mounts:
+                    self.paint_philips_caps(frame,.58,False)
+            self.preview = self.bake(*pixels,preview_at_density)
+        scale = min(width/scene_width,height/scene_height)
+        w,h = scene_width*scale,scene_height*scale
+        self.blit(cr,self.preview,(width-w)/2,(height-h)/2,w,h,*pixels)

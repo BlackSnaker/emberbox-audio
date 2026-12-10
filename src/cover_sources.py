@@ -28,6 +28,8 @@ def still_candidates(url, pixels=1200):
         path = re.sub(r'/image/ab67616d(?:00004851|00001e02|000011eb)', '/image/ab67616d0000b273', path)
     elif host in ('avatars.yandex.net', 'avatars.mds.yandex.net'):
         path = re.sub(r'/(?:\d+x\d+|%%)$', '/1000x1000', path)
+    elif host.endswith('.sndcdn.com') and parsed.netloc.lower()==host:
+        path = re.sub(r'-(?:large|t\d+x\d+)(\.(?:jpg|jpeg|png|webp))$',r'-t500x500\1',path,flags=re.I)
     elif host in ('i.ytimg.com', 'img.youtube.com') and re.match(r'/vi(?:_webp)?/[\w-]{11}/', path):
         path = re.sub(r'/[^/]+\.(?:jpg|webp)$', '/maxresdefault.jpg', path)
     upgraded = urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment))

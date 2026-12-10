@@ -1,6 +1,9 @@
 """Source-owned artist metadata, requested only after opening an artist page."""
 from html.parser import HTMLParser
+import http.client
+import json
 import re
+from urllib.request import urlopen
 from source_picker import text
 
 SECTIONS=('overview','discography','albums','singles','compilations','appears','about')
@@ -29,6 +32,18 @@ def plain(value,limit=14000):
 
 def artist_ref(host,item=None):
     """Capture the clicked recording, not mutable host state inside a worker."""
+    if host.source=='soundcloud':
+        from soundcloud import profile_url
+        value=item
+        if value is None:
+            if getattr(host,'soundcloud_mode','native')=='web':
+                value=host.soundcloud_web.state
+            else:
+                value=host.soundcloud_audio.current or {}
+        track_url=str(value.get('url') or '')
+        return {'name':str(value.get('artist') or host.artist.get_text())[:300],
+                'url':profile_url(str(value.get('artistUrl') or ''),track_url),
+                'songUri':str(value.get('uri') or ''),'trackUrl':track_url}
     if item:
         return {'name':str(item.get('artist') or item.get('subtitle') or '')[:300],
                 'songId':str(item.get('id') or item.get('uri','').rsplit(':',1)[-1])[:200],
@@ -156,11 +171,42 @@ class ReleaseCatalog:
         return [v for v in self.items if not v.get('isCompilation') and not single(v)]
 
 
+def apple_public_bio(artist):
+    artist_id = str(artist.get('id') or '')
+    if not re.fullmatch(r'\d{1,20}', artist_id):
+        return ''
+    profile_url = rf'https://music\.apple\.com/[a-z]{{2}}/artist/(?:[^/?#]+/)?{artist_id}'
+    url = artist.get('url') or ''
+    if not re.fullmatch(profile_url, url):
+        return ''
+    try:
+        with urlopen(url, timeout=2) as response:
+            if not re.fullmatch(profile_url, response.geturl()):
+                return ''
+            page = response.read(2_000_000).decode('utf-8', errors='replace')
+        match = re.search(
+            r'<script\b(?=[^>]*\sid=["\']?schema:music-group(?=["\'\s>]))[^>]*>(.*?)</script\s*>',
+            page, re.IGNORECASE | re.DOTALL,
+        )
+        if match:
+            data = json.loads(match[1])
+            if (isinstance(data, dict) and data.get('@type') == 'MusicGroup'
+                    and re.fullmatch(profile_url, str(data.get('url') or ''))
+                    and isinstance(data.get('description'), str)):
+                return plain(data['description'])
+    except (OSError, http.client.HTTPException, ValueError):
+        pass
+    return ''
+
+
 class ArtistRepository:
     def __init__(self,host):self.host=host
 
     def load(self,source,category,ref,offset=0):
         ref=dict(ref or {});method={'artist':'artist','artist-section':'artistSection','release':'release'}[category]
+        if source=='soundcloud':
+            from soundcloud_artist import load_artist
+            return sanitize(load_artist(category,ref,offset))
         if source=='local':
             library=self.host.local_library
             if category=='release':return library.browse('release',collection=ref,offset=offset)
@@ -187,4 +233,8 @@ class ArtistRepository:
                                 'Это подключение YouTube показывает видео, а не подтверждённую дискографию артиста. Найди это имя, чтобы продолжить слушать.')}
         params={key:ref[key] for key in ('id','name','songId','songKind','songUri','section','storefront') if key in ref}
         params['offset']=offset
-        return sanitize(player.request(method,**params))
+        result = sanitize(player.request(method,**params))
+        artist = result.get('artist')
+        if source == 'apple-music' and category == 'artist' and artist and not artist['bio']:
+            artist['bio'] = apple_public_bio(artist)
+        return result

@@ -2,9 +2,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
+import re
 from urllib.parse import urlparse
 from gi.repository import Gio, GLib
 import control
+
+VK_SOURCE = 'vk-music'
+VK_SIGN_IN_URL = 'https://id.vk.com/account/'
 
 BROWSERS = {
     'firefox': ('firefox', 'firefox-esr', 'librewolf', 'zen'),
@@ -68,6 +72,16 @@ class Session:
         return host in ('youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be')
 
     @property
+    def vk(self):
+        url = self.media_url
+        if not url or url.scheme != 'https':
+            return False
+        section = url.path.split('/', 2)[1] if url.path.startswith('/') else ''
+        return (url.hostname == 'music.vk.com' or
+                url.hostname in ('vk.com', 'vk.ru', 'www.vk.com', 'www.vk.ru', 'm.vk.com', 'm.vk.ru')
+                and (section in ('audio', 'music') or re.fullmatch(r'audios-?[0-9]+', section) is not None))
+
+    @property
     def apple(self):
         url = self.media_url
         return bool(url and url.hostname == 'music.apple.com')
@@ -76,6 +90,11 @@ class Session:
 def choose_session(sessions, source, binding='', current=''):
     if source == 'spotify':
         candidates = [s for s in sessions if s.name.startswith(control.PREFIX)]
+    elif source == VK_SOURCE:
+        candidates = [s for s in sessions if s.family and s.vk]
+        if binding:
+            candidates = [s for s in sessions if s.family and s.binding == binding
+                          and (s.vk or not s.metadata.get('xesam:url'))]
     elif source in ('apple-music', 'youtube'):
         is_site = lambda session: session.youtube if source == 'youtube' else session.apple
         candidates = [s for s in sessions if s.family and is_site(s)]

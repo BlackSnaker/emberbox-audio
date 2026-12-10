@@ -101,6 +101,7 @@ NAMES_SECTION={
     'appears':('Appears on','Участия'),'about':('About','Об артисте'),
     'latest-release':('Releases in the spotlight','В центре внимания'),
     'top-songs':('Popular songs','Популярные песни'),
+    'tracks':('Tracks','Треки'),'playlists':('Playlists','Плейлисты'),
     'featured-albums':('Essential releases','Главные релизы')}
 
 
@@ -215,7 +216,7 @@ class ArtistView(Gtk.Box):
         if self.release_ref:self.load('release',self.release_ref,refresh=True)
         elif self.source=='apple-music' and self.section!='appears':
             self.catalog=ReleaseCatalog();self.card_page=0;self.load('artist',self.reference,refresh=True)
-        elif self.section in ('overview','about'):self.load('artist',self.reference,refresh=True)
+        elif self.section=='overview':self.load('artist',self.reference,refresh=True)
         else:self.load('artist-section',dict(self.reference,section=self.section),refresh=True)
 
     def select(self,section,force=False):
@@ -229,9 +230,8 @@ class ArtistView(Gtk.Box):
         if self.catalog_mode():
             self.request+=1;self.service.cancel_browse();self.busy=False;self.spinner.stop()
             self.items=self.catalog_selection();self.render();self.catalog_notice();self.load_catalog();return
-        if section in ('overview','about'):
+        if section=='overview':
             self.request+=1;self.service.cancel_browse();self.busy=False;self.spinner.stop();self.render()
-            if section=='about':self.reader_focus.begin(self.reader)
         else:self.load('artist-section',dict(self.reference,section=section))
 
     def choose(self,ref):
@@ -303,7 +303,7 @@ class ArtistView(Gtk.Box):
         def cache_key(reference):
             ident=str(reference.get('id') or '')
             lookup=() if category=='release' and ident else tuple(str(reference.get(field) or '')
-                for field in ('songId','songUri','songKind','name'))
+                for field in ('songId','songUri','songKind','name','url'))
             return source,category,ident,lookup,reference.get('section',''),reference.get('storefront',''),offset
         key=cache_key(ref)
         self.accounts_button.hide()
@@ -311,7 +311,8 @@ class ArtistView(Gtk.Box):
             if self.closed or not self.active or generation!=self.request or source!=self.service.host.source:return
             self.busy=False;self.spinner.stop()
             if error:
-                self.notice.set_text(str(error)[:350]);self.accounts_button.show();self.render();return
+                self.notice.set_text(str(error)[:350])
+                self.accounts_button.set_visible(source!='soundcloud');self.render();return
             result=result or {}
             if save:entry=self.cache[key]=(time.monotonic(),result)
             self.note=str(result.get('note') or '')[:450];self.choices=result.get('choices') or []
@@ -323,6 +324,8 @@ class ArtistView(Gtk.Box):
                 self.catalog.single_ids.update(v.get('id') for v in self.section_items('singles') if v.get('id'))
                 if self.profile and self.profile.get('id'):
                     self.reference={'id':str(self.profile['id']),'name':self.profile.get('name','')}
+                    if source=='soundcloud':
+                        self.reference.update(url=self.profile.get('url',''),image=self.profile.get('image',''))
                 self.search_only=bool(result.get('searchOnly'))
             elif category=='release':
                 self.release=result.get('release') or self.release
@@ -358,7 +361,8 @@ class ArtistView(Gtk.Box):
         self.service.load(category,done,collection=ref,offset=offset)
 
     def songs(self):
-        values=self.items if self.release_ref else next((s.get('items',[]) for s in self.sections if s.get('id')=='top-songs'),[])
+        use_loaded_tracks = self.release_ref or (self.source=='soundcloud' and self.section=='tracks')
+        values=self.items if use_loaded_tracks else self.section_items('top-songs')
         return [v for v in values if track(v,self.source)]
 
     def add(self,values):
@@ -472,7 +476,9 @@ class ArtistView(Gtk.Box):
         if release:shell.pack_start(image,False,False,0)
         names=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=9);names.set_valign(Gtk.Align.CENTER);names.set_hexpand(True)
         if self.portrait_size<128:names.set_spacing(5)
-        names.pack_start(label(NAMES[self.source].upper()+'  /  '+text('RELEASE' if release else 'ARTIST','РЕЛИЗ' if release else 'АРТИСТ'),'stage-artist-kicker'),False,False,0)
+        kind = text('PLAYLIST','ПЛЕЙЛИСТ') if value.get('kind')=='playlist' else (
+            text('RELEASE','РЕЛИЗ') if release else text('ARTIST','АРТИСТ'))
+        names.pack_start(label(NAMES[self.source].upper()+'  /  '+kind,'stage-artist-kicker'),False,False,0)
         name=value.get('title') if release else value.get('name') or self.reference.get('name','')
         title=label(name,'stage-artist-name',28)
         if len(str(name))>28 or release:title.get_style_context().add_class('stage-artist-long')
@@ -502,8 +508,9 @@ class ArtistView(Gtk.Box):
         self.play_all_button.set_sensitive(bool(songs));self.add_all_button.set_sensitive(bool(songs))
         controls.pack_start(self.play_all_button,False,False,0);controls.pack_start(self.add_all_button,False,False,0)
         if not release:
-            read=button(text('Their story','Об артисте')+'  ›',lambda:self.select('about'))
-            controls.pack_start(read,False,False,0)
+            if self.list_width<900:
+                read=button(text('About the artist','Об артисте')+'  ›',lambda:self.reader_focus.begin(self.reader))
+                controls.pack_start(read,False,False,0)
         names.pack_start(controls,False,False,3);shell.pack_start(names,True,True,0)
         if release:
             self.artwork.load(image,value.get('image',''),self.portrait_size,24,high_quality=True)
@@ -561,20 +568,21 @@ class ArtistView(Gtk.Box):
         box.pack_start(words,True,True,0);b.remove(b.get_child());b.add(box);panel.pack_start(b,True,True,0)
         self.album_buttons.append((b,value));return panel
 
-    def story(self):
-        panel=self.panel();bio=plain((self.profile or {}).get('bio'),400)
-        panel.pack_start(label(text('BEHIND THE SOUND','ЗА ЭТИМ ЗВУКОМ'),'stage-artist-kicker'),False,False,0)
-        title=text('A little closer to the artist.','Чуть ближе к артисту.') if bio else text('There is more to explore.','Продолжим знакомство.')
-        panel.pack_start(label(title,'stage-artist-section',40),False,False,0)
-        prose=paragraph(bio or text('Explore albums, singles and collaborations from the connected source.',
-            'Открой альбомы, синглы и совместные записи в подключённом источнике.'),'stage-overview-story')
-        panel.pack_start(prose,True,True,0)
-        action=button(text('Read their story','Читать об артисте')+'  ›',lambda:self.select('about'),'stage-artist-link')
-        action.set_halign(Gtk.Align.START);panel.pack_start(action,False,False,0)
-        return panel
-
     def overview(self):
         self.overview_panels={};self.shelf_widgets=[]
+        side_by_side=self.list_width>=900
+        layout=Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL if side_by_side else Gtk.Orientation.VERTICAL,spacing=18)
+        music=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=16,hexpand=True)
+        layout.pack_start(music,True,True,0)
+        self.content.pack_start(layout,False,False,0)
+        self.reader=EditorialReader(plain(self.profile.get('bio')),
+            self.profile.get('name') or text('Artist','Артист'),
+            NAMES[self.source],self.translator,portrait=(self.artwork,self.profile.get('image','')))
+        self.reader.set_valign(Gtk.Align.START)
+        self.reader.set_hexpand(False)
+        layout.pack_start(self.reader,False,False,0)
+        self.overview_panels['story']=self.reader
+        self.resize_overview_reader()
         releases=self.release_catalog();songs=self.section_items('top-songs')
         latest=self.section_items('latest-release')
         feature=latest[0] if latest else releases[0] if releases else None
@@ -585,15 +593,15 @@ class ArtistView(Gtk.Box):
             used.add(feature.get('uri') or feature.get('id'))
         if songs:
             panel=self.panel();heading=Gtk.Box(spacing=16)
-            heading.pack_start(label(text('Start with these songs','Начни с этих песен'),'stage-artist-section',32),True,True,0)
+            heading_text = text('Recent tracks','Свежие треки') if self.source=='soundcloud' else text(
+                'Start with these songs','Начни с этих песен')
+            heading.pack_start(label(heading_text,'stage-artist-section',32),True,True,0)
             play=button(text('Play all','Слушать всё'),lambda:self.service.play_all(self.songs()),'stage-artist-link')
             heading.pack_end(play,False,False,0);panel.pack_start(heading,False,False,0)
             self.track_rows(songs[:4],container=panel,compact=True)
             columns.pack_start(panel,True,True,0);self.overview_panels['songs']=panel
-        elif self.profile:
-            panel=self.story();columns.pack_start(panel,True,True,0);self.overview_panels['story']=panel
         if columns.get_children():
-            self.overview_columns=columns;self.content.pack_start(columns,False,False,0)
+            self.overview_columns=columns;music.pack_start(columns,False,False,0)
         for key in ('albums','featured-albums','singles','compilations','appears','latest-release'):
             values=[]
             for value in self.section_items(key):
@@ -605,10 +613,12 @@ class ArtistView(Gtk.Box):
             if key in ('albums','singles','compilations','appears'):
                 heading.pack_end(button(text('See all','Все релизы')+'  ›',lambda k=key:self.select(k),'stage-artist-link'),False,False,0)
             shelf.pack_start(heading,False,False,0);self.cards(values[:6],container=shelf)
-            self.content.pack_start(shelf,False,False,0);self.shelf_widgets.append(shelf)
+            music.pack_start(shelf,False,False,0);self.shelf_widgets.append(shelf)
         if not releases and not songs and not self.busy:
-            self.notice.set_text(text('This source has not supplied releases yet. Try Albums or Singles.',
-                'Источник пока не передал релизы. Попробуй разделы «Альбомы» и «Синглы».'))
+            empty = text('This profile has no public tracks yet.','У этого профиля пока нет публичных треков.') if self.source=='soundcloud' else text(
+                'This source has not supplied releases yet. Try Albums or Singles.',
+                'Источник пока не передал релизы. Попробуй разделы «Альбомы» и «Синглы».')
+            music.pack_start(paragraph(empty,'stage-artist-empty'),False,False,12)
 
     def render(self):
         if self.entrance.busy:
@@ -626,36 +636,39 @@ class ArtistView(Gtk.Box):
         self.song_buttons=[];self.album_buttons=[];self.choice_buttons=[];self.filters={}
         self.overview_panels={};self.shelf_widgets=[]
         self.overview_columns=None;self.overview_fit_key=None
-        self.crumb.set_text(text('THE ALBUM ROOM','КОМНАТА АЛЬБОМА') if self.release_ref else text('THE ARTIST ROOM','КОМНАТА АРТИСТА'))
+        playlist = bool(self.release_ref and self.source=='soundcloud')
+        self.crumb.set_text(text('PLAYLIST','ПЛЕЙЛИСТ') if playlist else (
+            text('THE ALBUM ROOM','КОМНАТА АЛЬБОМА') if self.release_ref else text('THE ARTIST ROOM','КОМНАТА АРТИСТА')))
         self.refresh_button.get_accessible().set_name(text('Refresh album','Обновить альбом') if self.release_ref else text('Refresh artist','Обновить артиста'))
         if self.release_ref:
             self.back_button.set_label('‹ '+(text('Back','Назад') if self.direct_release else text('Artist','Артист')))
-            self.album_room()
+            if playlist:
+                value=self.release or self.release_ref
+                self.hero(value,release=True)
+                if value.get('description'):
+                    self.content.pack_start(paragraph(value['description']),False,False,0)
+                self.track_rows(self.items)
+            else:
+                self.album_room()
         elif self.profile:
-            self.back_button.set_label('‹ '+text('Back','Назад'));self.hero(self.profile)
+            self.back_button.set_label('‹ '+text('Back','Назад'))
+            self.hero(self.profile)
             if getattr(self,'search_only',False):
                 self.content.pack_start(paragraph(self.note),False,False,0)
                 self.content.pack_start(button(text('Search this name','Найти это имя'),lambda:self.search(self.profile.get('name','')),'stage-accent'),False,False,0)
             else:
                 tabs=self.filter_bar
-                for section in SECTIONS:
+                sections=('overview','tracks','playlists') if self.source=='soundcloud' else tuple(key for key in SECTIONS if key!='about')
+                for section in sections:
                     if section=='discography' and self.source!='apple-music':continue
                     b=Gtk.ToggleButton(label=text(*NAMES_SECTION[section]));b.get_style_context().add_class('stage-tab');b.get_style_context().add_class('stage-artist-filter')
                     b.set_has_tooltip(False);b.set_active(section==self.section);b.connect('clicked',lambda _b,s=section:self.select(s))
                     tabs.pack_start(b,False,False,0);self.filters[section]=b
                 for child in tabs.get_children():child.show_all()
                 tabs.show()
-                if self.section=='about':
-                    bio=plain(self.profile.get('bio') or '')
-                    if bio:
-                        reading=self.reader=EditorialReader(bio,self.profile.get('name') or text('Behind the music','За музыкой'),
-                            NAMES[self.source],self.translator)
-                    else:
-                        reading=paragraph(text('This source has not supplied an artist description.',
-                            'Источник пока не передал описание артиста.'))
-                    self.content.pack_start(reading,False,False,0)
-                elif self.section=='overview':
+                if self.section=='overview':
                     self.overview()
+                elif self.items and self.section=='tracks':self.track_rows(self.items)
                 elif self.items:self.paged_cards(self.items)
                 elif not self.busy:self.empty()
         elif self.choices:
@@ -683,7 +696,7 @@ class ArtistView(Gtk.Box):
         self.update_playback()
         self.fit_overview()
         if animate:self.entrance.begin(self.hero_banner)
-        if self.album_intro_pending and self.release_ref and not self.busy:
+        if self.album_intro_pending and self.release_ref and not self.busy and not playlist:
             self.album_intro_pending=False;self.album_opening.begin(self.release_hero,self.release_tracks)
 
     def queue_overview_fit(self,*_args):
@@ -699,18 +712,18 @@ class ArtistView(Gtk.Box):
         if (self.closed or not self.active or not self.wide or self.height<900 or
                 not columns or not self.shelf_widgets):return False
         width,height=self.scroll.get_allocated_width(),self.scroll.get_allocated_height()
-        if width<100 or height<100:return False
+        if width<100 or height<100 or columns.get_allocated_width()<100:return False
         banner=self.hero_banner
         reading_width=width-portrait_slot(width,banner.minimum_height) if banner.uri else width
         hero_height=max(banner.minimum_height,banner.content.get_preferred_height_for_width(reading_width)[1])
         heading=self.shelf_widgets[0].get_children()[0]
         heading_height=heading.get_preferred_height_for_width(width)[1]
-        key=(id(columns),width,height,hero_height,heading_height)
+        key=(id(columns),width,columns.get_allocated_width(),height,hero_height,heading_height)
         if key==self.overview_fit_key:return False
         self.overview_fit_key=key
         budget=height-hero_height-2*self.content.get_spacing()-heading_height-4
         panels=columns.get_children()
-        panel_width=max(1,(width-columns.get_spacing()*(len(panels)-1))//len(panels))
+        panel_width=max(1,(columns.get_allocated_width()-columns.get_spacing()*(len(panels)-1))//len(panels))
         # Preserve the full-size portrait, typography and covers. Only tighten
         # internal gaps enough to introduce the discography within the viewport.
         for spacing in range(11,3,-1):
@@ -737,8 +750,10 @@ class ArtistView(Gtk.Box):
         self.content.pack_start(bar,False,False,0);self.cards(values[start:end])
 
     def empty(self):
-        self.content.pack_start(paragraph(text('No releases supplied in this section. Explore another chapter.',
-            'В этом разделе источник не передал релизы. Загляни в другую главу.'),'stage-artist-empty'),False,False,18)
+        message = text('Nothing public in this section yet.','В этом разделе пока нет публичных записей.') if self.source=='soundcloud' else text(
+            'No releases supplied in this section. Explore another chapter.',
+            'В этом разделе источник не передал релизы. Загляни в другую главу.')
+        self.content.pack_start(paragraph(message,'stage-artist-empty'),False,False,18)
 
     def cards(self,values,choices=False,container=None):
         flow=Gtk.FlowBox();flow.set_selection_mode(Gtk.SelectionMode.NONE);flow.set_homogeneous(True)
@@ -765,7 +780,15 @@ class ArtistView(Gtk.Box):
         for i,value in enumerate(values):
             row=Gtk.Box(spacing=10);row.get_style_context().add_class('stage-track-row')
             row.pack_start(label(f'{i+1:02}','stage-row-number'),False,False,4 if compact else 9)
-            image=Gtk.Image();self.artwork.load(image,value.get('image',''),30 if compact else 42,6 if compact else 7);row.pack_start(image,False,False,0)
+            image=Gtk.Image()
+            cover=value.get('image','')
+            size,radius=(30,6) if compact else (42,7)
+            if self.source=='soundcloud' and not cover and value.get('url'):
+                from soundcloud_artist import track_artwork
+                self.artwork.load(image,value['url'],size,radius,resolve_url=track_artwork)
+            else:
+                self.artwork.load(image,cover,size,radius)
+            row.pack_start(image,False,False,0)
             names=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=1)
             play=button(value.get('title',''),lambda v=value:self.service.play_now(v,context=context),'stage-song')
             prime_on_hover(play,self.service,value)
@@ -780,6 +803,12 @@ class ArtistView(Gtk.Box):
             row.pack_end(add,False,False,0)
             (container if container is not None else self.content).pack_start(row,False,False,0);self.song_buttons.append((play,add,value))
 
+    def resize_overview_reader(self):
+        reader=self.overview_panels.get('story')
+        if reader is not None:
+            width=max(365,min(650,round(self.list_width*.31))) if self.list_width>=900 else -1
+            reader.set_size_request(width,-1)
+
     def resize(self,width,height):
         self.wide=width>=1200;self.height=height;self.crumb.set_visible(self.wide)
         self.list_width=max(640,width-2*max(24,min(88,int(width*.047))))
@@ -788,7 +817,8 @@ class ArtistView(Gtk.Box):
         self.get_style_context().add_class('album-room-dense') if dense else self.get_style_context().remove_class('album-room-dense')
         if self.release_tracks:self.release_tracks.resize(self.list_width)
         if self.release_hero:self.release_hero.resize(self.list_width,height)
-        size=(max(116,min(164,(width-160)//7-26)),88 if height<680 else 128 if height<800 else 164,self.wide,masthead_height(height))
+        self.resize_overview_reader()
+        size=(max(116,min(164,(width-160)//7-26)),88 if height<680 else 128 if height<800 else 164,self.wide,masthead_height(height),self.list_width>=900)
         if self.size==size:return
         self.cancel_intro()
         self.size=size;self.card_size,self.portrait_size=size[:2]

@@ -1,4 +1,4 @@
-"""Local classic, Winter Glow and Nocturne themes with scoped materials."""
+"""Persistent appearance settings and scoped theme materials."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
@@ -15,6 +15,9 @@ from night_theme import CSS as NIGHT_CSS,preview as night_preview
 from mirror_theme import CSS as MIRROR_CSS,MirrorSurface
 from velvet_theme import CSS as VELVET_CSS,VelvetSurface
 from psychedelic_theme import CSS as PSYCHE_CSS,PsychedelicSurface
+from smoked_glass import CSS as GLASS_CSS, SmokedGlassSurface
+
+THEMES = ('classic', 'christmas', 'nocturne', 'mirrorball', 'velvet', 'psychedelic', 'smoked-glass')
 
 CSS=b'''
 .christmas-theme .card {
@@ -97,7 +100,7 @@ class Appearance:
         try:
             if self.path.stat().st_size<4096:
                 data=json.loads(self.path.read_text())
-                if data.get('theme') in ('classic','christmas','nocturne','mirrorball','velvet','psychedelic'):self.theme=data['theme']
+                if data.get('theme') in THEMES:self.theme=data['theme']
                 self.snow_enabled=data.get('snow') is True
         except (OSError,ValueError,TypeError,AttributeError):pass
         self.listeners=[];self.surfaces=[];self.closed=False;self._audio_host=None
@@ -106,7 +109,7 @@ class Appearance:
         self.provider=Gtk.CssProvider();self.provider.load_from_data(CSS+NIGHT_CSS+MIRROR_CSS)
         self.screen=Gdk.Screen.get_default()
         Gtk.StyleContext.add_provider_for_screen(self.screen,self.provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+15)
-        self.velvet_provider=Gtk.CssProvider();self.velvet_provider.load_from_data(VELVET_CSS+PSYCHE_CSS)
+        self.velvet_provider=Gtk.CssProvider();self.velvet_provider.load_from_data(VELVET_CSS+PSYCHE_CSS+GLASS_CSS)
         Gtk.StyleContext.add_provider_for_screen(self.screen,self.velvet_provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+22)
 
     @property
@@ -125,7 +128,10 @@ class Appearance:
     def psychedelic(self):return self.theme=='psychedelic'
 
     @property
-    def dark(self):return self.theme in ('nocturne','mirrorball','velvet','psychedelic')
+    def smoked_glass(self):return self.theme=='smoked-glass'
+
+    @property
+    def dark(self):return self.theme in ('nocturne','mirrorball','velvet','psychedelic','smoked-glass')
 
     @property
     def audio_host(self):return self._audio_host() if self._audio_host else None
@@ -141,11 +147,12 @@ class Appearance:
             self._cover_signal=cover.connect('notify::pixbuf',lambda *_:self.cover_changed())
 
     def cover_changed(self):
-        if self.closed or not (self.velvet or self.psychedelic) or not self._cover_widget:return
+        if self.closed or not (self.velvet or self.psychedelic or self.smoked_glass) or not self._cover_widget:return
         picture=self._cover_widget.get_pixbuf()
         for surface in tuple(self.surfaces):
             surface.velvet.set_cover(picture)
             surface.psychedelic.set_cover(picture)
+            surface.glass.set_cover(picture)
 
     def subscribe(self,callback):
         self.listeners.append(callback)
@@ -158,7 +165,7 @@ class Appearance:
         return self.set_theme('christmas' if enabled else 'classic')
 
     def set_theme(self,theme):
-        if self.closed or theme not in ('classic','christmas','nocturne','mirrorball','velvet','psychedelic'):return False
+        if self.closed or theme not in THEMES:return False
         if theme==self.theme:return True
         return self.save_preferences(theme,self.snow_enabled)
 
@@ -196,7 +203,7 @@ class Appearance:
 
     def apply_classes(self,widget):
         context=widget.get_style_context()
-        for name,enabled in (('christmas-theme',self.christmas),('nocturne-theme',self.dark),('mirrorball-theme',self.mirrorball),('velvet-theme',self.velvet),('psychedelic-theme',self.psychedelic)):
+        for name,enabled in (('christmas-theme',self.christmas),('nocturne-theme',self.dark),('mirrorball-theme',self.mirrorball),('velvet-theme',self.velvet),('psychedelic-theme',self.psychedelic),('smoked-glass-theme',self.smoked_glass)):
             context.add_class(name) if enabled else context.remove_class(name)
 
     def close(self):
@@ -223,6 +230,7 @@ class WinterSurface:
         self.mirror=MirrorSurface(appearance,window,overlay,stage)
         self.velvet=VelvetSurface(appearance,window,overlay,stage)
         self.psychedelic=PsychedelicSurface(appearance,window,overlay,stage)
+        self.glass=SmokedGlassSurface(appearance,window,overlay,stage)
         self.size_signal=window.connect('size-allocate',lambda *_:self.render())
         self.unmap_signal=window.connect('unmap',lambda *_:self.settle())
         self.destroy_signal=window.connect('destroy',lambda *_:self.close())
@@ -236,6 +244,7 @@ class WinterSurface:
         self.mirror.set_enabled(self.appearance.mirrorball)
         self.velvet.set_enabled(self.appearance.velvet)
         self.psychedelic.set_enabled(self.appearance.psychedelic)
+        self.glass.set_enabled(self.appearance.smoked_glass)
         if enabled:
             self.render()
             if animate and self.window.get_mapped() and self.window.get_settings().get_property('gtk-enable-animations'):
@@ -282,7 +291,7 @@ class WinterSurface:
 
     def close(self):
         if self.closed:return
-        self.closed=True;self.settle();self.snow.close();self.mirror.close();self.velvet.close();self.psychedelic.close();self.generation+=1
+        self.closed=True;self.settle();self.snow.close();self.mirror.close();self.velvet.close();self.psychedelic.close();self.glass.close();self.generation+=1
         for signal in (self.size_signal,self.unmap_signal,self.destroy_signal):
             if self.window.handler_is_connected(signal):self.window.disconnect(signal)
         for image in (self.top,self.corner):image.destroy()

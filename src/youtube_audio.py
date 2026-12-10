@@ -129,7 +129,6 @@ class YouTubeAudio:
         try:
             version = self.mpv.mpv_version_tuple
         except AttributeError:
-            # Older python-mpv forwards unknown attributes to libmpv.
             match = re.search(r'(\d+)\.(\d+)', self.mpv.mpv_version)
             version = tuple(map(int, match.groups())) if match else ()
         if version >= (0, 38):

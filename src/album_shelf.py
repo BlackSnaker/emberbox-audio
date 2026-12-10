@@ -6,14 +6,16 @@ import hashlib
 import math
 from pathlib import Path
 
-from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
+from gi.repository import Atk, Gdk, GdkPixbuf, GLib, Gtk, Pango
 
 from album_shelf_data import AlbumWishlist, edition_links, release_reference
 from cover_pause_paint import bindings, gradient, rounded
 from hardware_controls import MuteToggle, VolumeKnob, pixbuf
 from listening_queue import matches
+from paths import CONFIG_DIR
 from record_inspector import CSS as INSPECTOR_CSS, INSPECT_ART_SIZE, RecordInspector, keyboard_click
 from record_turntable import TurntablePaint
+from room_showroom import CSS as SHOWROOM_CSS, RoomChoices, RoomShowroom
 from source_picker import text
 
 
@@ -91,7 +93,14 @@ CSS = b'''
 .ember-stage button.record-deck-play:focus, .record-deck-volume:focus,
 .ember-stage .record-deck-controls button.hardware-toggle:focus {
   outline: 1px solid rgba(233,184,126,.78); outline-offset: -1px; border-radius: 50%; }
-'''+INSPECTOR_CSS
+.ember-stage .record-deck-contact, .ember-stage .record-deck-contact:hover,
+.ember-stage .record-deck-contact:active, .ember-stage scale.record-deck-contact trough,
+.ember-stage scale.record-deck-contact slider, .ember-stage scale.record-deck-contact highlight {
+  min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0;
+  background-color: transparent; background-image: none; box-shadow: none; }
+.ember-stage scale.record-deck-contact slider { min-width: 8px; min-height: 8px; }
+.ember-stage .record-deck-contact:focus { outline: 1px solid rgba(245,211,156,.72); outline-offset: -2px; }
+'''+INSPECTOR_CSS+SHOWROOM_CSS
 
 
 @lru_cache(maxsize=1)
@@ -412,7 +421,12 @@ class RecordCue(Gtk.Overlay):
         self.title = caption('','record-turntable-title')
         self.title.set_ellipsize(Pango.EllipsizeMode.END)
         self.title.set_max_width_chars(25)
-        plaque.pack_start(self.title,False,False,0)
+        title_line = Gtk.Box(spacing=8)
+        title_line.pack_start(self.title,False,False,0)
+        self.native_count = caption('','record-turntable-status')
+        self.native_count.set_no_show_all(True)
+        title_line.pack_start(self.native_count,False,False,0)
+        plaque.pack_start(title_line,False,False,0)
         self.status = caption('','record-turntable-status')
         self.status.set_max_width_chars(32)
         self.status.set_line_wrap(True)
@@ -426,6 +440,14 @@ class RecordCue(Gtk.Overlay):
         self.connect('map',lambda *_:self.start_motion())
         self.connect('unmap',lambda *_:self.stop_clock())
         self.connect('destroy',lambda *_:self.clear())
+
+    def apply_appearance(self, deck, room):
+        self.renderer.set_room(room)
+        self.renderer.set_deck(deck)
+        if self.hardware is not None:
+            self.select_controls()
+            self.queue_resize()
+        self.canvas.queue_draw()
 
     def mount_controls(self, spectrum, play, volume, mute):
         self.spectrum = spectrum
@@ -457,15 +479,87 @@ class RecordCue(Gtk.Overlay):
         volume_well.pack_start(self.volume,False,False,0)
         self.hardware.pack_start(volume_well,False,False,0)
         self.add_overlay(self.hardware)
-        self.connect('get-child-position',self.position_hardware)
         self.hardware.show_all()
+        self.hardware.set_no_show_all(True)
+        self.mount_native_controls(play,volume,mute)
+        self.connect('get-child-position',self.position_hardware)
+        self.select_controls()
+
+    def mount_native_controls(self, play, volume, mute):
+        def change_volume(value):
+            self.update_native_face(value,*self.native_state[1:])
+            volume(value)
+
+        self.native_state = (1.,False,False)
+        self.native_paint = ShelfDrawing(self.paint_native)
+        self.native_paint.set_no_show_all(True)
+        self.add_overlay(self.native_paint)
+        self.set_overlay_pass_through(self.native_paint,True)
+        self.native_play = keyboard_click(key('',play,'record-deck-contact'))
+        self.native_mute = keyboard_click(key('',mute,'record-deck-contact'))
+        self.native_mute.get_accessible().set_role(Atk.Role.TOGGLE_BUTTON)
+        for button in (self.native_play,self.native_mute):
+            button.set_focus_on_click(False)
+        self.native_dial = VolumeKnob(change_volume)
+        self.native_dial.image.set_no_show_all(True)
+        self.native_dial.set_above_child(True)
+        self.native_dial.set_visible_window(True)
+        self.native_dial.set_valign(Gtk.Align.FILL)
+        self.native_dial.ember_key_handler = self.native_dial._key
+        self.fader = Gtk.Scale.new_with_range(Gtk.Orientation.VERTICAL,0,1,.02)
+        self.fader.set_inverted(True)
+        self.fader.set_draw_value(False)
+        self.fader.get_accessible().set_name(text('Volume','Громкость'))
+        self.fader_changed = self.fader.connect('value-changed',lambda slider:change_volume(slider.get_value()))
+        self.native_parts = {self.native_play:'transport', self.native_mute:'mute',
+                             self.native_dial:'volume', self.fader:'volume'}
+        for widget in self.native_parts:
+            widget.set_no_show_all(True)
+            widget.get_style_context().add_class('record-deck-contact')
+            self.add_overlay(widget)
+        for widget in (self.native_dial,self.fader):
+            widget.set_tooltip_text(text('Volume','Громкость'))
+
+    def select_controls(self):
+        native = bool(self.renderer.native_mounts)
+        deck = self.renderer.deck_id
+        self.hardware.set_visible(not native)
+        self.native_paint.set_visible(native)
+        self.native_play.set_visible(native)
+        self.native_mute.set_visible(native)
+        self.native_dial.set_visible(native and deck == 'studio')
+        self.fader.set_visible(native and deck != 'studio')
+        self.native_count.set_visible(native and bool(self.native_count.get_text()))
+        self.native_paint.queue_draw()
 
     def position_hardware(self, _overlay, widget, area):
-        if widget is not self.hardware:
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        if widget is self.hardware:
+            bounds = self.renderer.controls_bounds(width,height)
+        elif part := self.native_parts.get(widget):
+            if not (mount := self.renderer.native_mounts.get(part)):
+                return False
+            bounds = self.renderer.project_mount(width,height,mount)
+        else:
             return False
-        area.x,area.y,area.width,area.height = self.renderer.controls_bounds(
-            self.get_allocated_width(),self.get_allocated_height())
+        area.x,area.y,area.width,area.height = bounds
         return True
+
+    def paint_native(self, cr):
+        width,height = self.native_paint.get_allocated_width(),self.native_paint.get_allocated_height()
+        self.renderer.paint_native_controls(cr,width,height,*self.native_state,self.levels)
+
+    def redraw_native(self, bounds):
+        self.native_paint.queue_draw_area(*self.renderer.damage(
+            self.native_paint.get_allocated_width(),self.native_paint.get_allocated_height(),
+            *self.renderer.deck_bounds(bounds)))
+
+    def update_native_face(self, volume, playing, muted):
+        state = (volume,playing,muted)
+        if state != self.native_state:
+            self.native_state = state
+            if self.renderer.native_mounts:
+                self.redraw_native((515,125,642,208))
 
     def paint_lamps(self, cr):
         width,height = self.lamps.get_allocated_width(),self.lamps.get_allocated_height()
@@ -487,7 +581,10 @@ class RecordCue(Gtk.Overlay):
         levels = tuple(round(level*95)/95 for level in levels)
         if self.hardware and levels != self.levels:
             self.levels = levels
-            self.lamps.queue_draw()
+            if meter := self.renderer.native_mounts.get('meter'):
+                self.redraw_native(meter)
+            else:
+                self.lamps.queue_draw()
 
     def update_hardware(self, playing, enabled, volume, muted, sound_available, index, total):
         if self.hardware is None:
@@ -502,9 +599,27 @@ class RecordCue(Gtk.Overlay):
         self.mute.set_state(volume,muted,sound_available)
         self.mute.get_accessible().set_description(text('Unmute','Включить звук') if muted else text('Mute','Отключить звук'))
         self.volume.set_state(volume,muted,sound_available)
+        self.fader.set_sensitive(sound_available)
+        if self.fader.get_value() != volume:
+            with self.fader.handler_block(self.fader_changed):
+                self.fader.set_value(volume)
+        self.native_dial.set_state(volume,muted,sound_available)
+        self.native_play.set_sensitive(enabled)
+        self.native_mute.set_sensitive(sound_available)
+        if self.native_play.get_tooltip_text() != name:
+            self.native_play.set_tooltip_text(name)
+            self.native_play.get_accessible().set_name(name)
+        mute_name = text('Unmute','Включить звук') if muted else text('Mute','Отключить звук')
+        if self.native_mute.get_tooltip_text() != mute_name:
+            self.native_mute.set_tooltip_text(mute_name)
+            self.native_mute.get_accessible().set_name(mute_name)
+            self.native_mute.get_accessible().notify_state_change(Atk.StateType.CHECKED,not muted)
+        self.update_native_face(volume,playing,muted)
         count = f'{index:02d}/{total:02d}' if total else '–'
         if self.counter.get_text() != count:
             self.counter.set_text(count)
+            self.native_count.set_text(count if total else '')
+            self.native_count.set_visible(bool(total and self.renderer.native_mounts))
 
     def paint(self, cr):
         self.renderer.paint(cr,self.canvas.get_allocated_width(),self.canvas.get_allocated_height(),
@@ -649,6 +764,9 @@ class AlbumShelf(Gtk.Box):
         self.stack.add_named(self.inspector,'inspect')
         self.cue = RecordCue(self.close_cue,self.start_when_ready)
         self.room_visibility = None
+        self.room_overlay = None
+        self.room_choices = RoomChoices(CONFIG_DIR / 'vinyl-room.json')
+        self.showroom = None
         self.stack.add_named(self.cue,'turntable')
         self.stack.connect('size-allocate',self.fit_inspector)
         cabinet = Gtk.Overlay()
@@ -665,6 +783,12 @@ class AlbumShelf(Gtk.Box):
         self.count = caption('','record-muted')
         self.plaque.pack_start(self.count,False,False,0)
         cabinet.add_overlay(self.plaque)
+        self.showroom_key = self.showroom_entry()
+        self.showroom_key.set_halign(Gtk.Align.END)
+        self.showroom_key.set_valign(Gtk.Align.START)
+        self.showroom_key.set_margin_top(12)
+        self.showroom_key.set_margin_end(12)
+        cabinet.add_overlay(self.showroom_key)
         self.rail = Gtk.Box(spacing=2, halign=Gtk.Align.FILL, valign=Gtk.Align.END)
         self.left, self.right = Gtk.Box(spacing=2), Gtk.Box(spacing=2)
         self.left.set_halign(Gtk.Align.END);self.right.set_halign(Gtk.Align.START)
@@ -754,6 +878,8 @@ class AlbumShelf(Gtk.Box):
         controls = Gtk.Box(spacing=8)
         for control in (self.status_retry,self.status_filter):
             controls.pack_start(control,False,False,0)
+        self.status_showroom = self.showroom_entry()
+        controls.pack_start(self.status_showroom,False,False,0)
         for child in (self.status_spinner,self.status_title,self.status_detail,controls):
             self.status.pack_start(child,False,False,0)
         self.pack_start(self.status,True,True,0)
@@ -1036,10 +1162,39 @@ class AlbumShelf(Gtk.Box):
 
     def mount_room(self, overlay, visibility):
         self.room_visibility = visibility
+        self.room_overlay = overlay
         self.cue.hide()
         self.cue.set_no_show_all(True)
         self.stack.remove(self.cue)
         overlay.add_overlay(self.cue)
+        self.cue_showroom = self.showroom_entry()
+        self.cue_showroom.set_halign(Gtk.Align.END)
+        self.cue_showroom.set_valign(Gtk.Align.START)
+        self.cue_showroom.set_margin_top(18)
+        self.cue_showroom.set_margin_end(18)
+        self.cue.add_overlay(self.cue_showroom)
+        for control in (self.showroom_key, self.status_showroom, self.cue_showroom):
+            control.show()
+        self.cue.apply_appearance(self.room_choices.deck, self.room_choices.room)
+
+    def showroom_entry(self):
+        control = keyboard_click(Gtk.Button(label=text('Showroom', 'Шоурум')))
+        control.get_style_context().add_class('record-inspector-key')
+        control.set_no_show_all(True)
+        control.connect('clicked', self.open_showroom)
+        return control
+
+    def open_showroom(self, origin):
+        if self.room_overlay is None:
+            return
+        if self.showroom is None:
+            self.showroom = RoomShowroom(self.room_choices, self.cue.apply_appearance, ShelfDrawing)
+            self.room_overlay.add_overlay(self.showroom)
+        self.showroom.open(origin)
+
+    def close_showroom(self):
+        if self.showroom and self.showroom.get_visible():
+            self.showroom.close(restore_focus=False)
 
     def hide_scene(self, _widget):
         if not self.room_visibility:
@@ -1204,6 +1359,7 @@ class AlbumRoom(AlbumShelf):
         self.show_cue()
 
     def deactivate(self):
+        self.close_showroom()
         if not self.active:
             return
         self.active = False

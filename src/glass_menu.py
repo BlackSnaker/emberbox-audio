@@ -94,14 +94,17 @@ CSS = b'''
  background-color: rgba(208,223,215,.025); background-image: linear-gradient(145deg,rgba(255,246,210,.04),rgba(255,255,255,0));
  box-shadow: inset 0 1px rgba(255,246,220,.03);
 }
-.ember-glass-menu button.theme-card.selected { border-color: rgba(231,199,136,.30); background-color: rgba(205,173,105,.065); }
+.ember-glass-menu button.theme-card.selected {
+ border-color: rgba(244,213,151,.53); background-color: rgba(205,173,105,.09);
+ box-shadow: inset 0 1px rgba(255,235,192,.15), inset 0 -1px rgba(255,192,103,.10);
+}
 .ember-glass-menu button.theme-card.theme-default { padding: 4px 8px; border-radius: 11px; min-height: 18px; }
 .ember-glass-menu .theme-default .theme-card-title { font-size: 10px; font-weight: normal; }
-.ember-glass-menu .theme-default .theme-card-light { font-size: 12px; }
 .ember-glass-menu .theme-card-title { color: #e9ddc2; font-size: 12px; font-weight: bold; }
 .ember-glass-menu .theme-card-note { color: #aaa793; font-size: 10px; }
-.ember-glass-menu .theme-card-light { color: #cbb47d; font-size: 17px; }
-.ember-glass-menu .theme-card.selected .theme-card-light { color: #f8d89a; text-shadow: 0 0 6px rgba(255,177,51,.40); }
+.ember-glass-menu .theme-badge { border-radius: 11px; box-shadow: 0 2px 6px rgba(0,0,0,.26); }
+.ember-glass-menu .theme-default .theme-badge { border-radius: 6px; }
+.ember-glass-menu .theme-card.selected .theme-badge { box-shadow: 0 0 7px rgba(250,177,84,.27); }
 .ember-glass-menu switch { min-width: 36px; min-height: 20px; border-radius: 14px; background: #111a1a; border: 1px solid rgba(222,226,207,.17); }
 .ember-glass-menu switch:checked { background: #847044; border-color: rgba(242,209,147,.45); }
 .ember-glass-menu switch slider { min-width: 18px; min-height: 18px; border-radius: 50%; border: none;
@@ -116,6 +119,7 @@ CSS = b'''
  background-image: linear-gradient(145deg,rgba(255,245,214,.06),rgba(255,255,255,0) 65%,rgba(207,216,245,.02));
  box-shadow: inset 0 1px rgba(255,248,226,.035),0 3px 8px rgba(0,0,0,.12);
 }
+.ember-glass-menu .source-grid button.source-card { padding: 7px 10px; }
 .ember-glass-menu button.source-card.selected { border-color: rgba(239,208,147,.38); background-color: rgba(212,184,118,.07); }
 .ember-glass-menu .source-title { color: #f0e3c7; font-size: 12px; font-weight: bold; }
 .ember-glass-menu .source-detail { color: #b6af9c; font-size: 10px; }
@@ -159,7 +163,7 @@ class GlassPopover(Gtk.Window):
     __gsignals__ = {'closed': (GObject.SignalFlags.RUN_LAST, None, ())}
     _active = weakref.WeakKeyDictionary()
 
-    def __init__(self, anchor, css_class, width=408):
+    def __init__(self, anchor, css_class, width=408, *, scroll_body=False):
         super().__init__(type=Gtk.WindowType.POPUP)
         self._anchor = anchor
         self._owner = anchor.get_toplevel()
@@ -214,11 +218,17 @@ class GlassPopover(Gtk.Window):
         monitor = monitor or display.get_monitor(0)
         area = monitor.get_workarea()
         self.menu_width = max(240, min(width, area.width - 36))
+        self.height_limit = max(1, area.height - 20)
         self.content_height = max(170, min(540, area.height - 64))
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.body.get_style_context().add_class('menu-body')
         self.body.set_size_request(self.menu_width - 2, -1)
-        self.add(self.body)
+        if scroll_body:
+            scroll = self.scroller(self.body)
+            scroll.set_max_content_height(self.height_limit)
+            self.add(scroll)
+        else:
+            self.add(self.body)
 
     def get_relative_to(self):
         return self._anchor

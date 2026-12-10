@@ -5,6 +5,7 @@ from functools import lru_cache
 import numpy as np
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 from artwork import Artwork
+from smoked_glass import INK as GLASS_INK, backdrop as glass_backdrop
 from cover_tint import cover_color, BASE_COLOR
 from hardware_controls import MuteToggle, VolumeKnob
 from podcast_view import PodcastView, CSS as PODCAST_CSS
@@ -28,6 +29,8 @@ from artist_view import ArtistView,CSS as ARTIST_CSS
 from artist_glass import CSS as ARTIST_GLASS_CSS
 from dj_service import DJService
 from dj_view import DJView,CSS as DJ_CSS
+from profile_view import ProfileView,CSS as PROFILE_CSS
+from daily_mix_view import DailyMixView,CSS as DAILY_MIX_CSS
 from flow_control import FlowControl,CSS as FLOW_CSS
 from cover_change import CoverChange
 from cover_pause import CoverPause
@@ -136,7 +139,9 @@ def label(value, style, wrap=False):
 
 
 @lru_cache(maxsize=4)
-def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False):
+def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False,smoked_glass=False):
+    if smoked_glass:
+        return glass_backdrop(width,height)
     if psychedelic:
         pixels=GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,False,8,1,1)
         pixels.fill(0x12141bff)
@@ -211,7 +216,7 @@ class FullscreenPlayer:
         self.window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         self.window.connect('delete-event',lambda *_args:(self.dismiss(),True)[1])
         self.window.connect('key-press-event',self.on_key)
-        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS)
+        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS+PROFILE_CSS+DAILY_MIX_CSS)
         Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+5)
         self.provider=provider
         self.glass_provider=Gtk.CssProvider();self.glass_provider.load_from_data(GLASS_CSS+ARTIST_GLASS_CSS)
@@ -252,6 +257,16 @@ class FullscreenPlayer:
         toolbar.pack_start(self.lyrics_button,False,False,0)
         self.source_button=self.button('',self.show_sources,'stage-quiet')
         toolbar.pack_start(self.source_button,False,False,0)
+        self.profile_button=Gtk.ToggleButton()
+        profile_icon=Gtk.Image.new_from_icon_name('avatar-default-symbolic',Gtk.IconSize.MENU)
+        self.profile_button.set_image(profile_icon);self.profile_button.set_always_show_image(True)
+        self.profile_button.set_valign(Gtk.Align.CENTER)
+        self.profile_button.get_style_context().add_class('stage-quiet')
+        self.profile_button.get_style_context().add_class('profile-toggle')
+        self.profile_button.get_accessible().set_name(text('Your profile','Твой профиль'))
+        self.profile_button.set_tooltip_text(text('Your profile','Твой профиль'))
+        self.profile_button.connect('clicked',lambda *_:self.show_page('profile') if not self.nav_sync else None)
+        toolbar.pack_start(self.profile_button,False,False,0)
         self.settings_button=self.button('',self.show_settings,'stage-quiet','stage-exit')
         settings_icon=Gtk.Image.new_from_icon_name('emblem-system-symbolic',Gtk.IconSize.MENU)
         settings_icon.set_pixel_size(16);self.settings_button.set_image(settings_icon)
@@ -353,7 +368,8 @@ class FullscreenPlayer:
         self.pages=Gtk.Stack();self.pages.set_hhomogeneous(False);self.pages.set_vhomogeneous(False)
         self.pages.set_transition_type(Gtk.StackTransitionType.NONE)
         self.pages.add_named(self.body,'playing')
-        self.library_view=LibraryView(self.music,self.artwork,self.open_accounts,self.open_artist,self.show_album)
+        self.library_view=LibraryView(self.music,self.artwork,self.open_accounts,self.open_artist,self.show_album,
+                                     open_daily_mix=self.open_daily_mix)
         self.album_shelf=AlbumRoom(self.music,self.artwork,self.show_album)
         self.queue_view=QueueView(self.music,self.artwork,self.open_artist)
         self.pages.add_named(self.library_view,'library');self.pages.add_named(self.queue_view,'queue')
@@ -364,6 +380,12 @@ class FullscreenPlayer:
         self.pages.add_named(self.artist_view,'artist')
         self.dj=DJService(self.music);self.dj_view=DJView(self.dj,self.artwork,self.open_accounts,self.open_artist)
         self.pages.add_named(self.dj_view,'dj')
+        self.profile=ProfileView(self.dj,self.artwork,self.open_daily_mix,self.open_favourites,self.open_artist,
+                                 self.show_album,self)
+        self.pages.add_named(self.profile,'profile')
+        self.daily_return='profile'
+        self.daily_mix=DailyMixView(self.dj,self.artwork,lambda:self.show_page(self.daily_return),self.open_artist)
+        self.pages.add_named(self.daily_mix,'daily-mix')
         self.karaoke=KaraokeView(self);self.pages.add_named(self.karaoke,'karaoke')
         self.mashups=MashupView(self);self.pages.add_named(self.mashups,'mashup')
         self.pages.set_visible_child_name('playing')
@@ -439,8 +461,17 @@ class FullscreenPlayer:
             self.appearance.bind_audio(host)
             self.winter_surface=self.appearance.attach(self.window,overlay,stage=True)
             self.winter_surface.snow.set_targets(lambda:[self.art_shell,self.console,self.source_button,self.settings_button,self.exit_button])
+            self.winter_surface.glass.set_rim_targets(((art_shell,'cover'),(console,'console'),(navigation,'pill')))
+            self.winter_surface.glass.attach_stage_background(self.background)
+            self.reveal.current_background=self.winter_surface.glass.reveal_background
             self.theme_unsubscribe=self.appearance.subscribe(self.theme_changed)
             self.theme_changed()
+        self.profile_backdrop=Gtk.Box()
+        self.profile_backdrop.get_style_context().add_class('profile-backdrop')
+        profile_backdrop_index=overlay.child_get_property(self.layout,'index')
+        overlay.add_overlay(self.profile_backdrop)
+        overlay.set_overlay_pass_through(self.profile_backdrop,True)
+        overlay.reorder_overlay(self.profile_backdrop,profile_backdrop_index)
         self.album_shelf.cue.mount_controls(
             self.equalizer,lambda:self.action('toggle'),self.set_volume,self.toggle_mute)
         self.album_shelf.mount_room(overlay,self.set_album_room)
@@ -456,7 +487,7 @@ class FullscreenPlayer:
             self.pending_page=None
             self.page_transition.finish()
         if self.winter_surface:
-            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic):
+            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic,self.winter_surface.glass):
                 surface.set_suspended(visible)
         self.background.set_visible(not visible)
         self.layout.set_visible(not visible)
@@ -477,6 +508,7 @@ class FullscreenPlayer:
         self.pending_page=None;self.page_transition.finish()
         self.glass_navigation.finish()
         edition=text('WINTER GLOW','ТЁПЛОЕ РОЖДЕСТВО') if self.appearance.christmas else (
+            text('SMOKED GLASS','ДЫМЧАТОЕ СТЕКЛО') if self.appearance.smoked_glass else
             text('SLOW CURRENT','ТИХОЕ ТЕЧЕНИЕ') if self.appearance.psychedelic else
             text('VELVET JAZZ','БАРХАТНЫЙ ДЖАЗ') if self.appearance.velvet else
             text('MIRRORBALL','ЗЕРКАЛЬНЫЙ ЗАЛ') if self.appearance.mirrorball else
@@ -486,7 +518,7 @@ class FullscreenPlayer:
         self.layout_size=None
         # Discard the preceding theme's gradient immediately. Its replacement
         # is baked asynchronously; transitions meanwhile use the selected ink.
-        tone=(18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
+        tone=GLASS_INK if self.appearance.smoked_glass else (18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
         ink=GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,True,8,1,1)
         ink.fill((tone[0]<<24)|(tone[1]<<16)|(tone[2]<<8)|255);self.background.set_from_pixbuf(ink)
         self.bg_key=None;self.paint_background()
@@ -511,6 +543,7 @@ class FullscreenPlayer:
             self.album_mode_text.set_text(text('Full album','Альбом целиком')+f'  ·  {index}/{total}  ·  '+self.music.album_title)
         self.nav_sync=True
         for key,b in self.page_tabs.items():b.set_active(key==(self.pending_page or self.page))
+        self.profile_button.set_active((self.pending_page or self.page)=='profile')
         self.nav_sync=False
 
     def page_finished(self):
@@ -518,22 +551,26 @@ class FullscreenPlayer:
         if page and self.visible and not self.closed:self.show_page(page)
 
     def show_page(self,page,force=False):
-        if not force and self.page_transition.active and page in self.page_tabs:
+        if not force and self.page_transition.active and (page in self.page_tabs or page=='profile'):
             # Finish one clean dissolve, then honour the latest request. Never
             # stack half-transparent copies of many pages during rapid clicks.
             self.pending_page=page;self.music_changed()
-            self.glass_navigation.select(self.page_tabs[page]);return
+            if page in self.page_tabs:self.glass_navigation.select(self.page_tabs[page])
+            return
         self.pending_page=None
         if not force and (self.reveal.active or page==self.page):
             self.music_changed();return
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
         self.album_shelf.deactivate()
         if self.page=='dj':self.dj_view.deactivate()
+        if self.page=='profile':self.profile.deactivate()
         if self.page=='karaoke':self.karaoke.deactivate()
         if self.page=='mashup':self.mashups.deactivate()
         if page!='artist' and self.visible:self.page_transition.prepare()
         else:self.page_transition.finish()
         self.page=page;self.pages.set_visible_child_name(page)
+        context=self.window.get_style_context()
+        context.add_class('profile-visible') if page=='profile' else context.remove_class('profile-visible')
         if page!='playing':self.cover_change.cancel();self.cover_pause.reset()
         self.lyrics_button.set_no_show_all(page!='playing');self.lyrics_button.set_visible(page=='playing')
         self.playing_caption.set_visible(page!='playing')
@@ -542,6 +579,8 @@ class FullscreenPlayer:
         elif page=='queue':self.queue_view.activate()
         elif page=='artist':self.artist_view.activate()
         elif page=='dj':self.dj_view.activate()
+        elif page=='profile':self.profile.activate()
+        elif page=='daily-mix':self.daily_mix.prepare()
         elif page=='podcasts':self.podcasts.activate()
         elif page=='karaoke':self.track=None;self.karaoke.activate()
         elif page=='mashup':self.mashups.activate()
@@ -552,7 +591,7 @@ class FullscreenPlayer:
         self.music_changed()
         if page in self.page_tabs:self.glass_navigation.select(self.page_tabs[page])
         else:
-            self.page_transition.finish()
+            if page!='profile':self.page_transition.finish()
             self.glass_navigation.finish();self.glass_navigation.current=None
         if self.visible:self.update()
         if page!='artist':
@@ -561,7 +600,7 @@ class FullscreenPlayer:
 
     def open_artist(self,item=None):
         if self.reveal.active:return
-        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','room','queue','dj') else 'playing'
+        if self.page!='artist':self.artist_return=self.page if self.page in ('playing','library','room','queue','dj','profile','daily-mix') else 'playing'
         self.artist_view.set_reference(artist_ref(self.host,item))
         self.show_page('artist',force=True)
 
@@ -628,6 +667,20 @@ class FullscreenPlayer:
     def open_dj(self):
         self.open_tab('dj', self.dj_view.entry)
 
+    def open_profile(self):
+        self.open_tab('profile', self.profile_button)
+
+    def open_daily_mix(self):
+        if self.page=='daily-mix':return
+        self.daily_return=self.page
+        self.show_page('daily-mix')
+
+    def open_favourites(self):
+        self.library_view.category='favorites'
+        self.library_view.selected=None
+        self.library_view.sync_tabs()
+        self.show_page('library')
+
     def open_podcasts(self):
         self.open_tab('podcasts', self.podcasts.entry)
 
@@ -657,7 +710,7 @@ class FullscreenPlayer:
         self.suspend_desktop_visuals(False)
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
         self.album_shelf.deactivate()
-        self.karaoke.deactivate();self.dj_view.deactivate();self.mashups.deactivate()
+        self.karaoke.deactivate();self.dj_view.deactivate();self.mashups.deactivate();self.profile.deactivate()
         self.track=None
         self.lyrics.set_track('','')
         self.motion_lookup.set_track('')
@@ -761,7 +814,7 @@ class FullscreenPlayer:
         self.cover_change.close()
         self.cover_pause.close()
         self.library_view.close();self.queue_view.close();self.artist_view.close();self.music_unsubscribe()
-        self.karaoke.close();self.dj_view.close();self.dj.close();self.mashups.close();self.podcasts.close()
+        self.daily_mix.close();self.karaoke.close();self.dj_view.close();self.dj.close();self.mashups.close();self.podcasts.close()
         if self.owns_music:self.music.close()
         self.lyrics.close()
         self.motion_lookup.close()
@@ -779,6 +832,8 @@ class FullscreenPlayer:
         self.library_view.card_size=max(128,min(240,(width-230)//6-26))
         self.artist_view.resize(width,height)
         self.dj_view.resize(width,height)
+        self.profile.resize(width,height)
+        self.daily_mix.resize(width,height)
         self.mashups.resize(width,height)
         small=height<850 or width<1200
         short=height<680
@@ -787,10 +842,20 @@ class FullscreenPlayer:
         context=self.layout.get_style_context()
         context.add_class('small-screen') if small else context.remove_class('small-screen')
         context.add_class('short-screen') if short else context.remove_class('short-screen')
-        self.layout.set_spacing(8 if short else 10 if small else 18)
+        glass_reference = (self.appearance is not None and self.appearance.smoked_glass
+                           and not self.lyrics_visible and width >= 1560 and height >= 900)
+        if glass_reference:
+            context.add_class('glass-reference-layout')
+        else:
+            context.remove_class('glass-reference-layout')
+        self.layout.set_spacing(8 if short else 10 if small else 8 if glass_reference else 18)
         self.footer.set_spacing(6 if short else 10)
         self.header_layout.set_spacing(4 if small else 8)
-        margin=max(24,min(88,int(width*.047)))
+        regular_margin=max(24,min(88,int(width*.047)))
+        margin=round(width*.029) if glass_reference else regular_margin
+        header_inset=max(0,regular_margin-margin)
+        self.header.set_margin_start(header_inset)
+        self.header.set_margin_end(header_inset)
         nav_height=max(1,self.glass_navigation.get_preferred_height()[1]-self.glass_navigation.get_margin_top()-self.glass_navigation.get_margin_bottom())
         inline=width>=1280
         self.wordmark.set_size_request(min(360 if inline else 400,max(180,width-2*margin-380)),-1)
@@ -802,7 +867,7 @@ class FullscreenPlayer:
         self.glass_navigation.set_margin_top(0 if inline else self.toolbar.get_preferred_height()[1]+self.header_layout.get_spacing())
         self.library_view.resize(width-2*margin,height);self.queue_view.resize(width-2*margin,height)
         self.layout.set_margin_start(margin);self.layout.set_margin_end(margin)
-        self.layout.set_margin_top(8 if short else 12 if small else 36);self.layout.set_margin_bottom(10 if short else 14 if small else 32)
+        self.layout.set_margin_top(8 if short else 12 if small else 32 if glass_reference else 36);self.layout.set_margin_bottom(10 if short else 14 if small else 32)
         self.body.set_spacing(max(32,min(100,int(width*.052))) if self.lyrics_visible else 0)
         size=(max(180,min(560,int(width*.34),height-(410 if small else 460))) if self.lyrics_visible else
               max(160,min(720,width-2*margin-40,height-(420 if small else 460))))
@@ -853,11 +918,13 @@ class FullscreenPlayer:
         mirrorball=bool(self.appearance and self.appearance.mirrorball)
         velvet=bool(self.appearance and self.appearance.velvet)
         psychedelic=bool(self.appearance and self.appearance.psychedelic)
-        key=(width,height,self.palette,christmas,nocturne,mirrorball,velvet,psychedelic)
+        smoked_glass=bool(self.appearance and self.appearance.smoked_glass)
+        palette=BASE_COLOR if smoked_glass else self.palette
+        key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass)
         if key==self.bg_key:return
         self.bg_key=key
         # SVG parsing/rasterisation must not block the first animation frames.
-        future=self.artwork.pool.submit(background,max(1,width),max(1,height),self.palette,christmas,nocturne,mirrorball,velvet,psychedelic)
+        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass)
         def completed(result):
             try:pixels=result.result()
             except Exception:return
@@ -915,11 +982,13 @@ class FullscreenPlayer:
         if self.winter_surface:
             self.winter_surface.velvet.set_cover(pixbuf)
             self.winter_surface.psychedelic.set_cover(pixbuf)
+            self.winter_surface.glass.set_cover(pixbuf)
         self.paint_background()
 
     def show_sources(self):
         h=self.host
-        self.source_picker.show(self.source_button,h.source,h.sessions,h.browser_binding,h.youtube_binding,h.youtube_mode)
+        self.source_picker.show(self.source_button,h.source,h.sessions,h.browser_binding,h.youtube_binding,
+                                h.youtube_mode,vk_binding=getattr(h,'vk_binding',''))
 
     def select_source(self,source,session=None):
         self.mashups.stop();self.host.select_source(source,session)
@@ -999,6 +1068,9 @@ class FullscreenPlayer:
 
     def on_key(self,_window,event):
         if getattr(self.host,'settings',None) and self.host.settings.is_open_for(self.window):return False
+        showroom = self.album_shelf.showroom
+        if showroom and showroom.get_visible():
+            return showroom.handle_key(event)
         key=Gdk.keyval_name(event.keyval)
         reader=self.podcasts.reader if self.page=='podcasts' else None
         if reader and reader.get_mapped():
@@ -1058,7 +1130,10 @@ class FullscreenPlayer:
         title,artist,album=h.title.get_text(),h.artist.get_text(),h.album.get_text()
         for item,value in ((self.title,title),(self.artist,artist),(self.album,album)):
             if item.get_text()!=value:item.set_text(value);metadata_changed=True
-        self.artist_button.set_sensitive(bool(artist and h.length>0 and not episode))
+        can_open_artist=bool(artist and h.length>0 and not episode and h.source!='vk-music')
+        if can_open_artist and h.source=='soundcloud' and getattr(h,'soundcloud_mode','native')=='web':
+            can_open_artist=bool(artist_ref(h).get('url'))
+        self.artist_button.set_sensitive(can_open_artist)
         accessible_name=text('Open artist: ','Открыть артиста: ')+artist
         if self.artist_button.get_accessible().get_name()!=accessible_name:
             self.artist_button.get_accessible().set_name(accessible_name)
@@ -1073,7 +1148,8 @@ class FullscreenPlayer:
         if self.layout_size!=(width,height):
             from types import SimpleNamespace
             self.on_size(self.window,SimpleNamespace(width=width,height=height))
-        names={'local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка')}
+        names={'soundcloud':'SoundCloud','local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','youtube':'YouTube','yandex-music':text('Yandex Music','Яндекс Музыка'),'vk-music':text('VK Music','VK Музыка')}
+        if getattr(h,'soundcloud_mode','native')=='web':names['soundcloud']=text('SoundCloud · account','SoundCloud · аккаунт')
         mashup=self.mashup_active();preview=self.mashups.client
         source_name='ccMixter' if mashup else 'Apple Podcasts' if apple_podcast else names.get(h.source,h.source)
         playing=preview.playing if mashup else h.playing
@@ -1100,6 +1176,8 @@ class FullscreenPlayer:
         if self.page=='library':self.library_view.update_playback()
         if self.page=='artist' and self.artist_view.source!=h.source:self.artist_view.activate()
         if self.page=='artist':self.artist_view.update_playback()
+        if self.page=='daily-mix' and self.daily_mix.mix.source!=h.source:self.daily_mix.prepare()
+        if self.page=='profile' and self.profile.signature[0]!=h.source:self.profile.refresh()
         if self.page=='queue':self.queue_view.render()
         seconds=max(0,h.position/1e6)
         if self.last_position!=h.position or not h.playing:

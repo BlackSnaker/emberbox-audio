@@ -2,10 +2,12 @@
 import os
 import sys
 import tempfile
+from threading import Event
 import time
 import wave
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import PropertyMock, patch
 ROOT=Path(__file__).resolve().parents[1]
 tmp=tempfile.TemporaryDirectory(prefix='ember-local-ui-',ignore_cleanup_errors=True)
 os.environ['XDG_CONFIG_HOME']=tmp.name+'/config';os.environ['XDG_CACHE_HOME']=tmp.name+'/cache'
@@ -98,6 +100,62 @@ try:
     image=Gdk.pixbuf_get_from_window(gdk,0,0,w,h)
     if image:image.savev('/tmp/ember-local-music-preview.png','png',[],[])
     app.fullscreen.hide()
+    # Exercise SoundCloud through its source picker, public metadata and native queue.
+    import json
+    from soundcloud import search_items
+    app.select_source('soundcloud');settle()
+    assert app.native_web() is app.soundcloud_audio and not app.local_audio.enabled
+    app.show_sources(app.source_button);settle()
+    assert 'soundcloud' in app.source_picker.service_buttons
+    app.source_picker.popover.destroy()
+    tracks=list(search_items(json.dumps({'entries':[
+        {'id':'101','title':'Cloud fixture','url':'https://soundcloud.com/fixture/one','duration':1},
+        {'id':'102','title':'Next fixture','url':'https://soundcloud.com/fixture/two','duration':1}]})))
+    cloud=SimpleNamespace(calls=[],mpv_version='mpv 0.37.0')
+    cloud.command_async=lambda *args:cloud.calls.append(args)
+    cloud.terminate=lambda:None
+    app.soundcloud_audio.mpv=cloud
+    app.soundcloud_panel.on_results(tracks,None)
+    reveal_cover=Event()
+    cover=(ROOT/'assets/demo-cover.png').as_uri()
+    def cover_from_track(url):
+        return cover if url==tracks[0]['url'] and reveal_cover.wait(5) else ''
+    with patch('soundcloud_artist.track_artwork',side_effect=cover_from_track):
+        app.soundcloud_panel.buttons[0][0].clicked()
+        assert cloud.calls[0] == ('loadfile',tracks[0]['url'],'replace','start=0.0,pause=yes')
+        assert 'ytdl_hook-try_ytdl_first=yes' in app.soundcloud_audio.player_options()['script_opts']
+        app.soundcloud_audio._loaded();app.render_apple()
+        assert app.playing and app.sound.target.player=='soundcloud-native' and not app.art_url
+        app.show_fullscreen();wait(lambda:stage.visible and not stage.reveal.active)
+        stage.show_page('playing')
+        reveal_cover.set()
+        wait(lambda:app.art_url==cover and stage.art_key and stage.art_key[0]==cover)
+        wait(lambda:stage.cover.get_pixbuf() != stage.artwork.placeholders[stage.art_size] and
+             bool(stage.artwork.cached_uri(stage.cover)))
+        app.on_action(None,'next');assert app.soundcloud_audio.current['id']=='102' and not app.art_url
+    web=app.soundcloud_web
+    def enable_web(value):web.enabled=value
+    with patch.object(web,'ensure_started'), patch.object(web,'set_enabled',side_effect=enable_web), \
+         patch.object(type(web),'connected',new_callable=PropertyMock,return_value=True), \
+         patch.object(web,'action') as command, patch('widget.launch_desktop') as launch:
+        app.show_accounts();app.account_panel.cards['soundcloud']['connect'].clicked()
+        command.assert_called_with('open',url='')
+        launch.assert_not_called()
+        assert app.source=='soundcloud' and app.soundcloud_site() and app.native_web() is web
+        web.state={'ready':True,'authorized':True,'title':'Website track','artist':'SoundCloud artist',
+                   'playing':True,'url':tracks[0]['url'],'image':cover,'duration':30}
+        app.on_soundcloud_changed();assert app.session is None and app.playing
+        assert app.title.get_text()=='Website track' and app.art_url==cover
+        app.on_action(None,'toggle');command.assert_called_with('transport',action='toggle')
+        app.music.play_now(tracks[1],context=tracks)
+        command.assert_called_with('open',url=tracks[1]['url']);assert app.music.book.active is None
+        launch.assert_not_called()
+        app.select_source('soundcloud');assert app.soundcloud_mode=='native' and app.session is None
+        assert app.native_web() is app.soundcloud_audio and not web.enabled
+    app.select_source('local')
+    assert not app.soundcloud_audio.enabled and cloud.calls[-1]==('set','pause','yes')
+    print('PASS SoundCloud source card, results, old mpv compatibility, native transport, late cover in Listen and source isolation')
+    print('PASS SoundCloud sign-in, in-app window, web transport and return to native playback')
     print('PASS local import, queue/EOF, transport, full and compact UI, cover editing, stream isolation')
 finally:
     app.close_resources();app.window.destroy();tmp.cleanup()

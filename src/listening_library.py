@@ -1,6 +1,6 @@
 """Fullscreen collection and queue pages, rendered from typed music metadata."""
 from datetime import datetime
-from gi.repository import Gtk,Pango,GdkPixbuf
+from gi.repository import GLib,Gtk,Pango,GdkPixbuf
 from source_picker import text
 from discovery_panel import clear
 from listening_queue import track,LIMIT
@@ -10,8 +10,14 @@ from flow_editor import FlowEditor,CSS as FLOW_CSS
 from flow_plans import playlist_key
 from album_shelf import CSS as SHELF_CSS
 from album_shelf_data import release_reference
+from profile_art import ASSETS as PROFILE_ASSETS
 
 CSS=b'''
+.ember-stage button.stage-album.daily-card { border-color: rgba(253,160,103,.38); }
+.ember-stage button.stage-album.daily-card:hover,
+.ember-stage button.stage-album.daily-card:focus { border-color: rgba(255,197,135,.83); }
+.ember-stage .daily-cover-title { color: #fff3d4; font-weight: bold; font-size: 24px;
+  padding: 12px; text-shadow: 0 2px 6px rgba(62,8,35,.95); }
 .stage-nav { background-color: rgba(13,21,16,.48); border-radius: 21px; padding: 3px; }
 .ember-stage button.stage-tab { background-image: none; background-color: transparent; border: none;
   border-radius: 17px; box-shadow: none; padding: 8px 14px; color: #a89984; font-size: 11px; }
@@ -91,7 +97,7 @@ def scroll(content):
 
 
 def collection(item):
-    return item.get('kind') in ('playlist','album','albums','library-playlists','library-albums') or any(
+    return item.get('kind') in ('playlist','album','albums','collection','library-playlists','library-albums') or any(
         value in item.get('uri','') for value in (':album:',':albums:',':playlist:',':library-albums:',':library-playlists:'))
 
 
@@ -122,11 +128,13 @@ def queue_greeting():
 
 
 class LibraryView(Gtk.Box):
-    def __init__(self,service,artwork,accounts,open_artist=None,open_album=None):
+    def __init__(self,service,artwork,accounts,open_artist=None,open_album=None, *, open_daily_mix=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=13)
         self.service,self.artwork,self.accounts=service,artwork,accounts
         self.open_artist,self.open_album=open_artist,open_album
-        self.source=service.host.source;self.category='home';self.selected=None;self.items=[]
+        self.open_daily_mix=open_daily_mix
+        self.daily_mix_button=None
+        self.source=service.host.source;self.category='tracks' if self.source=='vk-music' else 'home';self.selected=None;self.items=[]
         self.cache={};self.next_offset=None;self.busy=False;self.active=False;self.updating=False
         self.editor=None;self.card_size=160;self.request=0;self.song_buttons=[];self.album_buttons=[]
         self.track_table=None;self.playback_key=None;self.list_width=1000;self.dense=False
@@ -146,6 +154,20 @@ class LibraryView(Gtk.Box):
         for key,name in [('home',text('For you','Подборки')),('albums',text('Albums','Альбомы')),('favorites',text('Favourites','Избранное')),('search',text('Search','Поиск'))]:
             b=Gtk.ToggleButton(label=name);b.get_style_context().add_class('stage-tab');b.set_has_tooltip(False)
             b.connect('clicked',lambda _b,k=key:self.select(k));self.tabs[key]=b;filters.pack_start(b,False,False,0)
+        playlists=Gtk.ToggleButton(label=text('Playlists','Плейлисты'))
+        playlists.get_style_context().add_class('stage-tab')
+        playlists.set_no_show_all(True)
+        playlists.connect('clicked',lambda _button:self.select('playlists'))
+        self.tabs['playlists']=playlists
+        filters.pack_start(playlists,False,False,0)
+        filters.reorder_child(playlists,1)
+        my_music=Gtk.ToggleButton(label=text('My music','Моя музыка'))
+        my_music.get_style_context().add_class('stage-tab')
+        my_music.set_no_show_all(True)
+        my_music.connect('clicked',lambda _button:self.select('tracks'))
+        self.tabs['tracks']=my_music
+        filters.pack_start(my_music,False,False,0)
+        filters.reorder_child(my_music,0)
         self.source_badge=label('','stage-library-source');filters.pack_start(self.source_badge,True,True,14)
         self.source_badge.set_no_show_all(True);self.source_badge.show()
         self.spinner=Gtk.Spinner();filters.pack_start(self.spinner,False,False,0)
@@ -175,6 +197,10 @@ class LibraryView(Gtk.Box):
         foot.pack_start(self.notice,True,True,0)
         self.connect_button=button(text('Accounts','Аккаунты'),accounts)
         self.connect_button.set_no_show_all(True);foot.pack_end(self.connect_button,False,False,0)
+        self.vk_catalog_button=button(text('Sign in to VK','Войти в VK'),
+                                      lambda:self.service.host.open_vk_catalog())
+        self.vk_catalog_button.set_no_show_all(True)
+        foot.pack_end(self.vk_catalog_button,False,False,0)
         self.local_import=button(text('＋ Files','＋ Файлы'),lambda:self.service.host.local_panel.choose_import(parent=self.get_toplevel()))
         self.local_folder=button(text('＋ Folder','＋ Папка'),lambda:self.service.host.local_panel.choose_import(True,parent=self.get_toplevel()))
         for control in (self.local_import,self.local_folder):
@@ -194,18 +220,28 @@ class LibraryView(Gtk.Box):
         self.active=True
         if self.source!=self.service.host.source:
             self.source=self.service.host.source;self.selected=None;self.items=[]
-            if self.category not in ('favorites','albums'):self.category='home'
+            if self.source=='vk-music':self.category='tracks'
+            elif self.source=='soundcloud':self.category='search'
+            elif self.category not in ('favorites','albums'):self.category='home'
             self.sync_tabs()
             self.next_offset=None;self.render()
         self.source_badge.set_text(NAMES[self.source].upper())
+        self.vk_catalog_button.set_visible(self.source=='vk-music')
         self.local_import.set_visible(self.source=='local')
         self.local_folder.set_visible(self.source=='local')
+        self.tabs['playlists'].set_visible(self.source=='vk-music')
+        self.tabs['tracks'].set_visible(self.source=='vk-music')
+        self.tabs['albums'].set_visible(self.source!='soundcloud')
+        self.entry.set_placeholder_text(text('Filter open VK section','Фильтр открытого раздела VK') if self.source=='vk-music'
+                                        else text('Track, artist or SoundCloud link','Трек, исполнитель или ссылка SoundCloud') if self.source=='soundcloud'
+                                        else text('Song, artist or album','Трек, исполнитель, альбом'))
         self.load()
 
     def deactivate(self):
         if not self.active:return
         self.close_editor(render=False)
         self.active=False;self.request+=1;self.busy=False;self.spinner.stop();self.service.cancel_browse()
+        if self.source=='vk-music':self.service.host.vk_catalog.cancel_browse()
 
     def select(self,category):
         if self.updating:return
@@ -234,6 +270,9 @@ class LibraryView(Gtk.Box):
             self.request+=1;self.service.cancel_browse();self.busy=False;self.spinner.stop()
             self.notice.set_text('');self.connect_button.hide();self.items=values
             self.next_offset=None;self.favorite_revision=self.service.favorites.revision;self.render();return
+        if self.source=='vk-music':
+            self.load_vk()
+            return
         key=self.key()
         if self.category=='search' and not key[2] and not self.selected:
             self.request+=1;self.service.cancel_browse();self.busy=False;self.spinner.stop()
@@ -276,6 +315,63 @@ class LibraryView(Gtk.Box):
             self.render();self.notice.set_text(note)
         self.service.load(self.category,done,term=key[2],collection=self.selected,offset=self.next_offset or 0 if append else 0)
 
+    def load_vk(self, opening=False):
+        self.request+=1;request=self.request;key=self.key()
+        self.next_offset=None;self.connect_button.hide()
+        self.busy=True;self.spinner.start()
+        self.notice.set_text(text('Loading VK Music…','Загружаю VK Музыку…'))
+        previous={item['id'] for item in self.items}
+        term=self.entry.get_text().strip().casefold() if self.category=='search' else ''
+        def loaded(values, retries=8):
+            if not self.active or request!=self.request or key!=self.key():
+                return
+            if opening and retries and (not values or all(item['id'] in previous for item in values)):
+                def retry():
+                    if self.active and request==self.request:
+                        self.service.host.vk_catalog.scan_collection(lambda items:loaded(items,retries-1))
+                    return GLib.SOURCE_REMOVE
+                GLib.timeout_add(450,retry)
+                return
+            self.busy=False;self.spinner.stop()
+            if values is None:
+                message=text('VK did not load this section. Refresh to try again.',
+                             'VK не загрузил этот раздел. Попробуй обновить коллекцию.')
+            elif not values or opening and all(item['id'] in previous for item in values):
+                message=text('No supported cards or tracks found on this VK page.',
+                             'На этой странице VK пока не найдено карточек или треков, которые можно показать.')
+                values=[]
+            else:
+                message=''
+            values=values or []
+            if self.selected and self.selected['kind']!='collection':
+                values=[item for item in values if item['kind']=='song']
+            elif not self.selected and self.category in ('albums','playlists'):
+                kind='album' if self.category=='albums' else 'playlist'
+                values=[item for item in values if item['kind']==kind]
+            if self.category=='tracks' and not self.selected:
+                values=[item for item in values if item['kind']=='song']
+            if term:
+                values=[item for item in values if term in (item['title']+' '+item['artist']).casefold()]
+                if not values and not message:
+                    message=text('No matches in the open VK section.','В открытом разделе VK совпадений нет.')
+            if not values and not message:
+                message=text('VK did not return any items for this section.', 'VK пока не вернул данные для этого раздела.')
+            self.items=values
+            self.render();self.notice.set_text(message)
+        catalog=self.service.host.vk_catalog
+        if opening or self.selected:
+            catalog.cancel_browse()
+            catalog.scan_collection(loaded)
+        else:
+            catalog.browse_collection('current' if self.category=='search' else self.category,loaded)
+
+    def play_vk_row(self,item):
+        def complete(activated):
+            if self.active and self.source=='vk-music' and not activated:
+                self.notice.set_text(text('This track is no longer on the open VK page. Refresh the collection.',
+                                          'Этот трек уже ушёл с открытой страницы VK. Обнови коллекцию.'))
+        self.service.host.vk_catalog.activate_collection_item(item,complete)
+
     def show_load_error(self,error):
         clear(self.content)
         box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=10,halign=Gtk.Align.CENTER)
@@ -288,6 +384,17 @@ class LibraryView(Gtk.Box):
         self.content.pack_start(box,False,False,0);box.show_all()
 
     def open_collection(self,item):
+        if self.source=='vk-music':
+            def opened(activated):
+                if not self.active or self.source!='vk-music':return
+                if activated:
+                    self.selected=item
+                    self.load_vk(opening=True)
+                else:
+                    self.notice.set_text(text('Refresh the collection to open this item.',
+                                              'Обнови коллекцию, чтобы открыть эту карточку.'))
+            self.service.host.vk_catalog.activate_collection_item(item,opened)
+            return
         ref=release_reference(self.source,item)
         if (self.source!='local' and self.category=='albums' and self.open_album and ref and
                 (self.source!='apple-music' or self.service.host.apple_mode=='native')):
@@ -295,7 +402,12 @@ class LibraryView(Gtk.Box):
             return
         self.selected=item;self.load();self.scroll.get_vadjustment().set_value(0)
 
-    def back(self):self.selected=None;self.load()
+    def back(self):
+        previous=self.selected
+        self.selected=None
+        if self.source=='vk-music' and previous and self.service.host.vk_catalog.back_to_collection():
+            self.load_vk(opening=True)
+        else:self.load()
 
     def songs(self):
         values=[v for v in self.items if not collection(v) and track(v,self.source)]
@@ -326,12 +438,38 @@ class LibraryView(Gtk.Box):
         self.notice.set_text(text(f'Added {count} to your queue',f'В очередь добавлено: {count}') if count else
                              text('Queue is full or these tracks cannot be queued.', 'Очередь заполнена или эти треки нельзя добавить.'))
 
+    def daily_card(self):
+        title=text('For you','Для тебя')
+        card=button('',self.open_daily_mix,'stage-album',text('For you · Daily playlist','Для тебя · Плейлист дня'))
+        card.get_style_context().add_class('daily-card')
+        card.remove(card.get_child())
+        box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=7)
+        card.add(box)
+        cover=Gtk.Overlay(halign=Gtk.Align.CENTER)
+        image=Gtk.Image()
+        self.artwork.load(image,(PROFILE_ASSETS/'daily-for-you.jpg').as_uri(),self.card_size,12)
+        cover.add(image)
+        caption=label(title,'daily-cover-title')
+        font=Pango.FontDescription.from_string(caption.get_settings().get_property('gtk-font-name'))
+        if family:=font.get_family():
+            attrs=Pango.AttrList()
+            attrs.insert(Pango.attr_family_new(family))
+            caption.set_attributes(attrs)
+        caption.set_halign(Gtk.Align.START);caption.set_valign(Gtk.Align.START)
+        cover.add_overlay(caption);cover.set_overlay_pass_through(caption,True)
+        box.pack_start(cover,False,False,0)
+        box.pack_start(label(text('Daily playlist','Плейлист дня'),'stage-card-title',22),False,False,0)
+        box.pack_start(label(text('From your listening','По твоим прослушиваниям'),'stage-card-subtitle',24),False,False,0)
+        return card
+
     def render(self):
         self.rendered_key=self.key()
         self.close_editor(render=False)
+        self.daily_mix_button=None
         self.hero.show();self.filters.show()
         if self.category=='favorites':self.render_favorites();return
         self.favorite_tables=[];self.source_badge.set_text(NAMES[self.source].upper())
+        vk=self.source=='vk-music'
         clear(self.content);self.song_buttons=[];self.album_buttons=[];self.track_table=None;self.playback_key=None
         if self.selected:
             self.artwork.load(self.hero_image,self.selected.get('image',''),68,10,
@@ -340,29 +478,38 @@ class LibraryView(Gtk.Box):
             seconds=sum(int(v.get('duration_ms') or 0) for v in self.songs())//1000
             hours,minutes=divmod(seconds//60,60)
             length=text(f'{hours} hr {minutes} min',f'{hours} ч {minutes} мин') if hours else text(f'{minutes} min',f'{minutes} мин')
-            count=len(self.songs())
+            count=sum(not collection(item) for item in self.items) if vk else len(self.songs())
             owner=self.selected.get('artist') or self.selected.get('subtitle') or NAMES[self.source]
             self.subtitle.set_text(owner+'  ·  '+song_count(count)+('  ·  '+length if seconds else ''))
             if self.open_artist:self.artist_button.set_visible(self.source!='local' and self.selected.get('kind') in ('album','library-albums') and bool(self.selected.get('artist')))
-            self.transition_button.set_visible(self.is_playlist())
+            self.transition_button.set_visible(not vk and self.is_playlist())
             self.transition_button.set_sensitive(len(self.songs())>1)
             self.context.show();count=len(self.songs());self.add_all_button.set_label('+ '+text(f'Queue {count}',f'В очередь · {count}'))
             self.play_all_button.set_label('▶ '+text(f'Play {count}',f'Слушать · {count}'))
             self.play_all_button.set_sensitive(bool(count));self.add_all_button.set_sensitive(bool(count))
+            self.play_all_button.set_visible(not vk)
+            self.add_all_button.set_visible(not vk)
         else:
             self.hero_image.hide()
             self.context.hide()
             headings={'home':(text('A little more discovery.','Ещё немного открытий.'),text('Collections from your connected source','Подборки из подключённого источника')),
                 'albums':(text('Give an album its evening.','Вечер для целого альбома.'),text('Open a cover. Stay for the whole story.','Открой обложку. Послушай историю целиком.')),
-                'search':(text('Find your next favourite.','Найди свой следующий трек.'),text('Search the selected source','Поиск в выбранном источнике'))}
+                'search':(text('Filter open VK section','Фильтр открытого раздела VK'), '') if vk else
+                    (text('Find your next favourite.','Найди свой следующий трек.'),text('Search the selected source','Поиск в выбранном источнике')),
+                'playlists':(text('VK Playlists','Плейлисты VK'),''),
+                'tracks':(text('My VK music','Моя музыка VK'),'')}
             title,note=headings[self.category]
             if self.source=='local' and self.category=='home':title,note=text('Your music, close by','Твоя музыка рядом'),text('Albums and songs on this computer','Альбомы и песни на этом компьютере')
             self.title.set_text(title);self.subtitle.set_text(note)
         collections=[i for i in self.items if collection(i)]
-        if collections:
+        show_daily=self.open_daily_mix and self.category=='home' and not self.selected and not vk
+        if collections or show_daily:
             flow=Gtk.FlowBox();flow.set_selection_mode(Gtk.SelectionMode.NONE);flow.set_homogeneous(True)
             flow.set_min_children_per_line(1);flow.set_max_children_per_line(6)
             flow.set_column_spacing(16);flow.set_row_spacing(16);flow.set_valign(Gtk.Align.START)
+            if show_daily:
+                self.daily_mix_button=self.daily_card()
+                flow.add(self.daily_mix_button)
             for item in collections:
                 b=button('',lambda value=item:self.open_collection(value),'stage-album',item['title'])
                 box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=7)
@@ -375,25 +522,29 @@ class LibraryView(Gtk.Box):
             self.content.pack_start(flow,False,False,0)
         tracks=[i for i in self.items if not collection(i)]
         context=tuple(self.songs())
-        if tracks and collections:self.content.pack_start(label(text('TRACKS','ТРЕКИ'),'stage-section-label'),False,False,10)
+        if tracks and (collections or show_daily):self.content.pack_start(label(text('TRACKS','ТРЕКИ'),'stage-section-label'),False,False,10)
         if tracks:
-            self.track_table=RecordList(action_count=2 if self.source=='local' else 1);self.content.pack_start(self.track_table,False,False,0)
+            self.track_table=RecordList(action_count=0 if vk else 2 if self.source=='local' else 1);self.content.pack_start(self.track_table,False,False,0)
             for index,item in enumerate(tracks):
                 actions=[('list-add-symbolic',text('Add to queue: ','Добавить в очередь: ')+item.get('title',''),
                           lambda value=item:self.add([value]),bool(track(item,self.source)))]
                 if self.source=='local':actions.append(('insert-image-symbolic',text('Change cover','Изменить обложку'),lambda value=item:self.service.host.edit_local_cover(value,self.get_toplevel()),True))
-                row=RecordRow(item,index,self.source,self.artwork,
-                              lambda value=item,items=context:self.service.play_now(value,context=items),
-                              (lambda value=item:self.open_artist(value)) if self.open_artist and self.source!='local' else None,actions)
+                play=(lambda value=item:self.play_vk_row(value)) if self.source=='vk-music' else (
+                    lambda value=item,items=context:self.service.play_now(value,context=items))
+                row=RecordRow(item,index,self.source,self.artwork,play,
+                              (lambda value=item:self.open_artist(value)) if self.open_artist and not vk and self.source!='local' else None,
+                              [] if vk else actions,page_playable=vk)
                 prime_on_hover(row.play_button,self.service,item)
                 prime_on_hover(row,self.service,item)
                 self.track_table.append(row)
-                self.song_buttons.append((row.play_button,row.action_buttons[0],item))
+                if not vk:self.song_buttons.append((row.play_button,row.action_buttons[0],item))
         if not self.items and not self.busy:
             empty=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12);empty.set_margin_top(25)
             empty.pack_start(label('✦','stage-queue-empty'),False,False,0)
-            empty.pack_start(label(text('Add your first album.','Добавь свой первый альбом.') if self.source=='local' else text('Music is one search away.','Музыка начинается с поиска.'),'stage-queue-empty',55),False,False,0)
-            empty.pack_start(label(text('Use Files or Folder below to add music from your computer.','Нажми «Файлы» или «Папка» внизу, чтобы добавить музыку с компьютера.') if self.source=='local' else text('Enter a name above or refresh your collections.','Введи название выше или обнови подборки.'),'stage-library-note',85),False,False,0)
+            empty.pack_start(label(text('Nothing to show in this section yet','В этом разделе пока нечего показать') if vk
+                                   else text('Add your first album.','Добавь свой первый альбом.') if self.source=='local' else text('Music is one search away.','Музыка начинается с поиска.'),'stage-queue-empty',55),False,False,0)
+            if not vk:
+                empty.pack_start(label(text('Use Files or Folder below to add music from your computer.','Нажми «Файлы» или «Папка» внизу, чтобы добавить музыку с компьютера.') if self.source=='local' else text('Enter a name above or refresh your collections.','Введи название выше или обнови подборки.'),'stage-library-note',85),False,False,0)
             self.content.pack_start(empty,False,False,0)
         if self.next_offset is not None:
             more=button(text('Load more','Загрузить ещё'),lambda:self.load(append=True))

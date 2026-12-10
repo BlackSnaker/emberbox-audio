@@ -9,7 +9,7 @@ from listening_queue import track
 from paths import CONFIG_DIR
 from source_picker import text
 
-NAMES={'local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','yandex-music':'Яндекс Музыка','youtube':'YouTube'}
+NAMES={'soundcloud':'SoundCloud','local':text('Local music','Локальная музыка'),'spotify':'Spotify','apple-music':'Apple Music','yandex-music':'Яндекс Музыка','youtube':'YouTube'}
 LIMIT=5000
 
 
@@ -48,12 +48,12 @@ class FavoriteBook:
                 if value:self.items[value['uri']]=dict(value,sync=raw.get('sync') if raw.get('sync') in ('synced','requested') else 'local')
             for raw in data.get('operations',[])[:LIMIT]:
                 value=track(raw.get('track'),(raw.get('track') or {}).get('source'))
-                if value and value['source'] not in ('youtube','local') and type(raw.get('saved')) is bool:
+                if value and value['source'] not in ('youtube','local','soundcloud') and type(raw.get('saved')) is bool:
                     self.operations[value['uri']]={'track':value,'saved':raw['saved']}
             # Older releases kept failed account writes only as local tracks.
             # Recover those explicit saves without touching confirmed records.
             for uri,value in self.items.items():
-                if value['source'] not in ('youtube','local') and value['sync']!='synced' and uri not in self.operations:
+                if value['source'] not in ('youtube','local','soundcloud') and value['sync']!='synced' and uri not in self.operations:
                     self.operations[uri]={'track':value,'saved':True}
         except (OSError,ValueError,TypeError,AttributeError):pass
 
@@ -73,7 +73,7 @@ class FavoriteBook:
             if uri not in values and len(values)>=LIMIT:raise ValueError('FAVORITES_FULL')
             values[uri]=dict(item,sync=sync)
         else:values.pop(uri,None)
-        if queue and item['source'] not in ('youtube','local'):
+        if queue and item['source'] not in ('youtube','local','soundcloud'):
             if uri not in operations and len(operations)>=LIMIT:raise ValueError('FAVORITES_FULL')
             operations[uri]={'track':item,'saved':bool(saved)}
         else:operations.pop(uri,None)

@@ -13,6 +13,8 @@ from dj_brain import LocalBrain
 from dj_catalog import DJCatalog,rank
 from dj_setup import ready,prepare,ROOT
 from dj_voice import DJVoice
+from profile_preferences import ProfilePreferences
+from listening_queue import track, matches, genre_labels
 
 MOOD_LABEL={
  'any':('Your own wavelength','На твоей частоте'),'relax':('On a softer frequency','На мягких частотах'),
@@ -26,6 +28,9 @@ class DJService:
     def __init__(self,music):
         self.music=music;self.host=music.host
         self.memory=ListeningMemory(CONFIG_DIR/'dj-preferences.json')
+        self.profile_preferences=ProfilePreferences(CONFIG_DIR/'listening-profile.json')
+        self.discoveries=[];self.discovery_key=None;self.discovery_busy=False;self.discovery_error=''
+        self.bookmark_at=0.;self.resume_timer=0
         if not self.memory.path.exists():self.memory.settings['language']='ru' if RU else 'en'
         self.brain=LocalBrain();self.catalog=DJCatalog(music)
         self.voice=DJVoice(self.host,self.voice_event,lambda value:self.ask(value))
@@ -51,8 +56,12 @@ class DJService:
     @property
     def language(self):return 'ru' if self.memory.settings.get('language')=='ru' else 'en'
 
+    def enable_memory(self):
+        if not self.memory.settings['enabled']:
+            self.memory.settings['enabled']=True;self.memory.dirty=True
+
     def activate(self):
-        self.memory.settings['enabled']=True;self.memory.dirty=True
+        self.enable_memory()
         if not self.probed:
             self.probed=True;future=self.pool.submit(self.brain.models)
             future.add_done_callback(lambda result:GLib.idle_add(self.probe_done,result,priority=GLib.PRIORITY_DEFAULT))
@@ -75,34 +84,67 @@ class DJService:
         self.generation+=1;self.cancelled.set();self.cancelled=threading.Event()
         self.busy=self.refilling=False;self.voice.cancel()
 
-    def ask(self,prompt):
+    def play_taste(self,mood='any'):
+        self.ask('',taste=True,mood=mood)
+
+    def ask(self,prompt,*,taste=False,mood='any'):
         prompt=str(prompt).strip()[:500]
-        if not prompt or self.closed:return
+        if (not prompt and not taste) or self.closed:return
         if self.source!=self.host.source:self.switch_source()
         self.cancel();self.prompt=prompt;self.partial='';self.error='';self.intro='';self.understood='';self.phase='understand';self.busy=True
         source=self.host.source;generation=self.generation;cancelled=self.cancelled
+        if source=='vk-music':
+            self.busy=False;self.phase='empty'
+            self.error=text('Use the VK Music website to explore recommendations.',
+                            'Рекомендации VK Музыки доступны на её сайте.')
+            self.changed();return
         previous=self.intents.get(source);previous_played=set(self.played)
         settings=dict(self.memory.settings)
+        favorites=tuple(dict(item,_favorite=True) for item in self.music.favorites.items.values()
+                        if item.get('source')==source and item.get('kind')!='episode') if taste else ()
         alive=lambda:not self.closed and not cancelled.is_set() and source==self.host.source
         def progress(phase):GLib.idle_add(self.progress,generation,phase,priority=GLib.PRIORITY_DEFAULT)
         def build():
-            intent,engine=self.brain.interpret(prompt,previous,settings.get('ai',True),settings.get('model','qwen3.5:2b'),alive)
+            if taste:
+                mood_key=mood if mood in ('relax','focus','energy') else 'any'
+                intent=Intent(mode='taste',mood=mood_key,familiarity=.46,
+                              caption=text(*MOOD_LABEL[mood_key]) if mood_key!='any' else text('Made for you','Для тебя'))
+                engine='taste'
+            else:
+                intent,engine=self.brain.interpret(prompt,previous,settings.get('ai',True),settings.get('model','qwen3.5:2b'),alive)
             if not alive():raise InterruptedError('cancelled')
             if intent.action=='clarify':return intent,engine,[],[]
             if intent.action!='mix':return intent,engine,[],[]
-            affinity=self.memory.artist_affinity(source)
+            def affinities():
+                affinity=self.memory.artist_affinity(source)
+                if taste:
+                    weights={}
+                    for item in favorites:
+                        artist=item.get('artist','').casefold().strip()
+                        if artist:weights[artist]=min(8,weights.get(artist,0)+3)
+                    for artist,weight in weights.items():affinity[artist]=affinity.get(artist,0)+weight
+                hidden={name.casefold().strip() for name in self.profile_preferences.state(source)['hidden']}
+                return {name:weight for name,weight in affinity.items() if name not in hidden}
+            affinity=affinities()
             # Late catalogue results remain in the single-flight cache. Keep
             # waiting in this worker, with cancellation, rather than asking the
             # listener to retype the wish or rerunning the language model.
             for attempt in range(3):
+                had_anchors=any(weight>0 for weight in affinity.values())
                 values,recent,warnings=self.catalog.collect(source,intent,affinity,alive,progress)
                 if not alive():raise InterruptedError('cancelled')
                 resolved=next((v.get('_requested_artist') for v in values if v.get('_requested_artist')),None)
                 if resolved:intent=replace(intent,artists=(resolved,),mode='artist')
                 self.memory.import_recent(source,recent)
-                profile=self.memory.profile(source);affinity=self.memory.artist_affinity(source)
+                profile=self.memory.profile(source);affinity=affinities()
+                if taste and attempt==0 and not had_anchors and any(weight>0 for weight in affinity.values()):
+                    continue
+                if taste:
+                    heard=[item for item in profile.values() if item.get('listen',0)>0 or item.get('vote',0)>0]
+                    values=[*values,*favorites,*heard]
                 continuing_artist=bool(intent.mode=='artist' and previous and previous.mode=='artist' and intent.artists==previous.artists)
                 exclude=previous_played if intent.mode not in ('artist','lookup') or continuing_artist else set()
+                values=self.allowed(source,values)
                 selected=rank(values,source,intent,profile,affinity,exclude,seed=str(generation)+prompt)
                 if not selected and exclude:
                     current=self.music.book.current(source) or {}
@@ -130,7 +172,8 @@ class DJService:
             self.phase='clarify';self.intro=intent.question;self.understood=''
             self.changed();return False
         if intent.action!='mix':self.command(intent.action);return False
-        self.understood=summary(intent)
+        taste=intent.mode=='taste'
+        self.understood='' if taste else summary(intent)
         if not items:
             self.phase='empty'
             self.error=text('No matching playable tracks were found. Try a different wish or connect your library.',
@@ -139,6 +182,8 @@ class DJService:
                 'Источник ещё отвечает. Сохраняю результаты в кэш — повтори пожелание чуть позже.')
             elif intent.instrumental is True:self.error=text('No clearly labelled instrumental versions were found. Try an artist or genre.',
                 'Не нашлись явно обозначенные инструментальные версии. Попробуй указать исполнителя или жанр.')
+            elif taste:self.error=text('Listen to some music or add tracks to Favourites to give your mix a starting point.',
+                'Послушай немного музыки или добавь треки в избранное, чтобы было из чего собрать подборку.')
             self.changed();return False
         if not self.music.play_dj(items):
             self.phase='error';self.error=text('The queue is full. Free a little space for the DJ.',
@@ -146,21 +191,107 @@ class DJService:
         self.intents[source]=intent
         self.items=items;self.played={v['uri'] for v in items};self.source=source;self.session=True
         self.refill_after=time.monotonic()+15;self.phase='playing'
-        self.intro=reply(intent,items,NAMES[source])
-        if self.memory.settings.get('voice') and ready('voice',self.language):
+        self.intro=text('A mix shaped by what you listen to and save. Use the reactions to tune the next one.',
+            'Подборка по тому, что ты слушаешь и сохраняешь. Реакции помогут точнее собрать следующую.') if taste else reply(intent,items,NAMES[source])
+        if not taste and self.memory.settings.get('voice') and ready('voice',self.language):
             self.voice.launch('speak',self.language,spoken_reply(intent,items,self.language))
         self.changed();return False
 
     def state(self):
         value=snapshot(self.host);source=self.host.source
-        if value.get('kind')=='episode':
+        if value.get('kind')=='episode' or source=='vk-music':
             return {**value,'valid':False}
-        if not value.get('uri') and value.get('id'):
+        if not value.get('uri') and value.get('id') and source in ('spotify','apple-music','youtube','yandex-music'):
             ident=str(value['id'])
             prefix={'spotify':'spotify:track:','apple-music':'apple:'+('library-songs:' if ident.startswith('i.') else 'songs:'),
                     'youtube':'youtube:','yandex-music':'yandex:track:'}[source]
             value['uri']=prefix+ident
+        current=self.music.book.current(source)
+        if current and matches(current,value):
+            value['genres']=genre_labels(current)
+        value.update(image=self.host.art_url or '',album=self.host.album.get_text())
         return value
+
+    def allowed(self,source,values):
+        hidden={name.casefold().strip() for name in self.profile_preferences.state(source)['hidden']}
+        return [item for item in values if item.get('artist','').casefold().strip() not in hidden]
+
+    def prepare_discoveries(self,refresh=False):
+        source=self.host.source
+        if source=='vk-music' or self.closed or self.discovery_busy:return
+        affinity=self.memory.artist_affinity(source)
+        favorites=tuple(self.music.favorites.items.values())
+        for item in favorites:
+            if item.get('source')==source:
+                artist=item.get('artist','').casefold().strip()
+                if artist:affinity[artist]=affinity.get(artist,0)+3
+        hidden={name.casefold().strip() for name in self.profile_preferences.state(source)['hidden']}
+        affinity={name:weight for name,weight in affinity.items() if weight>0 and name not in hidden}
+        key=(source,tuple((name,round(weight,1)) for name,weight in sorted(affinity.items())),tuple(sorted(hidden)))
+        if not refresh and key==self.discovery_key:return
+        self.discovery_key=key;self.discovery_busy=True;self.discovery_error=''
+        profile=self.memory.profile(source)
+        exclude={item['uri'] for item in favorites if item.get('source')==source}
+        exclude.update(item.get('uri','') for item in profile.values() if item.get('listen',0)>0)
+        alive=lambda:not self.closed and self.host.source==source
+        def build():
+            if not affinity:return []
+            values,_,warnings=self.catalog.collect(source,Intent(mode='taste'),affinity,alive)
+            if not values and 'pending' in warnings:
+                values,_,_=self.catalog.collect(source,Intent(mode='taste'),affinity,alive)
+            # Only service-grounded neighbours qualify as new discoveries.
+            values=[item for item in values if item.get('_dj_related')]
+            return rank(self.allowed(source,values),source,Intent(mode='taste',familiarity=.2),
+                        profile,affinity,exclude,limit=6,seed=str(time.time()))
+        def complete(result):
+            if self.closed:return False
+            self.discovery_busy=False
+            if self.host.source==source and self.discovery_key==key:
+                try:self.discoveries=result.result()
+                except Exception:
+                    self.discoveries=[];self.discovery_error=text('The source could not return discoveries. Try again.',
+                        'Источник не вернул открытия. Попробуй ещё раз.')
+            else:self.discoveries=[];self.discovery_key=None
+            self.changed()
+            if self.host.source!=source and not self.closed:self.prepare_discoveries()
+            return False
+        future=self.pool.submit(build)
+        future.add_done_callback(lambda result:GLib.idle_add(complete,result))
+        self.changed()
+
+    def remember_position(self):
+        if self.music.loading or not self.host.playing:return
+        state=self.state()
+        item=track(dict(state,duration_ms=round(state.get('duration',0)*1000)),self.host.source)
+        if not item or not state.get('valid') or item['kind']=='episode':return
+        position=state.get('position',0)
+        if position<2 or position>=item['duration_ms']/1000-2:return
+        queue=[]
+        if self.music.book.active==self.host.source:
+            current=self.music.book.current(self.host.source)
+            if current and matches(current,state):
+                item={**current,'image':item['image'] or current.get('image','')}
+            queue=[item,*[v for _,v in self.music.book.upcoming(self.host.source)]][:100]
+        self.profile_preferences.update(self.host.source,resume={'track':item,'position':position,'queue':queue})
+
+    def resume_listening(self):
+        source=self.host.source
+        bookmark=self.profile_preferences.state(source)['resume']
+        if not bookmark or self.closed or self.resume_timer:return
+        item=bookmark['track']
+        if matches(item,self.state()):
+            if not self.host.playing:self.host.on_action(None,'toggle')
+            return
+        self.music.play_now(item,context=bookmark['queue'] or None)
+        generation=self.music.play_generation;deadline=time.monotonic()+25
+        def seek():
+            if (self.closed or self.host.source!=source or self.music.play_generation!=generation
+                    or time.monotonic()>deadline or self.music.error):
+                self.resume_timer=0;return False
+            if self.music.loading or not matches(item,self.state()):return True
+            self.host.seek_to(bookmark['position'])
+            self.resume_timer=0;return False
+        self.resume_timer=GLib.timeout_add(200,seek)
 
     def feedback(self,vote):
         current=self.state()
@@ -192,6 +323,7 @@ class DJService:
 
     def switch_source(self):
         previous=self.source;self.cancel();self.session=False;self.items=[];self.intro=''
+        self.discoveries=[];self.discovery_key=None
         self.source=self.host.source;self.phase='welcome';self.music.clear_dj(previous);self.changed()
 
     def play_item(self,item):
@@ -202,7 +334,8 @@ class DJService:
         self.music.play_dj([item]);self.session=True;self.source=source;self.changed()
 
     def forget(self):
-        self.memory.clear();self.catalog.cache.clear();self.intro=text('A fresh start. Tell me what you would like to hear.',
+        self.memory.clear();self.profile_preferences.clear_daily_mixes();self.catalog.cache.clear();self.discoveries=[];self.discovery_key=None
+        self.intro=text('A fresh start. Tell me what you would like to hear.',
             'Начнём с чистого листа. Расскажи, что хочется послушать.');self.changed()
 
     def poll(self):
@@ -214,6 +347,8 @@ class DJService:
         if self.memory.settings.get('enabled'):
             try:self.memory.observe(self.host.source,self.state(),now)
             except (AttributeError,ValueError,KeyError):pass
+            if now-self.bookmark_at>5:
+                self.bookmark_at=now;self.remember_position()
         if self.memory.dirty and not self.save_busy and now-self.last_save>3:
             self.save_busy=True;self.last_save=now;future=self.save_pool.submit(self.memory.save)
             future.add_done_callback(lambda result:GLib.idle_add(self.saved,result))
@@ -237,13 +372,14 @@ class DJService:
 
     def refill(self):
         intent=self.intents.get(self.source)
-        if intent is None:return
+        if intent is None or intent.mode=='taste':return
         source=self.source;generation=self.generation;cancelled=self.cancelled;exclude=set(self.played)
         self.busy=self.refilling=True;self.refill_after=time.monotonic()+60
         alive=lambda:not self.closed and not cancelled.is_set() and source==self.host.source
         def build():
             affinity=self.memory.artist_affinity(source)
             values,_,_=self.catalog.collect(source,intent,affinity,alive)
+            values=self.allowed(source,values)
             selected=rank(values,source,intent,self.memory.profile(source),affinity,exclude,seed=str(time.time()))
             if not selected and intent.mode=='artist':
                 current=self.music.book.current(source) or {}
@@ -314,6 +450,8 @@ class DJService:
 
     def close(self):
         if self.closed:return
+        self.remember_position()
+        if self.resume_timer:GLib.source_remove(self.resume_timer);self.resume_timer=0
         self.closed=True;self.cancel();self.setup_stop.set();self.voice.close();self.brain.close();self.catalog.close()
         GLib.source_remove(self.timer)
         try:self.memory.save()

@@ -31,7 +31,8 @@ class Artwork:
                 return path.as_uri()
         return ''
 
-    def load(self, widget, url, size, radius=8, preserve=False, on_loaded=None, high_quality=False, keep_aspect=False):
+    def load(self, widget, url, size, radius=8, preserve=False, on_loaded=None, high_quality=False,
+             keep_aspect=False, *, resolve_url=None):
         existing = widget.get_pixbuf() if preserve else None
         widget.set_size_request(size, size)
         token = (url, size, radius) + (('original-v1',) if high_quality else ())
@@ -40,6 +41,7 @@ class Artwork:
         if '/image/ab67616d' in str(url) and still_candidates(url)[0]!=url:
             token+=('spotify-original-v2',)
         if keep_aspect:token+=('aspect-v1',)
+        if resolve_url is not None:token+=('resolved-url-v1',)
         widget._art_token = token
         if not getattr(widget, '_art_destroy_connected', False):
             widget.connect('destroy', lambda target: setattr(target, '_art_token', None))
@@ -56,9 +58,9 @@ class Artwork:
                 str(self.placeholder), size, size, True)
         widget.set_from_pixbuf(existing.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
                                if existing else self.placeholders[size])
-        self.pool.submit(self._fetch, widget, token, on_loaded)
+        self.pool.submit(self._fetch, widget, token, on_loaded, resolve_url)
 
-    def _fetch(self, widget, token, on_loaded):
+    def _fetch(self, widget, token, on_loaded, resolve_url=None):
         if getattr(widget, '_art_token', None) != token:
             return
         url, size, radius = token[:3]
@@ -66,6 +68,10 @@ class Artwork:
         path = self.folder / name
         try:
             if not path.exists() or time.time() - path.stat().st_mtime > 86400:
+                if resolve_url is not None:
+                    url = resolve_url(url)
+                    if not url:
+                        return
                 if url.startswith('https://'):
                     source = None
                     candidates = still_candidates(url, max(1200, size*2)) if ('original-v1' in token or 'spotify-original-v2' in token) else [url]

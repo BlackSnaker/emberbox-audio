@@ -4,32 +4,7 @@ from youtube_audio import YouTubeAudio
 from local_library import audio_path
 
 
-class LocalAudio(YouTubeAudio):
-    client_name='Emberbox Local Music'
-    source_name='Local music / Локальная музыка'
-    media_tags=False
-
-    def __init__(self,changed,library):
-        super().__init__(changed,persistent=False)
-        self.library=library
-
-    def player_options(self):
-        return dict(ytdl=False,load_scripts=False,demuxer_lavf_o='protocol_whitelist=file')
-
-    def media_url(self,item):
-        return str(audio_path(self.library.get(item['id'])['path']))
-
-    def play(self,item,queue=None,start=0):
-        if self.closed or not self.enabled:return
-        try:
-            value=self.library.get(item['id'])
-            value['duration']=value.get('duration_ms',0)/1000
-            super().play(value,queue or [value],start)
-        except (OSError,ValueError,KeyError) as error:
-            self.current=dict(item);self.position=0;self.duration=0
-            if self.mpv:self.mpv.command_async('stop')
-            self._failure(str(error))
-
+class NativeLibraryAudio(YouTubeAudio):
     @property
     def connected(self):return True
 
@@ -57,3 +32,30 @@ class LocalAudio(YouTubeAudio):
 
     def restart(self):
         if self.current:self.play(self.current,start=self.position)
+
+
+class LocalAudio(NativeLibraryAudio):
+    client_name='Emberbox Local Music'
+    source_name='Local music / Локальная музыка'
+    media_tags=False
+
+    def __init__(self,changed,library):
+        super().__init__(changed,persistent=False)
+        self.library=library
+
+    def player_options(self):
+        return dict(ytdl=False,load_scripts=False,demuxer_lavf_o='protocol_whitelist=file')
+
+    def media_url(self,item):
+        return str(audio_path(self.library.get(item['id'])['path']))
+
+    def play(self,item,queue=None,start=0):
+        if self.closed or not self.enabled:return
+        try:
+            value=self.library.get(item['id'])
+            value['duration']=value.get('duration_ms',0)/1000
+            super().play(value,queue or [value],start)
+        except (OSError,ValueError,KeyError) as error:
+            self.current=dict(item);self.position=0;self.duration=0
+            if self.mpv:self.mpv.command_async('stop')
+            self._failure(str(error))

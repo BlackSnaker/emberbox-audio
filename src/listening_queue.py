@@ -4,9 +4,16 @@ import re
 import uuid
 from pathlib import Path
 
-SOURCES=('spotify','apple-music','youtube','yandex-music','local')
+SOURCES=('spotify','apple-music','youtube','yandex-music','local','soundcloud')
 LIMIT=200
 HISTORY=20
+
+
+def genre_labels(value):
+    raw = value.get('genres')
+    if not isinstance(raw, (tuple, list)):
+        raw = [value.get('genre')]
+    return [label.strip()[:100] for label in raw[:12] if isinstance(label, str) and label.strip()]
 
 
 def track(value,source):
@@ -17,6 +24,7 @@ def track(value,source):
            re.fullmatch(r'apple:(library-songs|songs):[\w.-]{1,200}',uri) if source=='apple-music' else
            re.fullmatch(r'youtube:[A-Za-z0-9_-]{11}',uri) if source=='youtube' else
            re.fullmatch(r'local:track:[0-9a-f]{64}',uri) if source=='local' else
+           re.fullmatch(r'soundcloud:track:[0-9]{1,20}',uri) if source=='soundcloud' else
            re.fullmatch(r'yandex:track:\d{1,20}',uri))
     if not valid or not result['title'] or value.get('playable') is False:return None
     playlist=value.get('playlistId')
@@ -24,6 +32,7 @@ def track(value,source):
         result['playlistId']=playlist
     context=value.get('flow_playlist')
     if isinstance(context,str) and re.fullmatch('[0-9a-f]{64}',context):result['flow_playlist']=context
+    if genres:=genre_labels(value):result['genres']=genres
     result['source']=source;result['id']=uri.rsplit(':',1)[-1]
     if source=='spotify':
         result['kind']=uri.split(':')[1]
@@ -32,6 +41,11 @@ def track(value,source):
         result['kind']=uri.split(':')[1]
         catalog=str(value.get('catalogId') or '')
         if re.fullmatch(r'\d{1,20}',catalog):result['catalogId']=catalog
+    if source=='soundcloud':
+        from soundcloud import profile_url, public_url
+        result['url']=public_url(result['url'])
+        if not result['url']:return None
+        result['artistUrl']=profile_url(str(value.get('artistUrl') or ''),result['url'])
     if source=='youtube':result['url']='https://www.youtube.com/watch?v='+result['id']
     try:result['duration_ms']=max(0,min(86400000,int(value.get('duration_ms') or 0)))
     except (ValueError,TypeError,OverflowError):result['duration_ms']=0
@@ -54,7 +68,8 @@ def matches(item,snapshot):
 class QueueBook:
     def __init__(self,path):
         self.path=Path(path) if path is not None else None
-        self.queues={s:[] for s in SOURCES}
+        # The browser-only source has an empty queue view; it never stores playable entries.
+        self.queues={s:[] for s in (*SOURCES, 'vk-music')}
         self.indices={s:-1 for s in self.queues}
         self.active=None;self.revision=0
         if self.path is None:return
