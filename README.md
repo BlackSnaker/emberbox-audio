@@ -6,13 +6,19 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-## SoundCloud joins Ember · Development preview
+<a id="release-candidate-1-0-5"></a>
 
-![Ember and SoundCloud emblems](assets/updates/soundcloud-development.svg)
+## December 10, 2026 · Ember 1.0.5-rc.1 · On your frequency
 
-Discover public tracks, mixes and artist pages from the SoundCloud source. To use your account, choose **Settings → Accounts & sign-in → Sign in to SoundCloud**. The official player opens in its own Ember window. Go+ playback quality follows the subscription, track and settings in that player.
+<a href="https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.5-rc.1"><img src="https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.5-rc.1/assets/profile/daily-for-you.jpg" width="360" alt="Amber and magenta light through sculpted glass on the For you cover"></a>
 
-[Explore the development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x)
+The new **Linux release candidate** helps you find something fresh when your usual playlists are on repeat.
+
+- **Daily mix.** Open the For you card in Collection or in your profile. Ember picks tracks from familiar and neighbouring genres and skips songs already offered that day when you refresh.
+- **A living profile and Your Month.** Resume listening, choose a mood or revisit the artists and tracks that shaped your month. The card lighting follows the system animation preference.
+- **More to explore.** In-app SoundCloud search and sign-in, expandable Apple Music artist biographies, the Smoked Glass theme and a Vinyl Room showroom.
+
+[**Download the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.5-rc.1) · [Stable Ember 1.0.4](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.4) · [По-русски](README.ru.md#release-candidate-1-0-5)
 
 <a id="local-music-1-0-4"></a>
 
