@@ -2,6 +2,14 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.5 — 2026-12-11 · Make it your mix
+
+- Smart Import turns a track list or description into a playlist, automatically selects Apple Music recordings and saves the result in Ember.
+- A unified playlist gallery with filters, full-size covers, For you and Make your own playlist cards.
+- Daily mixes, a listening profile, Your Month, SoundCloud, Smoked Glass and the Vinyl Room showroom.
+- Smoother synced lyrics and a source menu sized to its contents.
+- [Release notes and installation](docs/releases/1.0.5.md)
+
 ## 1.0.4 — 2026-12-06 · Your music, close by
 
 - Local files and folders with search, albums, queues, favourites, reactive tubes and the Vinyl Room.

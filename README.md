@@ -6,13 +6,20 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-## SoundCloud joins Ember · Development preview
+<a id="release-candidate-1-0-5"></a>
+<a id="ember-1-0-5"></a>
 
-![Ember and SoundCloud emblems](assets/updates/soundcloud-development.svg)
+## December 11, 2026 · Ember 1.0.5 · Make it your mix
 
-Discover public tracks, mixes and artist pages from the SoundCloud source. To use your account, choose **Settings → Accounts & sign-in → Sign in to SoundCloud**. The official player opens in its own Ember window. Go+ playback quality follows the subscription, track and settings in that player.
+[![Amber waveform, glass playlists and the Ember 1.0.5 analog console](assets/updates/2026-12-11-ember-1.0.5.png)](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.5)
 
-[Explore the development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x)
+**Stable release for Linux.** Paste a list of tracks or describe the music you want to hear. Ember finds recordings, assembles the playlist and gives it a place in your collection.
+
+- **Smart Import.** Open **Make your own playlist** in Picks. Find tracks in Apple Music, automatically include the best matches, save in Ember or export to Apple Music. Text descriptions use an optional local model.
+- **Daily mix and listening profile.** Find music in related genres and revisit discoveries and favourite artists in **Your Month**.
+- **Glass, light and music.** Full-size playlist artwork, softly animated cards, smoother synced lyrics, a compact source menu and new SoundCloud features.
+
+[**Download Ember 1.0.5 →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.5) · [Release notes and installation](docs/releases/1.0.5.md) · [Русский](README.ru.md#ember-1-0-5)
 
 <a id="local-music-1-0-4"></a>
 
