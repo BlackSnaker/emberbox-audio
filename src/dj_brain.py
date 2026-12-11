@@ -74,7 +74,7 @@ class LocalBrain:
         helper=Path(__file__).with_name('dj_model_client.py')
         process=subprocess.Popen([os.sys.executable,'-I',str(helper)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL)
-        raw=json.dumps({'url':url,'data':data,'token':token}).encode();deadline=time.monotonic()+max(.05,budget)
+        raw=json.dumps({'url':url,'data':data,'token':token,'timeout':min(90,max(12,budget+1))}).encode();deadline=time.monotonic()+max(.05,budget)
         first=True
         try:
             while time.monotonic()<deadline:

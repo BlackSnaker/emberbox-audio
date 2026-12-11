@@ -26,10 +26,11 @@ const viewData={
   'featured-albums':[album(461)],'compilation-albums':[album(457)],
   'appears-on-albums':[release(462,{artistName:'A source-confirmed collaboration'})]
 };
-const music={isAuthorized:true,bitrate:256,storefrontId:'us',api:{music:async(path,query)=>{
-  requests.push({path,query});let response;
+const music={isAuthorized:true,bitrate:256,storefrontId:'us',api:{music:async(path,query,options)=>{
+  requests.push({path,query,options});let response;
   if(path.endsWith('/search'))response={results:{artists:{data:djMode?
     [{...artist(100),attributes:{...artist(100).attributes,name:'Daft Punk',genreNames:['Electronic']}},artist(101)]:[artist(100),artist(101)]}}};
+  else if(path==='/v1/me/library/playlists')response={data:[{id:'p.fixture',type:'library-playlists',privateToken:'NEVER_EXPORT'}]};
   else if(/\/songs\/[^/]+\/catalog$/.test(path)||/\/songs\/\d+$/.test(path))response={data:[song(123)]};
   else if(/\/artists\/\d+\/albums$/.test(path)){
     if(failCatalogue)throw Error('Fixture network error');
@@ -193,6 +194,18 @@ const section=(result,id)=>result.sections.find(s=>s.id===id);
     await assert.rejects(call('artist',{id}));await assert.rejects(call('release',{id}));
   }
   await assert.rejects(call('artistSection',{id:'100',section:'account'}));
+  result=await call('smartImport',{action:'lookup',id:'123'});
+  assert.equal(result.items[0].uri,'apple:songs:123');
+  assert.equal(requests.at(-1).path,'/v1/catalog/us/songs/123');
+  await assert.rejects(call('smartImport',{action:'create',name:'Test',ids:['../account']}));
+  result=await call('smartImport',{action:'create',name:'Evening',description:'Original fixture',ids:['125','123']});
+  assert.equal(result.id,'p.fixture');assert.equal(Object.keys(result).length,1);
+  assert.equal(requests.at(-1).options.fetchOptions.method,'POST');
+  assert.deepEqual(JSON.parse(requests.at(-1).options.fetchOptions.body),{
+    attributes:{name:'Evening',description:'Original fixture',isPublic:false},
+    relationships:{tracks:{data:[{id:'125',type:'songs'},{id:'123',type:'songs'}]}}
+  });
+
   djMode=true;
   const beforeDJ=requests.length;
   result=await call('artistSection',{name:'daft punk',section:'dj-similar'});

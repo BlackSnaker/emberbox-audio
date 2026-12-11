@@ -11,7 +11,8 @@ def request(value):
     headers={'Content-Type':'application/json'}
     if value.get('token'):headers['Authorization']='Bearer '+str(value['token'])
     req=urllib.request.Request(url,data=json.dumps(value['data']).encode(),headers=headers)
-    with urllib.request.urlopen(req,timeout=12) as response:raw=response.read(500001)
+    timeout=max(1,min(90,float(value.get('timeout',12))))
+    with urllib.request.urlopen(req,timeout=timeout) as response:raw=response.read(500001)
     if len(raw)>500000:raise ValueError('Model response too large')
     return json.loads(raw)
 

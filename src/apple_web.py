@@ -14,7 +14,7 @@ from source_picker import text
 from gui_session import systemd_environment
 
 ENGINE_CONFIG = CONFIG_DIR/'apple-engine.json'
-ADAPTER_VERSION = 38
+ADAPTER_VERSION = 39
 
 
 class AppleWeb:
@@ -22,7 +22,8 @@ class AppleWeb:
     def __init__(self, changed):
         self.changed = changed
         self.bridge = AppleBridge(getattr(self,'socket_filename','apple-player.sock'),
-            ('status','browse','tracks','search','play','transport','seek','show','hide','enable','artist','artistSection','release','flow','spatial','favorite','credits')+getattr(self,'extra_methods',()),
+            ('status','browse','tracks','search','play','transport','seek','show','hide','enable','artist','artistSection','release','flow','spatial','favorite','credits')+
+            (('smartImport',) if type(self) is AppleWeb else ())+getattr(self,'extra_methods',()),
             on_connection=lambda:GLib.idle_add(self._connection_changed))
         self.pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix='apple-player')
         self.state = {}

@@ -128,7 +128,7 @@ def queue_greeting():
 
 
 class LibraryView(Gtk.Box):
-    def __init__(self,service,artwork,accounts,open_artist=None,open_album=None, *, open_daily_mix=None):
+    def __init__(self,service,artwork,accounts,open_artist=None,open_album=None, *, open_daily_mix=None, open_smart_import=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=13)
         self.service,self.artwork,self.accounts=service,artwork,accounts
         self.open_artist,self.open_album=open_artist,open_album
@@ -173,6 +173,11 @@ class LibraryView(Gtk.Box):
         self.spinner=Gtk.Spinner();filters.pack_start(self.spinner,False,False,0)
         self.refresh_button=button('↻',lambda:self.load(refresh=True),accessible=text('Refresh collection','Обновить коллекцию'))
         filters.pack_end(self.refresh_button,False,False,0);self.pack_start(filters,False,False,0)
+        self.smart_import_button=None
+        if open_smart_import:
+            self.smart_import_button=button(text('Import text','Импорт текста'),open_smart_import,'stage-quiet')
+            self.smart_import_button.set_no_show_all(True)
+            filters.pack_end(self.smart_import_button,False,False,0)
         self.context=Gtk.Box(spacing=9);self.context.set_no_show_all(True)
         self.back_button=button('‹ '+text('Collections','Коллекции'),self.back)
         self.play_all_button=button('▶ '+text('Play','Слушать'),lambda:self.service.play_all(self.songs()),'stage-add')
@@ -467,6 +472,7 @@ class LibraryView(Gtk.Box):
         self.close_editor(render=False)
         self.daily_mix_button=None
         self.hero.show();self.filters.show()
+        if self.smart_import_button:self.smart_import_button.set_visible(not self.selected)
         if self.category=='favorites':self.render_favorites();return
         self.favorite_tables=[];self.source_badge.set_text(NAMES[self.source].upper())
         vk=self.source=='vk-music'

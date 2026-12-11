@@ -11,7 +11,7 @@ const {FlowDecks}=require('./flow.cjs');let flow=null;
 const {SpatialPlayback}=require('./spatial.cjs');let spatial=null;
 const yandex = process.env.EMBERBOX_WEB_SERVICE === 'yandex';
 const spotify = process.env.EMBERBOX_WEB_SERVICE === 'spotify';
-const integrationVersion = yandex?7:spotify?7:38;
+const integrationVersion = yandex?7:spotify?7:39;
 const service = yandex ? {title:'Yandex Music',origin:'https://music.yandex.ru/',
   url:'https://music.yandex.ru/',command:'emberboxYandexCommand',page:'yandex.js',error:'YANDEX_REQUEST_FAILED'} :
   spotify ? {title:'Spotify',origin:'https://open.spotify.com/',url:'https://open.spotify.com/',
@@ -19,7 +19,7 @@ const service = yandex ? {title:'Yandex Music',origin:'https://music.yandex.ru/'
   {title:'Apple Music',origin:'https://music.apple.com/',url:'https://music.apple.com/us/new',
    command:'emberboxAppleCommand',page:'page.js',error:'APPLE_REQUEST_FAILED'};
 const methods = ['status','browse','tracks','search','play','transport','seek','artist','artistSection','release','favorite',
-  ...(yandex?['wave','feedback']:spotify?[]:['credits'])];
+  ...(yandex?['wave','feedback']:spotify?[]:['credits','smartImport'])];
 const pageCommand = fs.readFileSync(path.join(__dirname,'favorite_dom.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,service.page),'utf8');
 let enabled = false;
 const profile = process.env.EMBERBOX_APPLE_PROFILE;

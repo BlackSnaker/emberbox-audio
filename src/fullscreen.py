@@ -31,6 +31,7 @@ from dj_service import DJService
 from dj_view import DJView,CSS as DJ_CSS
 from profile_view import ProfileView,CSS as PROFILE_CSS
 from daily_mix_view import DailyMixView,CSS as DAILY_MIX_CSS
+from smart_import_view import SmartImportView,CSS as SMART_IMPORT_CSS
 from flow_control import FlowControl,CSS as FLOW_CSS
 from cover_change import CoverChange
 from cover_pause import CoverPause
@@ -216,7 +217,7 @@ class FullscreenPlayer:
         self.window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         self.window.connect('delete-event',lambda *_args:(self.dismiss(),True)[1])
         self.window.connect('key-press-event',self.on_key)
-        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS+PROFILE_CSS+DAILY_MIX_CSS)
+        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS+PROFILE_CSS+DAILY_MIX_CSS+SMART_IMPORT_CSS)
         Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+5)
         self.provider=provider
         self.glass_provider=Gtk.CssProvider();self.glass_provider.load_from_data(GLASS_CSS+ARTIST_GLASS_CSS)
@@ -369,7 +370,7 @@ class FullscreenPlayer:
         self.pages.set_transition_type(Gtk.StackTransitionType.NONE)
         self.pages.add_named(self.body,'playing')
         self.library_view=LibraryView(self.music,self.artwork,self.open_accounts,self.open_artist,self.show_album,
-                                     open_daily_mix=self.open_daily_mix)
+                                     open_daily_mix=self.open_daily_mix,open_smart_import=lambda:self.show_page('smart-import'))
         self.album_shelf=AlbumRoom(self.music,self.artwork,self.show_album)
         self.queue_view=QueueView(self.music,self.artwork,self.open_artist)
         self.pages.add_named(self.library_view,'library');self.pages.add_named(self.queue_view,'queue')
@@ -386,6 +387,8 @@ class FullscreenPlayer:
         self.daily_return='profile'
         self.daily_mix=DailyMixView(self.dj,self.artwork,lambda:self.show_page(self.daily_return),self.open_artist)
         self.pages.add_named(self.daily_mix,'daily-mix')
+        self.smart_import=SmartImportView(self.music,self.artwork,self.dj.brain,lambda:self.show_page('library'))
+        self.pages.add_named(self.smart_import,'smart-import')
         self.karaoke=KaraokeView(self);self.pages.add_named(self.karaoke,'karaoke')
         self.mashups=MashupView(self);self.pages.add_named(self.mashups,'mashup')
         self.pages.set_visible_child_name('playing')
@@ -562,6 +565,7 @@ class FullscreenPlayer:
             self.music_changed();return
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
         self.album_shelf.deactivate()
+        if self.page=='smart-import':self.smart_import.cancel()
         if self.page=='dj':self.dj_view.deactivate()
         if self.page=='profile':self.profile.deactivate()
         if self.page=='karaoke':self.karaoke.deactivate()
@@ -581,6 +585,7 @@ class FullscreenPlayer:
         elif page=='dj':self.dj_view.activate()
         elif page=='profile':self.profile.activate()
         elif page=='daily-mix':self.daily_mix.prepare()
+        elif page=='smart-import':self.smart_import.activate()
         elif page=='podcasts':self.podcasts.activate()
         elif page=='karaoke':self.track=None;self.karaoke.activate()
         elif page=='mashup':self.mashups.activate()
@@ -710,6 +715,7 @@ class FullscreenPlayer:
         self.suspend_desktop_visuals(False)
         self.library_view.deactivate();self.queue_view.deactivate();self.artist_view.deactivate()
         self.album_shelf.deactivate()
+        self.smart_import.cancel()
         self.karaoke.deactivate();self.dj_view.deactivate();self.mashups.deactivate();self.profile.deactivate()
         self.track=None
         self.lyrics.set_track('','')
@@ -814,7 +820,7 @@ class FullscreenPlayer:
         self.cover_change.close()
         self.cover_pause.close()
         self.library_view.close();self.queue_view.close();self.artist_view.close();self.music_unsubscribe()
-        self.daily_mix.close();self.karaoke.close();self.dj_view.close();self.dj.close();self.mashups.close();self.podcasts.close()
+        self.smart_import.close();self.daily_mix.close();self.karaoke.close();self.dj_view.close();self.dj.close();self.mashups.close();self.podcasts.close()
         if self.owns_music:self.music.close()
         self.lyrics.close()
         self.motion_lookup.close()
@@ -1176,6 +1182,12 @@ class FullscreenPlayer:
         if self.page=='library':self.library_view.update_playback()
         if self.page=='artist' and self.artist_view.source!=h.source:self.artist_view.activate()
         if self.page=='artist':self.artist_view.update_playback()
+        if self.page=='smart-import':
+            eligible=self.smart_import.supports_source()
+            if eligible!=getattr(self.smart_import,'source_eligible',None):
+                self.smart_import.source_eligible=eligible
+                if not eligible:self.smart_import.cancel()
+                self.smart_import.activate()
         if self.page=='daily-mix' and self.daily_mix.mix.source!=h.source:self.daily_mix.prepare()
         if self.page=='profile' and self.profile.signature[0]!=h.source:self.profile.refresh()
         if self.page=='queue':self.queue_view.render()

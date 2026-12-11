@@ -408,6 +408,30 @@ async function emberboxAppleCommand(request) {
     const tracks=resource.relationships?.tracks||await readTracks(0);
     return {release:item(resource),...page(tracks)};
   }
+  if (request.method === 'smartImport') {
+    if (params.action==='lookup') {
+      if (!/^\d{1,20}$/.test(id)) throw Error('INVALID_ARGUMENTS');
+      const resource=(await api(`/v1/catalog/${storefront()}/songs/${id}`)).data?.[0];
+      return {items:resource?.type==='songs' && String(resource.id)===id?[item(resource)]:[]};
+    }
+    const name=typeof params.name==='string'?params.name.trim():'';
+    const description=typeof params.description==='string'?params.description.trim():'';
+    if (params.action!=='create' || !name || [...name].length>180 || [...description].length>180 ||
+        !Array.isArray(params.ids) || params.ids.length<1 || params.ids.length>32 ||
+        !params.ids.every(value=>typeof value==='string' && /^\d{1,20}$/.test(value)) ||
+        typeof music.api.music!=='function') throw Error('INVALID_ARGUMENTS');
+    const body=JSON.stringify({
+      attributes:{name,description,isPublic:false},
+      relationships:{tracks:{data:params.ids.map(id=>({id,type:'songs'}))}}
+    });
+    const options={method:'POST',headers:{'Content-Type':'application/json'},body};
+    const response=await music.api.music('/v1/me/library/playlists',{}, {...options,fetchOptions:options});
+    const rows=response?.data?.data || response?.data;
+    const created=Array.isArray(rows)?rows[0]:null;
+    if (created?.type!=='library-playlists' || !safeId.test(String(created?.id||'')))
+      throw Error('APPLE_REQUEST_FAILED');
+    return {id:String(created.id)};
+  }
   if (request.method === 'search') {
     const term = String(params.term || '').trim().slice(0,200);
     if (!term) return {items:[], next:null};
