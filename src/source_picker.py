@@ -2,7 +2,7 @@
 import os
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk, Pango
+from gi.repository import GLib, Gtk, Pango
 from glass_menu import GlassPopover
 from sources import VK_SOURCE
 
@@ -103,6 +103,8 @@ class SourcePicker:
             external=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
             self.session_scroll=popup.scroller(external,max_height=120)
             self.external_expander.add(self.session_scroll)
+            self.external_expander.connect('notify::expanded',
+                lambda *_:GLib.idle_add(popup.fit_scroll_body))
             box.pack_start(self.external_expander,False,False,0)
 
         def session_button(title,detail,selected,callback):

@@ -223,12 +223,28 @@ class GlassPopover(Gtk.Window):
         self.body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         self.body.get_style_context().add_class('menu-body')
         self.body.set_size_request(self.menu_width - 2, -1)
+        self.body_scroll = None
         if scroll_body:
-            scroll = self.scroller(self.body)
-            scroll.set_max_content_height(self.height_limit)
-            self.add(scroll)
+            self.body_scroll = self.scroller(self.body)
+            self.body_scroll.set_propagate_natural_height(False)
+            self.body_scroll.set_max_content_height(self.height_limit)
+            self.add(self.body_scroll)
         else:
             self.add(self.body)
+
+    def fit_scroll_body(self):
+        if self._disposed or self.body_scroll is None:
+            return GLib.SOURCE_REMOVE
+        # The scroller's natural size can use the monitor limit as its height.
+        # Measure the actual contents at the menu width before applying the cap.
+        width = self.menu_width - 2
+        _minimum, natural = self.body.get_preferred_height_for_width(width)
+        height = min(natural, self.height_limit)
+        if height > 0 and height != self.body_scroll.get_min_content_height():
+            self.body_scroll.set_min_content_height(height)
+            if self.get_mapped():
+                self.resize(self.get_size().width, height)
+        return GLib.SOURCE_REMOVE
 
     def get_relative_to(self):
         return self._anchor
@@ -517,6 +533,7 @@ class GlassPopover(Gtk.Window):
         Gtk.Window.set_modal(self, self._modal)
         self.get_style_context().remove_class('menu-keyboard')
         self.body.show_all()
+        self.fit_scroll_body()
         _minimum, natural = self.get_preferred_size()
         self.set_default_size(natural.width, natural.height)
         self.set_opacity(0.)

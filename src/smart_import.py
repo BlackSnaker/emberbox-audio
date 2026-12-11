@@ -211,7 +211,9 @@ class Resolver:
         scored.sort(key=lambda entry:-entry[0])
         candidates = [item for _,_,item in scored[:5]]
         exact = bool(scored and scored[0][1] and (len(scored)==1 or scored[0][0]-scored[1][0]>.025))
-        return Match(request,candidates,'exact' if exact else 'review' if candidates else 'missing',0 if exact else -1)
+        if not candidates:
+            return Match(request,[],'missing')
+        return Match(request,candidates,'exact' if exact else 'suggested',0)
 
 
 MODEL_SCHEMA = {'type':'object','additionalProperties':False,'required':['tracks'],

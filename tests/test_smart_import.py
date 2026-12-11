@@ -1,4 +1,4 @@
-"""Smart Import preserves order and never accepts ambiguous catalogue editions."""
+"""Smart Import ranks catalogue recordings and preserves playlist order."""
 import json
 from pathlib import Path
 import sys
@@ -24,17 +24,21 @@ class SmartImportTest(unittest.TestCase):
         self.assertEqual(parse_text('| Track | Artist |\n| --- | --- |\n| Touch | Daft Punk |'),[Request('Touch','Daft Punk')])
         self.assertEqual(parse_text('Artist,Track,Year\nDaft Punk,Touch,2013'),[Request('Touch','Daft Punk',year='2013')])
 
-    def test_duplicates_and_versions_require_review(self):
+    def test_best_match_is_included_and_alternate_versions_remain_available(self):
         repository=Mock()
-        repository.load.return_value={'items':[apple(1),apple(1),apple(2),apple(3,'Touch (Live)')]}
+        repository.load.return_value={'items':[apple(3,'Touch (Live)'),apple(1),apple(1),apple(2)]}
         resolver=Resolver(repository,Mock())
         ambiguous=resolver.resolve(Request('Touch','Daft Punk'))
-        self.assertEqual((ambiguous.state,ambiguous.chosen,len(ambiguous.candidates)),('review',-1,3))
+        self.assertEqual((ambiguous.state,ambiguous.chosen,len(ambiguous.candidates)),('suggested',0,3))
+        self.assertEqual([item['id'] for item in ambiguous.candidates],['1','2','3'])
         resolver.resolve(Request('Touch','Daft Punk'))
         repository.load.assert_called_once()
         exact=resolver.resolve(Request('Touch (Live)','Daft Punk'))
         self.assertEqual(exact.candidates[exact.chosen]['id'],'3')
-        self.assertEqual(resolver.resolve(Request('Touch (Demo)','Daft Punk')).state,'review')
+        closest=resolver.resolve(Request('Touch (Demo)','Daft Punk'))
+        self.assertEqual((closest.state,closest.chosen),('suggested',0))
+        missing=resolver.resolve(Request('Completely different song','Unknown artist'))
+        self.assertEqual((missing.state,missing.chosen,missing.candidates),('missing',-1,[]))
 
     def test_safe_link_lookup_uses_exact_catalogue_id(self):
         lookup=Mock(return_value={'items':[apple(20),apple(19)]})
@@ -55,7 +59,7 @@ class SmartImportTest(unittest.TestCase):
             self.assertNotIn('private',path.read_text())
             self.assertEqual(path.stat().st_mode & 0o777,0o600)
 
-    def test_local_description_outputs_names_for_catalogue_review(self):
+    def test_local_description_outputs_names_for_catalogue_matching(self):
         brain=Mock()
         brain.models.return_value=['example:cloud','qwen3:1.7b']
         brain.generate.return_value={'message':{'content':json.dumps({'tracks':[

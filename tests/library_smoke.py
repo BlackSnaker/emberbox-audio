@@ -579,8 +579,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             view.select('home')
             wait(lambda:view.daily_mix_button is not None and not view.busy)
             daily_card=view.daily_mix_button
-            flow_child=daily_card.get_parent()
-            assert isinstance(flow_child,Gtk.FlowBoxChild) and flow_child.get_index()==0
+            assert view.content.get_children()[0].get_child() is daily_card
             assert daily_card.get_mapped() and text('For you','Для тебя') in list(f.labels(daily_card))
             daily_card.clicked()
             daily=stage.daily_mix

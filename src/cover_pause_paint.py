@@ -21,7 +21,7 @@ def bindings():
         'surface_mark_dirty':(None,p),'surface_destroy':(None,p),
         'save':(None,p),'restore':(None,p),'new_path':(None,p),'new_sub_path':(None,p),
         'arc':(None,p,d,d,d,d,d),'close_path':(None,p),'clip':(None,p),'fill':(None,p),
-        'rectangle':(None,p,d,d,d,d),'set_operator':(None,p,i),'move_to':(None,p,d,d),'line_to':(None,p,d,d),
+        'rectangle':(None,p,d,d,d,d),'curve_to':(None,p,d,d,d,d,d,d),'set_operator':(None,p,i),'move_to':(None,p,d,d),'line_to':(None,p,d,d),
         'translate':(None,p,d,d),'scale':(None,p,d,d),'rotate':(None,p,d),'paint':(None,p),'paint_with_alpha':(None,p,d),
         'set_source_surface':(None,p,p,d,d),'set_source_rgba':(None,p,d,d,d,d),
         'set_source':(None,p,p),'get_source':(p,p),'pattern_set_filter':(None,p,i),'pattern_set_extend':(None,p,i),

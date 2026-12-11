@@ -334,6 +334,10 @@ try:
         settle(.25)
         assert_menu_fits(picker.popover)
         assert_painted(picker.popover)
+        popup=picker.popover
+        collapsed_height=popup.get_allocated_height()
+        _, body_height=popup.body.get_preferred_height_for_width(popup.body.get_allocated_width())
+        assert collapsed_height <= min(body_height,popup.height_limit)+6, (collapsed_height,body_height)
         assert set(picker.service_buttons) == {'spotify', 'apple-music', 'youtube', 'yandex-music', 'vk-music', 'local', 'soundcloud'}
         for button in picker.service_buttons.values():
             assert_reachable(button, picker.popover)
@@ -348,6 +352,10 @@ try:
         assert_reachable(picker.accounts_button, picker.popover)
         adjustment = picker.session_scroll.get_vadjustment()
         assert adjustment.get_upper() > adjustment.get_page_size(), 'Many browser sessions must scroll independently'
+        picker.external_expander.set_expanded(False)
+        wait(lambda: abs(popup.get_allocated_height()-collapsed_height)<=2, 'The source menu did not shrink after collapse')
+        picker.external_expander.set_expanded(True)
+        settle(.25)
         adjustment.set_value(adjustment.get_upper()-adjustment.get_page_size())
         settle(.1)
         picker.session_buttons[-1].clicked()

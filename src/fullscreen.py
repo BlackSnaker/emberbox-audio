@@ -1,6 +1,7 @@
 """An immersive Grunesphism listening room, separate from the desktop widget."""
 import math
 import time
+from bisect import bisect_left
 from functools import lru_cache
 import numpy as np
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
@@ -78,7 +79,9 @@ window.ember-stage.stage-opening { background-color: transparent; }
   background-color: transparent; background-image: none; border: none; box-shadow: none;
   border-radius: 8px; padding: 14px 0; color: #6f7568;
   font-size: 30px; font-weight: bold; letter-spacing: -0.5px;
-  transition-property: color; transition-duration: 420ms;
+  text-shadow: 0 0 20px rgba(250,189,47,0);
+  transition-property: color, text-shadow; transition-duration: 360ms;
+  transition-timing-function: ease-in-out;
 }
 .ember-stage button.stage-line:hover { color: #bdae93; }
 .ember-stage button.stage-line.stage-line-past { color: #929a83; }
@@ -204,7 +207,7 @@ class FullscreenPlayer:
         self.last_position=None;self.anchor=time.monotonic();self.position=0.
         self.levels=[0.]*9;self.velocities=[0.]*9;self.frame_time=None
         self.current_line=-2;self.line_buttons=[];self.line_labels=[];self.lyric_state=None
-        self.scroll_target=None;self.manual_until=0.;self.pending_center=False;self.last_fade=0.
+        self.lyric_scroll_motion=None;self.manual_until=0.;self.pending_center=False;self.snap_lyrics=False;self.last_fade=0.
         self.artwork=Artwork()
         self.lyrics=LyricsClient(self.on_lyrics)
         self.window=Gtk.Window(title='Emberbox Audio · '+text('Listening room','Комната прослушивания'))
@@ -347,6 +350,7 @@ class FullscreenPlayer:
         self.lyrics_scroll.get_style_context().add_class('stage-lyric-scroll')
         self.lyrics_scroll.set_overlay_scrolling(True)
         self.lyrics_scroll.connect('scroll-event',self.on_manual_scroll)
+        self.lyrics_scroll.get_vscrollbar().connect('button-press-event',self.on_manual_scroll)
         self.lines_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3)
         self.lines_box.set_margin_top(50);self.lines_box.set_margin_bottom(80)
         self.lyrics_scroll.add(self.lines_box)
@@ -370,7 +374,8 @@ class FullscreenPlayer:
         self.pages.set_transition_type(Gtk.StackTransitionType.NONE)
         self.pages.add_named(self.body,'playing')
         self.library_view=LibraryView(self.music,self.artwork,self.open_accounts,self.open_artist,self.show_album,
-                                     open_daily_mix=self.open_daily_mix,open_smart_import=lambda:self.show_page('smart-import'))
+                                     open_daily_mix=self.open_daily_mix,open_smart_import=lambda:self.show_page('smart-import'),
+                                     saved_imports=lambda:self.smart_import.store.playlists)
         self.album_shelf=AlbumRoom(self.music,self.artwork,self.show_album)
         self.queue_view=QueueView(self.music,self.artwork,self.open_artist)
         self.pages.add_named(self.library_view,'library');self.pages.add_named(self.queue_view,'queue')
@@ -784,7 +789,9 @@ class FullscreenPlayer:
         self.lyrics_button.set_label(text('Artwork','Обложка') if visible else text('Lyrics','Текст песни'))
         self.lyrics_button.get_accessible().set_name(text('Show artwork','Показать обложку') if visible else text('Show lyrics','Показать текст песни'))
         self.layout_size=None;self.track=None
-        if not visible:self.lyrics.set_track('','')
+        if not visible:
+            self.lyric_scroll_motion=None;self.pending_center=False
+            self.lyrics.set_track('','')
         else:
             self.lyric_stack.set_visible_child_name('empty')
             self.empty_title.set_text(text('A moment\nfor the words.','Сейчас найдём\nнужные слова.'))
@@ -1242,7 +1249,7 @@ class FullscreenPlayer:
         if self.closed or not self.visible or not self.lyrics_visible or self.page!='playing':return
         if self.reveal.active and not force:return
         state=self.lyrics.state
-        self.lyric_state=state;self.current_line=-2;self.scroll_target=None
+        self.lyric_state=state;self.current_line=-2;self.lyric_scroll_motion=None;self.pending_center=False
         for child in self.lines_box.get_children():child.destroy()
         self.line_buttons=[];self.line_labels=[]
         if state.status=='ready' and (state.lines or state.plain):
@@ -1263,7 +1270,6 @@ class FullscreenPlayer:
                                       if state.source_url == YANDEX_SOURCE else "LRCLIB ↗")
             self.credit.set_visible(bool(state.source_url))
             self.follow.set_visible(state.synced)
-            GLib.idle_add(self.update_line,True,priority=GLib.PRIORITY_DEFAULT)
         else:
             values={
                 'loading':(text('A moment\nfor the words.','Сейчас найдём\nнужные слова.'),text('Your music keeps playing.','Музыка продолжает звучать.')),
@@ -1282,34 +1288,73 @@ class FullscreenPlayer:
         state=self.lyrics.state
         if not state.synced or not state.lines:return False
         index=active_line(state.lines,self.position)
-        if not force and index==self.current_line:return False
+        previous=self.current_line
+        if not force and index==previous:return False
         self.current_line=index
-        for i,b in enumerate(self.line_buttons):
-            style=b.get_style_context()
-            style.remove_class('stage-line-active');style.remove_class('stage-line-past')
-            if i==index and state.lines[i].text.strip():style.add_class('stage-line-active')
-            elif i<index:style.add_class('stage-line-past')
+        first=0 if force else max(0,min(previous,index))
+        last=len(self.line_buttons) if force else min(len(self.line_buttons),max(previous,index)+1)
+        for i in range(first,last):
+            style=self.line_buttons[i].get_style_context()
+            for cls,enabled in (('stage-line-active',i==index and bool(state.lines[i].text.strip())),
+                                ('stage-line-past',i<index)):
+                if enabled!=style.has_class(cls):
+                    if enabled:style.add_class(cls)
+                    else:style.remove_class(cls)
         self.pending_center=True
-        GLib.idle_add(self.center_line,priority=GLib.PRIORITY_DEFAULT)
+        self.snap_lyrics=previous==-2
         return False
 
     def center_line(self):
-        if not self.visible or time.monotonic()<self.manual_until:return False
-        if 0<=self.current_line<len(self.line_buttons):
-            b=self.line_buttons[self.current_line]
-            if b.get_allocated_height()<=1:return False
-            point=b.translate_coordinates(self.lines_box,0,0)
-            adjustment=self.lyrics_scroll.get_vadjustment()
+        if not self.visible or time.monotonic()<self.manual_until:return
+        if not 0<=self.current_line<len(self.line_buttons):
             self.pending_center=False
-            if point:self.scroll_target=max(0,min(adjustment.get_upper()-adjustment.get_page_size(),point[1]+b.get_allocated_height()/2-adjustment.get_page_size()/2))
-        return False
+            self.lyric_scroll_motion=None
+            if self.current_line<0:
+                self.lyrics_scroll.get_vadjustment().set_value(0)
+            return
+        line=self.line_buttons[self.current_line]
+        if line.get_allocated_height()<=1:return
+        point=line.translate_coordinates(self.lines_box,0,0)
+        if point is None:return
+        adjustment=self.lyrics_scroll.get_vadjustment()
+        size=adjustment.get_page_size()
+        if size<=1:return
+        target=max(0,min(adjustment.get_upper()-size,point[1]+line.get_allocated_height()/2-size/2))
+        current=adjustment.get_value()
+        self.pending_center=False
+        if self.snap_lyrics or not self.window.get_settings().get_property('gtk-enable-animations'):
+            self.lyric_scroll_motion=None
+            adjustment.set_value(target)
+        elif abs(target-current)>.5:
+            duration=min(.54,.31+abs(target-current)/max(1.,size)*.18)
+            self.lyric_scroll_motion=(current,target,time.monotonic(),duration)
+        else:
+            self.lyric_scroll_motion=None
+        self.snap_lyrics=False
+
+    def advance_lyrics_scroll(self,now):
+        motion=self.lyric_scroll_motion
+        if not motion:return
+        start,target,started,duration=motion
+        reduced=not self.window.get_settings().get_property('gtk-enable-animations')
+        fraction=1. if reduced else min(1.,max(0.,(now-started)/duration))
+        # Start and settle gently while the highlight tracks the timestamp.
+        eased=fraction*fraction*(3-2*fraction)
+        self.lyrics_scroll.get_vadjustment().set_value(start+(target-start)*eased)
+        if fraction>=1.:
+            self.lyric_scroll_motion=None
 
     def on_manual_scroll(self,*_args):
-        self.manual_until=time.monotonic()+7;self.scroll_target=None
+        self.manual_until=time.monotonic()+7
+        self.lyric_scroll_motion=None
+        self.pending_center=True
+        self.snap_lyrics=False
         return False
 
     def follow_lyrics(self):
-        self.manual_until=0.;self.center_line()
+        self.manual_until=0.
+        self.pending_center=True
+        self.center_line()
 
     def seek_line(self,index):
         state=self.lyrics.state
@@ -1323,14 +1368,19 @@ class FullscreenPlayer:
 
     def fade_lines(self):
         height=self.lyrics_scroll.get_allocated_height()
-        if height<80:return
-        for b in self.line_buttons:
-            if b.get_allocated_height()<=1:continue
-            point=b.translate_coordinates(self.lyrics_scroll,0,0)
-            if point is None:continue
-            center=point[1]+b.get_allocated_height()/2
+        if height<80 or not self.line_buttons:return
+        origin=self.lines_box.translate_coordinates(self.lyrics_scroll,0,0)
+        if origin is None:return
+        top=-origin[1]
+        box_top=self.lines_box.get_allocation().y
+        def row_top(button):
+            return button.get_allocation().y-box_top
+        first=max(0,bisect_left(self.line_buttons,top,key=row_top)-1)
+        last=bisect_left(self.line_buttons,top+height,key=row_top)+1
+        for line in self.line_buttons[first:last]:
+            center=row_top(line)-top+line.get_allocated_height()/2
             opacity=max(0.,min(1.,center/44,(height-center)/44))
-            if abs(b.get_opacity()-opacity)>.015:b.set_opacity(opacity)
+            if abs(line.get_opacity()-opacity)>.015:line.set_opacity(opacity)
 
     def animate(self,_window,clock):
         now=clock.get_frame_time()
@@ -1344,9 +1394,13 @@ class FullscreenPlayer:
         dt=min(.05,(now-self.frame_time)/1e6) if self.frame_time else 1/60
         self.frame_time=now
         if self.page=='karaoke':self.karaoke.frame(time.monotonic())
-        if self.page=='playing' and self.lyrics_visible and self.pending_center:self.center_line()
-        if self.page=='playing' and self.lyrics_visible and time.monotonic()-self.last_fade>.1:
-            self.last_fade=time.monotonic();self.fade_lines()
+        if self.page=='playing' and self.lyrics_visible:
+            moment=time.monotonic()
+            if self.pending_center:self.center_line()
+            moving=self.lyric_scroll_motion is not None
+            if moving:self.advance_lyrics_scroll(moment)
+            if moving or moment-self.last_fade>.08:
+                self.last_fade=moment;self.fade_lines()
         meter=self.host.meter
         playing=self.karaoke.heard_playing if self.page=='karaoke' and self.karaoke.audio.active else self.host.playing
         if self.mashup_active():playing=self.mashups.client.playing
@@ -1364,9 +1418,4 @@ class FullscreenPlayer:
             cue=self.album_shelf.cue
             cue.update_lamps(self.levels if cue.playing else (0.,)*9)
         else:self.equalizer.set_levels(self.levels)
-        if self.page=='playing' and self.lyrics_visible and self.scroll_target is not None and time.monotonic()>=self.manual_until:
-            adjustment=self.lyrics_scroll.get_vadjustment();current=adjustment.get_value()
-            difference=self.scroll_target-current
-            adjustment.set_value(self.scroll_target if abs(difference)<.5 else current+difference*(1-math.exp(-dt*7)))
-            if abs(difference)<.5:self.scroll_target=None
         return True
