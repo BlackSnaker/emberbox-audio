@@ -608,6 +608,30 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             wait(lambda:len(plays)>recent_plays and not service.loading)
             assert plays[-1] in refreshed
             assert collect.call_count>=2
+        playlist=dict(title='Afterglow',description='',items=[
+            dict(title='Touch',artist='Daft Punk',uri='apple:songs:123')])
+        host.apple_web.state['authorized']=True
+        stage.open_playlist_transfer(playlist,'library')
+        transfer=stage.transfer_view
+        wait(lambda:transfer.get_mapped())
+        assert stage.page_tabs['library'].get_active() and transfer.save.get_sensitive()
+        transfer.save.clicked()
+        assert stage.smart_import.store.playlists[-1]['title']=='Afterglow'
+        assert not transfer.save.get_sensitive()
+        apple_card,_,check=transfer.checks['apple-music']
+        apple_card.set_active(True)
+        assert check.get_visible() and transfer.submit.get_sensitive()
+        transfer.show_share('spotify')
+        assert transfer.share_options.get_reveal_child()
+        receipt={'id':'1234567890abcd','owner_key':'a'*48}
+        with patch('playlist_transfer_view.publish_playlist',return_value=receipt):
+            transfer.publish.clicked()
+            wait(lambda:not transfer.pending and bool(transfer.receipt))
+        assert transfer.open_link.get_visible()
+        assert Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).wait_for_text()=='https://lenuma.ru/ember/?p=1234567890abcd'
+        assert stage.smart_import.store.playlists[-1]['published']==receipt
+        f.key(stage.window,'Escape')
+        wait(lambda:stage.page=='library' and stage.window.get_visible())
         vk_album={'id':'1:1','kind':'album','title':'VK album','image':''}
         vk_playlist={'id':'1:2','kind':'playlist','title':'VK playlist','image':''}
         vk_song={'id':'2:1','kind':'song','title':'VK recording','artist':'Fixture','image':''}

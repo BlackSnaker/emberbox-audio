@@ -109,7 +109,102 @@ class Intent:
     caption:str=''
     question:str=''
     target_kind:str='auto'
+    library_only:bool=False
+    genre_name:str=''
+    playlist_id:str=''
     def data(self):return asdict(self)
+
+
+PLAYLIST=r'(?:плей[ -]?лист(?:а|у)?|подборк[ауи]|playlist|collection)'
+SONG=r'(?:трек|песн[яю]|композици[яю]|song|track)'
+TITLE_MARK=r'(?:под названием|с названием|called|named)'
+QUOTED=r'[«"“](.+?)[»"”]'
+
+
+def choice_number(prompt):
+    body=re.sub(REQUEST_PREFIX,'',wish_text(prompt),flags=re.I).casefold().strip(' ,.!?')
+    match=re.fullmatch(r'(?:(?:номер|вариант|number|the)\s+)?(\d{1,2}|\w+)(?:\s+(?:вариант|плейлист|one))?',body)
+    if not match:return None
+    if match[1].isdecimal():return int(match[1])
+    for number,words in enumerate(('первый первую один first one','второй вторую два two second',
+                                   'третий третью три third three','четвертый четвертую четыре fourth four',
+                                   'пятый пятую пять fifth five'),1):
+        if match[1].replace('ё','е') in words.split():return number
+    return None
+
+
+def named_wish(value,previous):
+    """Route named objects before mood, genre or transport words inside titles."""
+    from dj_semantics import clarify
+    from source_picker import text
+    body=re.sub(REQUEST_PREFIX,'',value,flags=re.I)
+    body=re.sub(r'^(?:(?:теперь|именно|открой|запусти|послушаем|предложи|составь|создай|сделай|put on|open|create|make|build|me)\s+)+','',body,flags=re.I)
+    body=re.sub(r',?\s+(?:пожалуйста|please)[.!?]*$','',body,flags=re.I).strip(' ,.!?')
+    correction=re.fullmatch(r'(?:(?:нет|не то|no)[, ]+)?(?:(?:(?:я )?имела? в виду|именно|i meant)\s+)?'
+        r'('+PLAYLIST+'|'+SONG+r'|жанр|genre)',body,re.I)
+    if correction:
+        kind=correction[1]
+        if previous and (previous.query or previous.genre_name) and (body!=kind or re.search(r'\bименно\b',value,re.I)):
+            name=previous.query or previous.genre_name
+            if re.fullmatch(PLAYLIST,kind,re.I):
+                return Intent(mode='playlist',query=name,target_kind='playlist'),value
+            if re.fullmatch(SONG,kind,re.I):
+                return Intent(mode='lookup',query=name,target_kind='track'),value
+            body=kind+' '+name
+        else:
+            return clarify(text('Which playlist, track or genre? Tell me the name.',
+                                'Какой плейлист, трек или жанр включить? Скажи название.')),value
+    if previous and previous.target_kind=='track':
+        artist=re.fullmatch(r'(?:(?:нет|no)[, ]+)?(?:от|в исполнении|группы|by)\s+(.+)',body,re.I)
+        if artist:return replace(previous,artists=(clean(artist[1],100),)),value
+    if re.fullmatch(r'(?:мой|мою|моя|my)\s+'+PLAYLIST,body,re.I):
+        return clarify(text('What is your playlist called?','Как называется твой плейлист?')),value
+    if re.fullmatch(r'(?:плейлист дня|daily (?:mix|playlist))',body,re.I):
+        return Intent(mode='playlist',query=body,target_kind='daily'),value
+    description=re.fullmatch(r'(?:a |an )?(.+?)\s+'+PLAYLIST,body,re.I)
+    if description and any(re.search(p,description[1],re.I) for p in (*GENRES.values(),*MOOD_WORDS.values())):
+        return None,description[1]
+    playlist=re.fullmatch(r'(?:(?:the|a)\s+)?(?:(мой|мою|моя|my)\s+)?'+PLAYLIST+r'\s+('+TITLE_MARK+r'\s+)?(.+)',body,re.I)
+    if playlist:
+        owner,marker,name=playlist.groups()
+        quoted=re.fullmatch(QUOTED,name)
+        descriptive=re.match(r'^(?:для|под|из|на|в стиле|в жанре|с|без|for|of|with|without)\s',name,re.I)
+        generate=re.search(r'\b(?:собери|подбери|составь|сделай|создай|make|build|create)\b',value[:value.find(name)],re.I)
+        genitive=re.fullmatch(r'(?:\w+ого )?(?:джаза|рока|хауса|фанка|блюза|металла|рэпа|электроники|классики)',name,re.I)
+        if not (owner or marker or quoted) and (descriptive or generate or genitive):
+            return None,re.sub(r'^(?:из|в жанре|с|of|with)\s+','',name,flags=re.I)
+        return Intent(query=clean(quoted[1] if quoted else name,160),mode='playlist',target_kind='playlist',library_only=bool(owner)),value
+
+    genre=re.fullmatch(r'(?:(?:музык[ауи]|треки|песни|music)\s+)?(?:в жанре|жанр|genre)\s+(.+)',body,re.I)
+    if genre:
+        name=genre[1].strip('«»"“”')
+        if any(re.search(p,name,re.I) for p in GENRES.values()):return None,name
+        return Intent(genres=(clean(name.casefold()),),genre_name=name,target_kind='genre'),value
+
+    body=re.sub(r'^a (?=(?:song|track)\s)', '', body, flags=re.I)
+    act=re.fullmatch(r'(?:(?:песни|треки)\s+(?:от\s+)?|(?:'+SONG+'|'+INDEFINITE+r'|something)\s+(?:от|by)\s+)(.+)',body,re.I)
+    if act and not re.search(r'[,;]|\b(?:для|под|без|в стиле|в жанре|но|как|с вокалом)\b',act[1],re.I):
+        from dj_language import describe
+        name=act[1].strip('«»"“” ')
+        if describe(mask_vocabulary(name))[2] and not describe(name)[0] and not any(
+                re.search(p,name,re.I) for p in MOOD_WORDS.values()):
+            return Intent(mode='artist',query=name,artists=(name,),target_kind='artist'),value
+    song=re.fullmatch(SONG+r'\s+(?:'+TITLE_MARK+r'\s+)?(.+)',body,re.I)
+    title=song[1] if song else body
+    if song and re.match(r'^(?:в стиле|в жанре|из жанра)\s+',title,re.I):
+        return None,re.sub(r'^(?:в жанре|из жанра)\s+','',title,flags=re.I)
+    if song and re.fullmatch(QUOTED,title):
+        return Intent(mode='lookup',target_kind='track',query=clean(title[1:-1],160)),value
+    pair=re.fullmatch(r'(.+?)\s+[—–-]\s+(.+)',title)
+    by=re.fullmatch(r'(.+?)\s+(?:от|в исполнении|группы|исполнителя|by)\s+(.+)',title,re.I)
+    if pair or (by and (song or re.fullmatch(QUOTED,by[1]) or
+            not re.match(r'^(?:songs?|tracks?|music|something|что[ -]|музык|песни|треки)',title,re.I)
+            and not any(re.search(p,by[1],re.I) for p in (*MOOD_WORDS.values(),*GENRES.values())))):
+        artist,name=pair.groups() if pair else (by[2],by[1])
+        artist=artist.strip('«»"“” ');name=name.strip('«»"“” ')
+        if artist and name:
+            return Intent(mode='lookup',target_kind='track',query=clean(name,160),artists=(clean(artist,100),)),value
+    return None,value
 
 
 def _basic_intent(prompt,previous=None):
@@ -203,7 +298,9 @@ def local_intent(prompt,previous=None):
     value=wish_text(prompt)
     exact=exact_target(prompt)
     if exact:return Intent(query=exact,mode='lookup',target_kind='track')
-    named=explicit_name(value)
+    routed,value=named_wish(value,previous)
+    if routed:return routed
+    named=explicit_name(re.sub(r',?\s+(?:пожалуйста|please)[.!?]*$','',value,flags=re.I))
     if named:
         kind,name,qualifier=named
         detail=_basic_intent(qualifier)
@@ -275,12 +372,16 @@ def local_intent(prompt,previous=None):
             search=search_words(search,mood,result.avoid)
             return replace(result,mood=mood,search=clean(search,80),caption=caption_for(search))
     result=replace(result,genres=genres)
+    if len(genres)==1 and result.mode=='mix':
+        match=re.search(GENRES[genres[0]],positive,re.I)
+        if match:result=replace(result,genre_name=match[0])
     if result.search:
         from dj_semantics import caption_for
         search=search_words(result.search,result.mood,result.avoid)
         result=replace(result,search=search,caption=caption_for(search))
     if previous and result.mode==previous.mode and result.query==previous.query:
-        result=replace(result,target_kind=previous.target_kind)
+        result=replace(result,target_kind=previous.target_kind,library_only=previous.library_only,
+                       playlist_id=previous.playlist_id,genre_name=result.genre_name or previous.genre_name)
     return result
 
 
@@ -290,7 +391,12 @@ def quick_wish(prompt,previous=None,intent=None):
     value=wish_text(prompt).casefold().replace('ё','е')
     intent=intent or local_intent(prompt,previous)
     if exact_target(prompt) or intent.action!='mix':return True
-    if intent.target_kind in ('artist','track'):return True
+    if intent.target_kind in ('artist','track','playlist','daily','genre'):return True
+    original=wish_text(prompt)
+    _,description=named_wish(original,previous)
+    if description!=original:
+        prompt=description
+        value=description.casefold().replace('ё','е')
     if intent.avoid and intent.mode=='mix':
         from dj_language import describe
         if not describe(mask_vocabulary(wish_text(prompt)))[2]:return True

@@ -1,4 +1,4 @@
-"""A reviewable import draft, with explicit local save and optional Apple export."""
+"""A reviewable import draft, with local save and optional playlist transfer."""
 from concurrent.futures import ThreadPoolExecutor
 from math import sin, tau
 from threading import Event
@@ -125,7 +125,7 @@ STATES={'exact':('Matched','Найдено'),'suggested':('Closest match','Бл�
 
 
 class SmartImportView(Gtk.Box):
-    def __init__(self,music,artwork,brain,back):
+    def __init__(self,music,artwork,brain,back,show_transfer=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=8)
         self.get_style_context().add_class('smart-glass')
         self.music,self.host,self.artwork,self.brain=music,music.host,artwork,brain
@@ -134,7 +134,7 @@ class SmartImportView(Gtk.Box):
         self.pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='ember-import')
         self.export_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='ember-import-save')
         self.job=None
-        self.exporting=False
+        self.show_transfer=show_transfer
         self.closed=False
         self.matches=[]
         self.loaded=None
@@ -277,7 +277,7 @@ class SmartImportView(Gtk.Box):
         description_toggle=Gtk.ToggleButton(label=text('Playlist description','Описание плейлиста'))
         description_toggle.get_style_context().add_class('smart-pick')
         secondary.pack_start(description_toggle,False,False,0)
-        self.export=button(text('In Apple Music ↗','В Apple Music ↗'),self.save_apple)
+        self.export=button(text('Transfer or share…','Перенести или поделиться…'),self.open_transfer)
         secondary.pack_end(self.export,False,False,0)
         self.footer.pack_start(secondary,False,False,0)
         description_field=Gtk.Revealer()
@@ -539,7 +539,7 @@ class SmartImportView(Gtk.Box):
         self.fit_results()
         self.footer.set_visible(bool(count) and idle)
         self.play.set_sensitive(active and idle and picked)
-        self.export.set_sensitive(active and idle and not self.exporting and unchanged and not self.loaded['export'])
+        self.export.set_sensitive(idle and picked and not self.closed)
 
     def selected(self):
         return [row.candidates[row.chosen] for row in self.matches if row.chosen>=0]
@@ -769,12 +769,7 @@ class SmartImportView(Gtk.Box):
         self.description.set_text(value['description'])
         self.matches=[Match(Request(item['title'],item['artist']),[item],'exact',0)
                       for item in value['items']]
-        message=text('Saved in Ember','Сохранено в Ember')
-        if value['export']=='pending':
-            message=text('Check Apple Music before creating another copy.',
-                         'Проверь медиатеку Apple Music перед созданием ещё одной копии.')
-        elif value['export']:message=text('Saved in Apple Music','Сохранено в Apple Music')
-        self.status.set_text(message)
+        self.status.set_text(text('Saved in Ember','Сохранено в Ember'))
         self.render()
         GLib.idle_add(self.reveal_results,priority=GLib.PRIORITY_LOW)
 
@@ -784,46 +779,30 @@ class SmartImportView(Gtk.Box):
             self.status.set_text(text('Could not save this playlist.','Не удалось сохранить плейлист.'))
         else:
             self.reload_saved()
-            self.status.set_text(text('Saved in Collection › Picks. You can also add it to Apple Music.',
-                                      'Сохранено в «Коллекция › Подборки». Можно также добавить в Apple Music.'))
+            self.status.set_text(text('Saved in Collection › Picks. You can transfer it or share it.',
+                                      'Сохранено в «Коллекция › Подборки». Теперь можно перенести плейлист или поделиться им.'))
         self.controls()
 
-    def save_apple(self):
-        if not self.export.get_sensitive():return
-        if getattr(self.host.apple_web,'state',{}).get('authorized') is False:
-            self.status.set_text(text('Sign in to Apple Music before exporting.',
-                                      'Войди в Apple Music перед экспортом.'))
-            return
-        playlist=self.loaded
-        key=playlist['id']
-        try:self.store.exported(key,'pending')
-        except OSError:
-            self.status.set_text(text('Could not save the export state.','Не удалось сохранить состояние экспорта.'))
-            return
-        self.loaded=dict(playlist,export='pending')
-        self.exporting=True
-        self.status.set_text(text('Creating a private playlist…','Создаю приватный плейлист…'))
+    def open_transfer(self, ident=None):
+        if not self.show_transfer:return
+        if ident:
+            playlist=next((value for value in self.store.playlists if value['id']==ident),None)
+        else:
+            title=clean(self.title.get_text()) or text('Ember playlist','Плейлист Ember')
+            description=clean(self.description.get_text())
+            items=self.selected()
+            saved=self.loaded and items==self.loaded['items'] and title==self.loaded['title'] and description==self.loaded['description']
+            playlist=self.loaded if saved else {'title':title,'description':description,'items':items}
+        if playlist and playlist['items']:
+            self.show_transfer(playlist, 'library' if ident else 'smart-import')
+
+    def transfer_saved(self,playlist):
+        self.loaded=playlist
+        if clean(self.title.get_text())!=playlist['title']:
+            self.title.set_text(playlist['title'])
+        self.reload_saved()
+        self.status.set_text(text('Saved in Ember','Сохранено в Ember'))
         self.controls()
-        def work():
-            if not self.supports_source():raise PermissionError
-            return self.host.apple_web.request('smartImport',action='create',name=playlist['title'],
-                description=playlist['description'],ids=[item['id'] for item in playlist['items']])
-        def done(future):
-            self.exporting=False
-            try:
-                ident=future.result()['id']
-                self.store.exported(key,ident)
-            except Exception:
-                message=text('The export could not be confirmed. Check your Apple Music library.',
-                             'Не удалось подтвердить экспорт. Проверь медиатеку Apple Music.')
-            else:
-                if self.loaded and self.loaded['id']==key:self.loaded=dict(self.loaded,export=ident)
-                message=text('Playlist created in Apple Music.','Плейлист создан в Apple Music.')
-            if not self.closed:
-                self.status.set_text(message)
-                self.controls()
-            return False
-        self.export_pool.submit(work).add_done_callback(lambda future:GLib.idle_add(done,future))
 
     def close(self):
         self.closed=True

@@ -9,6 +9,8 @@ from unittest.mock import Mock, patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 
 from smart_import import PlaylistStore, Request, Resolver, from_description, parse_text
+from playlist_transfer import match_recordings, publish_playlist, share_url
+from yandex_api import API
 
 
 def apple(number,title='Touch',artist='Daft Punk',**extra):
@@ -58,6 +60,59 @@ class SmartImportTest(unittest.TestCase):
             self.assertEqual(restored['export'],'pending')
             self.assertNotIn('private',path.read_text())
             self.assertEqual(path.stat().st_mode & 0o777,0o600)
+
+    def test_transfer_keeps_old_apple_status_and_separate_yandex_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'imports.json'
+            store=PlaylistStore(path)
+            item=store.add('Late Set','',[apple(1)])
+            store.exported(item['id'],'p.apple')
+            store.exported(item['id'],'123:456','yandex-music')
+            restored=PlaylistStore(path).playlists[0]
+            self.assertEqual((restored['export'],restored['yandex_export']),('p.apple','123:456'))
+            self.assertEqual(restored['items'][0]['id'],'1')
+
+    def test_yandex_matches_edition_and_order_without_guessing_an_ambiguous_song(self):
+        originals=[apple(1),apple(2,'Aerodynamic'),apple(1)]
+        results={'Touch':[
+            dict(id='8',albumId='8',title='Touch (Live)',artist='Daft Punk',album='Live'),
+            dict(id='9',albumId='9',title='Touch',artist='Daft Punk',album='Random Access Memories'),
+        ],'Aerodynamic':[
+            dict(id=ident,albumId='2',title='Aerodynamic',artist='Daft Punk',album='Discovery')
+            for ident in ('12','13')
+        ]}
+        search=Mock(side_effect=lambda request:results[request.title])
+        found,missing=match_recordings(originals,search)
+        self.assertEqual([item['id'] for item in found],['9','9'])
+        self.assertEqual(missing,[originals[1]])
+        self.assertEqual(search.call_count,2)
+
+    def test_yandex_creates_a_private_copy_and_sends_one_ordered_update(self):
+        api=API('test-only-token')
+        api.call=Mock(side_effect=[{'kind':42,'revision':3},{'kind':42,'trackCount':2}])
+        identifiers=[{'id':'2','albumId':'8'},{'id':'1','albumId':'4'}]
+        self.assertEqual(api.create_private_playlist('7','Quiet set',identifiers),'7:42')
+        first,second=api.call.call_args_list
+        self.assertEqual(first.args,('users/7/playlists/create',{'title':'Quiet set','visibility':'private'}))
+        self.assertEqual(second.args[1]['revision'],3)
+        self.assertEqual(json.loads(second.args[1]['diff']),[{'op':'insert','at':0,'tracks':identifiers}])
+
+    def test_web_share_only_sends_public_playlist_metadata_and_restores_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'imports.json'
+            store=PlaylistStore(path)
+            item=store.add('Late Set','',[apple(1,url='https://private.example/session')])
+            response={'id':'1234567890abcd','owner_key':'a'*48}
+            with patch('playlist_transfer.share_request',return_value=response) as send:
+                receipt=publish_playlist(item)
+            send.assert_called_once_with('share',{'title':'Late Set','description':'','cover':'',
+                                                   'tracks':[{'title':'Touch','artist':'Daft Punk','cover':'','apple':'1'}]})
+            store.set_published(item['id'],receipt)
+            self.assertEqual(PlaylistStore(path).playlists[0]['published'],response)
+            self.assertEqual(share_url(receipt),'https://lenuma.ru/ember/?p=1234567890abcd')
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            store.set_published(item['id'],{})
+            self.assertFalse(PlaylistStore(path).playlists[0]['published'])
 
     def test_local_description_outputs_names_for_catalogue_matching(self):
         brain=Mock()

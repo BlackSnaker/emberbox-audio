@@ -97,6 +97,7 @@ class LocalBrain:
         fallback=local_intent(prompt,previous)
         if not alive():raise InterruptedError('cancelled')
         if not re.search(r'\w',str(prompt)):return clarify(),'local'
+        if fallback.target_kind in ('track','playlist'):return fallback,'local'
         if previous is None and re.search(r'как раньше|как до этого|то же самое|в том же духе|same as before|the same',str(prompt),re.I):
             return clarify(),'local'
         vocal=vocal_followup(prompt,previous)

@@ -77,6 +77,23 @@ class API:
         except (URLError, OSError, ValueError):
             raise YandexError('Yandex Music could not be reached. Retry shortly.') from None
 
+    def create_private_playlist(self, uid, title, recordings):
+        prefix = f'users/{quote(uid, safe="")}/playlists/'
+        created = self.call(prefix + 'create', {'title': title, 'visibility': 'private'})
+        kind = str((created or {}).get('kind') or '')
+        if not kind.isascii() or not kind.isdecimal():
+            raise YandexError('Yandex Music did not confirm playlist creation.')
+        revision = created.get('revision')
+        if type(revision) is not int or revision < 0:
+            raise YandexError('Yandex Music did not supply a playlist revision.')
+        tracks = [{'id': item['id'], 'albumId': item['albumId']} for item in recordings]
+        changes = [{'op': 'insert', 'at': 0, 'tracks': tracks}]
+        updated = self.call(f'{prefix}{kind}/change',
+                            {'kind': kind, 'revision': revision, 'diff': json.dumps(changes)})
+        if not isinstance(updated, dict) or str(updated.get('kind')) != kind or updated.get('trackCount') != len(tracks):
+            raise YandexError('Yandex Music did not confirm all tracks.')
+        return f'{uid}:{kind}'
+
     def tracks(self, ids):
         return self.call('tracks', {'track-ids': ','.join(map(str, ids))}) or []
 

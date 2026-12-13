@@ -48,6 +48,14 @@ class MemoryTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.path=Path(self.tmp.name)/'taste.json';self.m=ListeningMemory(self.path,lambda:1000.)
     def tearDown(self):self.tmp.cleanup()
+    def test_profile_name_is_opt_in(self):
+        self.assertEqual(self.m.settings['nickname'],'')
+        for value in ('Мария',''):
+            self.m.settings['nickname']=value
+            self.m.dirty=True
+            self.m.save()
+            self.assertEqual(ListeningMemory(self.path).settings['nickname'],value)
+
     def test_only_actual_heard_time_counts(self):
         s=dict(song(),valid=True,playing=True,duration=180,position=0)
         self.m.observe('spotify',s,0);s['position']=179

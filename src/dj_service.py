@@ -1,20 +1,20 @@
 """A source-aware personal DJ shared by the room and its existing music queue."""
 from concurrent.futures import ThreadPoolExecutor
-import threading,time
+import re,threading,time
 from dataclasses import replace
 from gi.repository import GLib
 from paths import CONFIG_DIR
 from source_picker import text,RU
 from music_library import snapshot,NAMES
-from dj_intent import Intent
-from dj_reply import reply,summary,spoken_reply
+from dj_intent import Intent,choice_number
+from dj_reply import playlist_question,reply,summary,spoken_reply
 from dj_memory import ListeningMemory
 from dj_brain import LocalBrain
-from dj_catalog import DJCatalog,rank
+from dj_catalog import DJCatalog,PlaylistChoices,rank,title_key
 from dj_setup import ready,prepare,ROOT
 from dj_voice import DJVoice
 from profile_preferences import ProfilePreferences
-from listening_queue import track, matches, genre_labels
+from listening_queue import LIMIT, track, matches, genre_labels
 
 MOOD_LABEL={
  'any':('Your own wavelength','На твоей частоте'),'relax':('On a softer frequency','На мягких частотах'),
@@ -38,8 +38,8 @@ class DJService:
         self.setup_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='ember-dj-setup')
         self.save_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix='ember-dj-memory')
         self.listeners=[];self.closed=False;self.generation=0;self.cancelled=threading.Event()
-        self.source=self.host.source;self.intents={};self.items=[];self.prompt='';self.partial=''
-        self.phase='welcome';self.error='';self.intro='';self.understood='';self.engine='';self.models=[];self.probed=False
+        self.source=self.host.source;self.intents={};self.last_wishes={};self.last_request={};self.choices=();self.items=[];self.prompt='';self.partial=''
+        self.phase='welcome';self.error='';self.intro='';self.mix_intro='';self.understood='';self.engine='';self.models=[];self.probed=False
         self.busy=False;self.session=False;self.played=set();self.refill_after=0.;self.refilling=False
         self.setup_kind='';self.setup_phase='';self.setup_fraction=0.;self.setup_stop=threading.Event()
         self.save_busy=False;self.last_save=0.;self.last_track=''
@@ -76,7 +76,7 @@ class DJService:
         return False
 
     def option(self,key,value):
-        if key not in ('voice','language','ai','model'):return
+        if key not in ('voice','language','ai','model','nickname'):return
         if key=='language':self.voice.cancel()
         self.memory.settings[key]=value;self.memory.dirty=True;self.changed()
 
@@ -87,10 +87,24 @@ class DJService:
     def play_taste(self,mood='any'):
         self.ask('',taste=True,mood=mood)
 
-    def ask(self,prompt,*,taste=False,mood='any'):
+    def refresh(self):
+        intent=self.intents.get(self.host.source)
+        if self.busy or self.choices or not intent:return
+        if intent.mode=='taste':self.play_taste(intent.mood)
+        else:self.ask(self.last_request.get(self.host.source,''),repeat=intent)
+
+    def ask(self,prompt,*,taste=False,mood='any',repeat=None):
         prompt=str(prompt).strip()[:500]
         if (not prompt and not taste) or self.closed:return
         if self.source!=self.host.source:self.switch_source()
+        choice=None
+        if self.choices and not taste and not repeat:
+            number=choice_number(prompt)
+            if number is not None:
+                if not 1<=number<=len(self.choices):
+                    self.prompt=prompt;self.changed();return
+                choice=replace(self.last_wishes[self.source],playlist_id=self.choices[number-1][0])
+        self.choices=()
         self.cancel();self.prompt=prompt;self.partial='';self.error='';self.intro='';self.understood='';self.phase='understand';self.busy=True
         source=self.host.source;generation=self.generation;cancelled=self.cancelled
         if source=='vk-music':
@@ -98,7 +112,10 @@ class DJService:
             self.error=text('Use the VK Music website to explore recommendations.',
                             'Рекомендации VK Музыки доступны на её сайте.')
             self.changed();return
-        previous=self.intents.get(source);previous_played=set(self.played)
+        previous=self.intents.get(source)
+        if re.search(r'^(?:нет|не то|именно|(?:я )?имела? в виду|i meant|no|от|в исполнении|группы|by)\b',prompt,re.I):
+            previous=self.last_wishes.get(source,previous)
+        previous_played=set(self.played)
         settings=dict(self.memory.settings)
         favorites=tuple(dict(item,_favorite=True) for item in self.music.favorites.items.values()
                         if item.get('source')==source and item.get('kind')!='episode') if taste else ()
@@ -110,6 +127,8 @@ class DJService:
                 intent=Intent(mode='taste',mood=mood_key,familiarity=.46,
                               caption=text(*MOOD_LABEL[mood_key]) if mood_key!='any' else text('Made for you','Для тебя'))
                 engine='taste'
+            elif repeat:intent,engine=repeat,'local'
+            elif choice:intent,engine=choice,'local'
             else:
                 intent,engine=self.brain.interpret(prompt,previous,settings.get('ai',True),settings.get('model','qwen3.5:2b'),alive)
             if not alive():raise InterruptedError('cancelled')
@@ -131,10 +150,19 @@ class DJService:
             # listener to retype the wish or rerunning the language model.
             for attempt in range(3):
                 had_anchors=any(weight>0 for weight in affinity.values())
-                values,recent,warnings=self.catalog.collect(source,intent,affinity,alive,progress)
+                if intent.target_kind=='daily':
+                    from datetime import date
+                    daily=self.profile_preferences.state(source).get('daily_mix') or {}
+                    values=daily.get('items',[]) if daily.get('day')==date.today().isoformat() else []
+                    intent=replace(intent,query=text('Daily playlist','Плейлист дня'))
+                    recent=[];warnings=[] if values else ['no-daily']
+                else:values,recent,warnings=self.catalog.collect(source,intent,affinity,alive,progress)
                 if not alive():raise InterruptedError('cancelled')
                 resolved=next((v.get('_requested_artist') for v in values if v.get('_requested_artist')),None)
                 if resolved:intent=replace(intent,artists=(resolved,),mode='artist')
+                elif intent.mode=='lookup' and intent.target_kind=='auto' and values:
+                    if any(title_key(v.get('title'))==title_key(intent.query) for v in values):
+                        intent=replace(intent,target_kind='track')
                 self.memory.import_recent(source,recent)
                 profile=self.memory.profile(source);affinity=affinities()
                 if taste and attempt==0 and not had_anchors and any(weight>0 for weight in affinity.values()):
@@ -143,7 +171,7 @@ class DJService:
                     heard=[item for item in profile.values() if item.get('listen',0)>0 or item.get('vote',0)>0]
                     values=[*values,*favorites,*heard]
                 continuing_artist=bool(intent.mode=='artist' and previous and previous.mode=='artist' and intent.artists==previous.artists)
-                exclude=previous_played if intent.mode not in ('artist','lookup') or continuing_artist else set()
+                exclude=previous_played if intent.mode not in ('artist','lookup','playlist') or continuing_artist else set()
                 values=self.allowed(source,values)
                 selected=rank(values,source,intent,profile,affinity,exclude,seed=str(generation)+prompt)
                 if not selected and exclude:
@@ -173,6 +201,7 @@ class DJService:
             self.changed();return False
         if intent.action!='mix':self.command(intent.action);return False
         taste=intent.mode=='taste'
+        self.last_wishes[source]=intent
         self.understood='' if taste else summary(intent)
         if not items:
             self.phase='empty'
@@ -180,19 +209,49 @@ class DJService:
                 'Подходящие доступные треки не нашлись. Попробуй другое пожелание или подключи медиатеку.')
             if 'pending' in warnings:self.error=text('The source is still responding. Results are being cached; try your wish again shortly.',
                 'Источник ещё отвечает. Сохраняю результаты в кэш — повтори пожелание чуть позже.')
+            elif 'no-daily' in warnings:
+                self.error=text('Open For You in Collection to prepare today’s playlist.',
+                                'Открой «Для тебя» в коллекции, чтобы собрать сегодняшний плейлист.')
+            elif options:=next((w.options for w in warnings if isinstance(w,PlaylistChoices)),None):
+                self.phase='clarify';self.error='';self.choices=options
+                self.intro=playlist_question(intent.query,options)
+            elif 'playlist-unsupported' in warnings:
+                self.error=text('This source cannot look up playlists by name. Ask for a track or genre.',
+                                'У этого источника нет поиска плейлистов по названию. Попроси трек или жанр.')
+            elif 'source-unavailable' in warnings:
+                self.error=text('The source did not respond. Check the connection and try again.',
+                                'Источник не ответил. Проверь подключение и повтори просьбу.')
+            elif intent.mode=='playlist':
+                self.error=text(f'No playable playlist named “{intent.query}” here. Check the name and source.',
+                                f'Не нашла доступный плейлист «{intent.query}». Проверь название и источник.')
+            elif intent.target_kind=='track':
+                self.error=text('No matching recording. Try the title and artist together.',
+                                'Не нашла нужную запись. Уточни название и исполнителя.')
             elif intent.instrumental is True:self.error=text('No clearly labelled instrumental versions were found. Try an artist or genre.',
                 'Не нашлись явно обозначенные инструментальные версии. Попробуй указать исполнителя или жанр.')
             elif taste:self.error=text('Listen to some music or add tracks to Favourites to give your mix a starting point.',
                 'Послушай немного музыки или добавь треки в избранное, чтобы было из чего собрать подборку.')
             self.changed();return False
+        if intent.mode=='playlist':
+            book=self.music.saved_book or self.music.book
+            pending=sum(item.get('origin')!='dj' for _,item in book.upcoming(source))
+            room=LIMIT-pending-int(bool(book.current(source)))
+            if room<len(items):
+                items=items[:max(0,room)]
+                warnings.append('playlist-limit')
         if not self.music.play_dj(items):
             self.phase='error';self.error=text('The queue is full. Free a little space for the DJ.',
                 'Очередь заполнена. Освободи немного места для DJ.');self.changed();return False
+        self.last_request[source]=self.prompt
         self.intents[source]=intent
         self.items=items;self.played={v['uri'] for v in items};self.source=source;self.session=True
         self.refill_after=time.monotonic()+15;self.phase='playing'
         self.intro=text('A mix shaped by what you listen to and save. Use the reactions to tune the next one.',
             'Подборка по тому, что ты слушаешь и сохраняешь. Реакции помогут точнее собрать следующую.') if taste else reply(intent,items,NAMES[source])
+        self.mix_intro=self.intro if intent.mode in ('mix','taste') else ''
+        if 'playlist-limit' in warnings:
+            self.intro+=text(' Only part of the playlist fits in the queue.',
+                             ' В очередь поместилась только часть плейлиста.')
         if not taste and self.memory.settings.get('voice') and ready('voice',self.language):
             self.voice.launch('speak',self.language,spoken_reply(intent,items,self.language))
         self.changed();return False
@@ -318,11 +377,13 @@ class DJService:
         self.changed()
 
     def stop(self):
-        self.cancel();self.session=False;self.phase='welcome'
+        self.cancel();self.choices=();self.session=False;self.phase='welcome'
+        self.items=[];self.prompt=self.partial=self.intro=self.error=self.understood=''
         self.music.clear_dj(self.source);self.changed()
 
     def switch_source(self):
-        previous=self.source;self.cancel();self.session=False;self.items=[];self.intro=''
+        previous=self.source;self.cancel();self.choices=();self.session=False;self.items=[]
+        self.prompt=self.partial=self.intro=self.error=self.understood=''
         self.discoveries=[];self.discovery_key=None
         self.source=self.host.source;self.phase='welcome';self.music.clear_dj(previous);self.changed()
 
@@ -334,6 +395,7 @@ class DJService:
         self.music.play_dj([item]);self.session=True;self.source=source;self.changed()
 
     def forget(self):
+        self.choices=();self.last_wishes.clear();self.last_request.clear();self.intents.clear()
         self.memory.clear();self.profile_preferences.clear_daily_mixes();self.catalog.cache.clear();self.discoveries=[];self.discovery_key=None
         self.intro=text('A fresh start. Tell me what you would like to hear.',
             'Начнём с чистого листа. Расскажи, что хочется послушать.');self.changed()
@@ -372,7 +434,7 @@ class DJService:
 
     def refill(self):
         intent=self.intents.get(self.source)
-        if intent is None or intent.mode=='taste':return
+        if intent is None or intent.mode in ('taste','playlist') or intent.target_kind=='track':return
         source=self.source;generation=self.generation;cancelled=self.cancelled;exclude=set(self.played)
         self.busy=self.refilling=True;self.refill_after=time.monotonic()+60
         alive=lambda:not self.closed and not cancelled.is_set() and source==self.host.source
@@ -400,6 +462,7 @@ class DJService:
         self.changed()
 
     def voice_event(self,event,data):
+        if event=='level':return  # The animation samples DJVoice.level on its own clock.
         if event=='partial':self.partial=data.get('text','')
         elif event=='voice-error':self.error=text('Could not hear that. Try the microphone again or type your wish.',
             'Не удалось расслышать. Попробуй ещё раз или напиши пожелание.')

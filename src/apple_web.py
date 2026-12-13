@@ -14,7 +14,7 @@ from source_picker import text
 from gui_session import systemd_environment
 
 ENGINE_CONFIG = CONFIG_DIR/'apple-engine.json'
-ADAPTER_VERSION = 39
+ADAPTER_VERSION = 40
 
 
 class AppleWeb:

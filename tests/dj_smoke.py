@@ -46,6 +46,27 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
     try:
         stage.open();f.wait_transition(stage);stage.page_tabs['dj'].clicked();f.settle(.2)
         assert stage.page=='dj'
+        with patch.object(s,'ask') as ask:
+            for chip,mood in zip(v.presets,('relax','energy','discover')):
+                chip.clicked()
+                request=local_intent(ask.call_args.args[0])
+                assert request.mode=='mix' and request.mood==mood
+        wait(lambda:v.signal.frame is not None)
+        first_frame=v.signal.frame
+        wait(lambda:v.signal.frame is not first_frame)
+        settings=v.get_settings()
+        motion=settings.get_property('gtk-enable-animations')
+        try:
+            settings.set_property('gtk-enable-animations',False)
+            wait(lambda:not v.signal.rendering)
+            frozen=v.signal.frame
+            f.settle(.1)
+            assert frozen and v.signal.frame is frozen and not v.signal.tick
+        finally:
+            settings.set_property('gtk-enable-animations',motion)
+        wait(lambda:v.signal.frame is not frozen)
+        s.option('nickname','Олег')
+        assert 'Олег' in v.greeting.get_text()
         assert isinstance(v.entry,Gtk.Entry) and v.entry.get_max_length()==500
         before=list(host.calls);v.entry.grab_focus();v.entry.set_text('Relaxing music')
         f.key(stage.window,'space');f.key(stage.window,'Left');assert host.calls==before,'Keyboard typing triggered transport'
@@ -69,6 +90,29 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         profile=stage.profile
         assert profile.pages.get_visible_child_name()=='for-you'
         assert profile.hero_art.light_tick
+        wait(lambda:profile.hero_art.photo is not None and profile.avatar.photo is not None)
+        assert profile.avatar.get_allocated_width()==profile.avatar.get_allocated_height()
+        nickname=s.memory.settings.get('nickname','')
+        try:
+            account=profile.avatar.get_parent()
+            account.set_active(True)
+            wait(lambda:profile.nickname_entry.get_mapped())
+            assert profile.nickname_entry.get_text()==nickname
+            profile.nickname_entry.set_text('  Oleg  ')
+            profile.nickname_entry.emit('activate')
+            assert s.memory.settings['nickname']=='Oleg'
+            assert 'Oleg' in profile.home_title.get_text()
+            wait(lambda:not profile.nickname_entry.get_mapped())
+            account.set_active(True)
+            wait(lambda:profile.nickname_entry.get_mapped())
+            assert profile.nickname_entry.get_text()=='Oleg'
+            profile.nickname_entry.set_text('   ')
+            profile.nickname_entry.emit('activate')
+            assert not s.memory.settings['nickname']
+            assert 'Oleg' not in profile.home_title.get_text()
+        finally:
+            s.memory.settings['nickname']=nickname
+            profile.refresh()
         mood_button=profile.mood_buttons[0]
         mood=mood_button.get_child().get_child()
         mood_button.set_state_flags(Gtk.StateFlags.PRELIGHT,False)
@@ -77,7 +121,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         motion=settings.get_property('gtk-enable-animations')
         settings.set_property('gtk-enable-animations',False)
         try:
-            assert not profile.hero_art.light_tick and mood.hover==0.
+            assert not profile.hero_art.light_tick and not profile.hero_art.motion and mood.hover==0.
         finally:
             mood_button.unset_state_flags(Gtk.StateFlags.PRELIGHT)
             settings.set_property('gtk-enable-animations',motion)
@@ -163,6 +207,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         wait(lambda:stage.page=='daily-mix')
         wait(lambda:not profile.hero_art.get_mapped())
         assert not profile.hero_art.motion and not profile.hero_art.light_tick
+        assert profile.hero_art.foreground is None
         stage.show_page('dj',force=True)
         with patch.object(s.brain,'interpret',side_effect=AssertionError('Taste does not need a model')):
             s.play_taste();wait(lambda:not s.busy)
@@ -170,6 +215,10 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert taste_calls and s.intents['spotify'].mode=='taste' and v.title.get_text() in ('Для тебя','Made for you')
         assert not s.prompt and not v.wish.get_visible()
         shot(stage,'dj-for-you')
+        assert v.stop_button.get_child().get_mapped()
+        with patch.object(s,'play_taste') as refresh:
+            v.refresh.clicked()
+            refresh.assert_called_once_with('any')
         # A late cache result finishes the SAME wish without asking the user
         # to submit it again or running the interpreter for a second time.
         pending_calls=[]
@@ -187,6 +236,8 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         with patch('dj_service.ready',return_value=True),patch.object(s.voice,'launch') as launch:
             v.mic.clicked();launch.assert_called_once_with('listen',s.language)
         s.voice.mode='listen';s.voice.phase='listening';s.changed();assert v.mic_caption.get_text() in ('FINISH RECORDING','ЗАКОНЧИТЬ ЗАПИСЬ')
+        s.voice.level=1.
+        wait(lambda:v.signal.level>.6)
         stage.page_tabs['playing'].clicked();assert not s.voice.mode,'Leaving DJ did not close microphone'
         assert not v.signal.tick,'Leaving DJ must stop its frame clock before the stack crossfade finishes'
         v.signal.mapped();assert not v.signal.tick,'A late GTK map signal must not restart an inactive DJ dial'
@@ -275,12 +326,44 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             v.entry.set_text('почини принтер');v.send.clicked();wait(lambda:not s.busy and s.phase=='clarify')
             assert stage.music.book.current('spotify')['uri']==current and len(queries)==before_queries
             assert v.reply.get_text().endswith('?')
+        # A miss may be corrected without losing the live queue. Exact requests
+        # are finite, even when the previous session was a continuous mix.
+        def targeted(source,category,term='',collection=None,**_kw):
+            if category=='home':
+                return {'items':[{'title':'Jazz','kind':'playlist','uri':'spotify:playlist:'+n,'subtitle':n}
+                                 for n in ('Morning','Evening')]}
+            if category=='tracks':
+                assert collection['subtitle']=='Evening'
+                return {'tracks':[dict(tracks[0],uri=f'spotify:track:J{i}',title=f'Jazz {i}') for i in range(43)]}
+            assert category=='search'
+            return {'items':[dict(tracks[0],title='Jazz (Live)'),dict(tracks[1],title='Jazz')]}
+        with patch.object(stage.music.repository,'load',side_effect=targeted):
+            v.entry.set_text('Включи мой плейлист Jazz');v.send.clicked();wait(lambda:not s.busy)
+            assert s.phase=='clarify' and 'Morning' in v.reply.get_text() and 'Evening' in v.reply.get_text()
+            s.changed()
+            assert not v.footer.get_visible() and len(v.list.get_children())==2 and v.title.get_text()=='Jazz'
+            s.ask('7');assert s.phase=='clarify' and not s.busy
+            s.ask('второй');wait(lambda:not s.busy)
+            assert s.intents['spotify'].mode=='playlist' and len(s.items)==len(v.rows)==43
+            assert v.rows[0][-1]['title']=='Jazz 0' and v.rows[-1][-1]['title']=='Jazz 42'
+            s.refill();assert not s.busy
+            v.entry.set_text('Нет, я имел в виду песню');v.send.clicked();wait(lambda:not s.busy)
+            assert len(s.items)==1 and s.items[0]['title']=='Jazz'
+            s.refill();assert not s.busy
+            with patch.object(s,'ask') as repeat:
+                v.refresh.clicked()
+                repeat.assert_called_once_with(s.last_request['spotify'],repeat=s.intents['spotify'])
+            old_queue=list(stage.music.book.queues['spotify'])
+            s.ask('Поставь мой плейлист Unknown');wait(lambda:not s.busy)
+            assert s.phase=='empty' and stage.music.book.queues['spotify']==old_queue
         s.brain.interpret=fixture_interpret
         successful=s.intents['spotify'];s.catalog.collect=lambda *_a,**_kw:([],[],[])
         v.entry.set_text('Unknown recording');v.entry.emit('activate');wait(lambda:not s.busy and s.phase=='empty')
         assert s.intents['spotify']==successful,'Failed lookup poisoned the conversation context'
         s.stop();assert all(i.get('origin')!='dj' for _,i in stage.music.book.upcoming('spotify'))
         assert any(i['uri']=='spotify:track:Manual' for _,i in stage.music.book.upcoming('spotify'))
+        assert not v.rows and not v.footer.get_visible() and v.personal_button.get_visible()
         stage.close();assert s.closed and not s.voice.process
+        assert not v.signal.tick and v.signal.frame is None
         print('PASS DJ keyboard Enter/button, microphone routing, live GTK, stale requests, preserved queue and responsive settings')
     finally:release.set();stage.close();host.window.destroy()

@@ -2,7 +2,7 @@ from pathlib import Path
 import sys,tempfile,threading,time,unittest
 from types import SimpleNamespace as NS
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from favorites import FavoriteBook,Favorites
+from favorites import FavoriteBook,Favorites,text
 from listening_queue import track
 from gi.repository import GLib
 
@@ -58,7 +58,7 @@ class FavoriteTests(unittest.TestCase):
             try:
                 f.set(item,True);wait(lambda:not f.pending)
                 self.assertTrue(f.saved(item));self.assertEqual(f.items[item['uri']]['sync'],'local')
-                self.assertIn('sync queued',f.messages[item['uri']])
+                self.assertIn(text('sync queued','синхронизация в очереди'),f.messages[item['uri']])
                 f.set(item,False);wait(lambda:not f.pending)
                 self.assertFalse(f.saved(item));self.assertFalse(FavoriteBook(f.book.path).items)
             finally:f.close()

@@ -72,7 +72,7 @@ def explicit_name(value):
     match=re.search(r'\b(?:групп[ауы]|исполнител[ья]|исполнитель|артист[а]?|band|artist|songs by|tracks by|music by)\s+[«"“]?(.+)',value,re.I)
     kind='artist'
     if not match:
-        match=re.search(r'\b(?:трек|песню|композицию|song|track)\s+[«"“]?(.+)',value,re.I)
+        match=re.search(r'\b(?:трек|песн[яю]|композици[яю]|song|track)\s+[«"“]?(.+)',value,re.I)
         kind='track'
     if not match:return None
     name=re.split(r'[,;]|\s+(?:но|только|but|without|для)\s+',match[1],maxsplit=1,flags=re.I)[0].strip(' .!?«»"“”')

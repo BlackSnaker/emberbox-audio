@@ -10,10 +10,20 @@ MOODS={
  'discover':('New names for this set','Новые имена в этом сете')}
 
 
+def playlist_question(name,options):
+    labels=[]
+    for n,(_,label,count) in enumerate(options,1):
+        length=text(f' · {count} tracks',f' · треков {count}') if count else ''
+        labels.append(f'{n}. {label}{length}')
+    return text(f'Which “{name}”? Say a number.',f'Какой плейлист «{name}» включить? Назови номер.')+'\n'+'\n'.join(labels)
+
+
 def summary(intent):
     parts=[]
     if intent.caption and intent.mode=='mix':parts.append(intent.caption)
     if intent.mode=='artist' and intent.artists:parts.append(text('Artist only: ','Только исполнитель: ')+', '.join(intent.artists))
+    elif intent.mode=='playlist':parts.append(text('Playlist · ','Плейлист · ')+intent.query)
+    elif intent.target_kind=='track':parts.append(text('Track · ','Трек · ')+' — '.join((*intent.artists,intent.query)))
     elif intent.mode=='lookup':parts.append(text('Exact search: ','Точный поиск: ')+intent.query)
     elif intent.mode=='theme':parts.append(text('A set for: ','Подборка: ')+intent.query)
     elif intent.mode=='similar' and intent.artists:parts.append(text('Music like ','Музыка в духе ')+', '.join(intent.artists))
@@ -32,6 +42,11 @@ def reply(intent,items,source):
     if intent.mode=='artist' and intent.artists:
         name=', '.join(intent.artists)
         result=text(f'{name} only. I found {count} tracks in {source}.',f'Только {name}. Я нашла в {source} треков: {count}.')
+    elif intent.mode=='playlist':
+        result=text(f'Playing “{intent.query}” in order · {count} tracks.',
+                    f'Включаю «{intent.query}» по порядку. Треков в очереди — {count}.')
+    elif intent.target_kind=='track':
+        return text(f'Playing {song}.',f'Включаю «{song}».')
     elif intent.mode=='lookup':
         result=text(f'I found {count} matching recordings for “{intent.query}” in {source}.',
                     f'По запросу «{intent.query}» я нашла в {source} совпадений: {count}.')
@@ -64,6 +79,7 @@ def spoken_reply(intent,items,language='ru'):
         return choose('Only the artist you asked for. Your next set is ready.',
             ('Только '+name+'. ' if name else 'Только выбранный исполнитель. ')+
             ('Я подобрала песни повеселее.' if intent.mood=='happy' else 'Новая подборка уже звучит.'))
+    if intent.mode=='playlist':return choose('Playing your playlist in order.','Включаю плейлист по порядку.')
     if intent.mode=='lookup':return choose('Found your recording. Here it comes.','Я нашла нужную запись. Сейчас она зазвучит.')
     directions={
         'happy':(('A little more sunshine. Here is a brighter set.', 'Now for something happier. I picked a brighter sound.'),

@@ -18,8 +18,11 @@ def theme_badge_atlas():
     return None
 
 
-@lru_cache(maxsize=7)
+@lru_cache(maxsize=8)
 def theme_badge(index, size):
+    if index == 7:
+        from cosmos_theme import backdrop
+        return backdrop(size, size)
     atlas = theme_badge_atlas()
     if atlas is not None:
         edge = atlas.get_height()
@@ -289,7 +292,7 @@ class SettingsMenu:
     def build_appearance(self, appearance):
         page = self.pages['appearance']
         heading = Gtk.Box(spacing=8)
-        heading.pack_start(label(text('A different atmosphere', 'Настроение пространства'), 'menu-section-title'), True, True, 0)
+        heading.pack_start(label(text('Themes', 'Темы'), 'menu-section-title'), True, True, 0)
         page.pack_start(heading, False, False, 0)
         if not appearance:
             page.pack_start(label(text('Themes are available in the desktop player.', 'Темы доступны в настольном плеере.')), False, False, 0)
@@ -323,27 +326,28 @@ class SettingsMenu:
                   ('psychedelic', text('Slow Current', 'Тихое течение'), text('Liquid colour · follows sound', 'Текучий цвет · в ритме звука')),
                   ('velvet', text('Velvet Jazz', 'Бархатный джаз'), text('Burgundy & lamplight', 'Бордо и тёплый свет')),
                   ('mirrorball', text('Mirror room', 'Зеркальный зал'), text('Prismatic reflections', 'Свет и преломления')),
-                  ('christmas', text('Winter Glow', 'Рождество'), text('Pine & candlelight', 'Хвоя и свет свечей')))
+                  ('christmas', text('Winter Glow', 'Рождество'), text('Pine & candlelight', 'Хвоя и свет свечей')),
+                  ('cosmos', text('Cosmos', 'Космос'), ''))
         for index, (key, title, note) in enumerate(themes):
             card = Gtk.Button()
             card.get_style_context().add_class('theme-card')
             card.set_has_tooltip(False)
             row = Gtk.Box(spacing=8)
-            badge = theme_badge(index, 24 if key == 'classic' else 42)
+            badge = theme_badge(index, 24 if not note else 42)
             icon = Gtk.Image.new_from_pixbuf(badge) if badge else Gtk.Image.new_from_icon_name(
                 'preferences-desktop-theme-symbolic', Gtk.IconSize.MENU)
             icon.get_style_context().add_class('theme-badge')
             icon.set_valign(Gtk.Align.CENTER)
             row.pack_start(icon, False, False, 0)
             content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
-            content.pack_start(label(title, 'theme-card-title', wrap=key != 'classic'), False, False, 0)
+            content.pack_start(label(title, 'theme-card-title', wrap=bool(note)), False, False, 0)
             if note:
                 content.pack_start(label(note, 'theme-card-note'), False, False, 0)
             row.pack_start(content, True, True, 0)
             card.add(row)
             card.get_accessible().set_name(title)
             card.connect('clicked', lambda _b, key=key: save_theme(key))
-            if key == 'classic':
+            if not note:
                 card.get_style_context().add_class('theme-default')
                 heading.pack_end(card, False, False, 0)
             else:

@@ -15,9 +15,10 @@ from night_theme import CSS as NIGHT_CSS,preview as night_preview
 from mirror_theme import CSS as MIRROR_CSS,MirrorSurface
 from velvet_theme import CSS as VELVET_CSS,VelvetSurface
 from psychedelic_theme import CSS as PSYCHE_CSS,PsychedelicSurface
+from cosmos_theme import CSS as COSMOS_CSS, Starlight
 from smoked_glass import CSS as GLASS_CSS, SmokedGlassSurface
 
-THEMES = ('classic', 'christmas', 'nocturne', 'mirrorball', 'velvet', 'psychedelic', 'smoked-glass')
+THEMES = ('classic', 'christmas', 'nocturne', 'mirrorball', 'velvet', 'psychedelic', 'smoked-glass','cosmos')
 
 CSS=b'''
 .christmas-theme .card {
@@ -109,7 +110,7 @@ class Appearance:
         self.provider=Gtk.CssProvider();self.provider.load_from_data(CSS+NIGHT_CSS+MIRROR_CSS)
         self.screen=Gdk.Screen.get_default()
         Gtk.StyleContext.add_provider_for_screen(self.screen,self.provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+15)
-        self.velvet_provider=Gtk.CssProvider();self.velvet_provider.load_from_data(VELVET_CSS+PSYCHE_CSS+GLASS_CSS)
+        self.velvet_provider=Gtk.CssProvider();self.velvet_provider.load_from_data(VELVET_CSS+PSYCHE_CSS+GLASS_CSS+COSMOS_CSS)
         Gtk.StyleContext.add_provider_for_screen(self.screen,self.velvet_provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+22)
 
     @property
@@ -131,7 +132,10 @@ class Appearance:
     def smoked_glass(self):return self.theme=='smoked-glass'
 
     @property
-    def dark(self):return self.theme in ('nocturne','mirrorball','velvet','psychedelic','smoked-glass')
+    def cosmos(self):return self.theme=="cosmos"
+
+    @property
+    def dark(self):return self.theme in ('nocturne','mirrorball','velvet','psychedelic','smoked-glass','cosmos')
 
     @property
     def audio_host(self):return self._audio_host() if self._audio_host else None
@@ -203,7 +207,7 @@ class Appearance:
 
     def apply_classes(self,widget):
         context=widget.get_style_context()
-        for name,enabled in (('christmas-theme',self.christmas),('nocturne-theme',self.dark),('mirrorball-theme',self.mirrorball),('velvet-theme',self.velvet),('psychedelic-theme',self.psychedelic),('smoked-glass-theme',self.smoked_glass)):
+        for name,enabled in (('christmas-theme',self.christmas),('nocturne-theme',self.dark),('mirrorball-theme',self.mirrorball),('velvet-theme',self.velvet),('psychedelic-theme',self.psychedelic),('cosmos-theme',self.cosmos),('smoked-glass-theme',self.smoked_glass)):
             context.add_class(name) if enabled else context.remove_class(name)
 
     def close(self):
@@ -231,6 +235,7 @@ class WinterSurface:
         self.velvet=VelvetSurface(appearance,window,overlay,stage)
         self.psychedelic=PsychedelicSurface(appearance,window,overlay,stage)
         self.glass=SmokedGlassSurface(appearance,window,overlay,stage)
+        self.starlight=Starlight(overlay,stage)
         self.size_signal=window.connect('size-allocate',lambda *_:self.render())
         self.unmap_signal=window.connect('unmap',lambda *_:self.settle())
         self.destroy_signal=window.connect('destroy',lambda *_:self.close())
@@ -244,6 +249,7 @@ class WinterSurface:
         self.mirror.set_enabled(self.appearance.mirrorball)
         self.velvet.set_enabled(self.appearance.velvet)
         self.psychedelic.set_enabled(self.appearance.psychedelic)
+        self.starlight.set_visible(self.appearance.cosmos)
         self.glass.set_enabled(self.appearance.smoked_glass)
         if enabled:
             self.render()
@@ -291,6 +297,7 @@ class WinterSurface:
 
     def close(self):
         if self.closed:return
+        self.starlight.destroy()
         self.closed=True;self.settle();self.snow.close();self.mirror.close();self.velvet.close();self.psychedelic.close();self.glass.close();self.generation+=1
         for signal in (self.size_signal,self.unmap_signal,self.destroy_signal):
             if self.window.handler_is_connected(signal):self.window.disconnect(signal)

@@ -263,6 +263,34 @@ class YandexWeb:
         if not self.session or not self.queue:
             raise YandexError(text('My Wave returned no tracks. Check Yandex Plus.', 'Моя волна не вернула треки. Проверь Яндекс Плюс.'))
 
+    def prepare_playlist_transfer(self, items, alive):
+        from playlist_transfer import match_recordings
+
+        with self.lock:
+            api, uid = self.api, getattr(self, 'uid', '')
+        if not api or self.closed:
+            raise YandexError('Yandex Music account is unavailable.')
+
+        def search(request):
+            if not alive():
+                raise InterruptedError
+            # Search without an album so a catalogue reissue can still match.
+            query = ' '.join((request.artist, request.title))
+            result = api.call('search', text=query, type='track', page=0, timeout=6) or {}
+            return [track(item) for item in (result.get('tracks') or {}).get('results', [])[:25]
+                    if item.get('available', True)]
+
+        matched, missing = match_recordings(items, search)
+        return (api, uid), matched, missing
+
+    def export_playlist(self, account, title, items):
+        api, uid = account
+        # The preview must not be applied to a different account after sign-in.
+        with self.lock:
+            if self.closed or self.api is not api or getattr(self, 'uid', '') != uid:
+                raise YandexError('Yandex Music account changed during transfer.')
+        return api.create_private_playlist(uid, title, items)
+
     def request(self, method, **params):
         if method in ('podcasts', 'podcastEpisodes'):
             # Podcast catalogue requests do not hold the transport lock

@@ -248,6 +248,17 @@ def from_description(brain, description, alive):
     return [request for request in parse_text(content)[:12] if request.artist and request.title]
 
 
+def share_receipt(value):
+    if not isinstance(value, dict):
+        return {}
+    ident = value.get('id')
+    secret = value.get('owner_key')
+    if (isinstance(ident, str) and re.fullmatch(r'[0-9a-f]{14}', ident)
+            and isinstance(secret, str) and re.fullmatch(r'[0-9a-f]{48}', secret)):
+        return {'id': ident, 'owner_key': secret}
+    return {}
+
+
 class PlaylistStore:
     """Atomic local storage of reviewed selections, without the pasted input."""
     def __init__(self,path):
@@ -262,7 +273,9 @@ class PlaylistStore:
                 if items:
                     self.playlists.append({'id':str(value['id'])[:40],'title':clean(value['title']),
                         'description':clean(value.get('description')),'items':items,
-                        'export':str(value.get('export',''))[:200]})
+                        'export':str(value.get('export',''))[:200],
+                        'yandex_export':str(value.get('yandex_export',''))[:200],
+                        'published':share_receipt(value.get('published'))})
         except (OSError,ValueError,TypeError,KeyError):pass
 
     @staticmethod
@@ -283,9 +296,14 @@ class PlaylistStore:
 
     def add(self,title,description,items):
         if not clean(title) or not (items:=self.tracks(items)):raise ValueError('Empty playlist')
-        playlist={'id':uuid4().hex,'title':clean(title),'description':clean(description),'items':items,'export':''}
+        playlist={'id':uuid4().hex,'title':clean(title),'description':clean(description),'items':items,'export':'','yandex_export':'','published':{}}
         self.write((self.playlists+[playlist])[-60:])
         return playlist
 
-    def exported(self, ident, result):
-        self.write([dict(value,export=result) if value['id']==ident else value for value in self.playlists])
+    def exported(self, ident, result, source=SOURCE):
+        field = {SOURCE: 'export', 'yandex-music': 'yandex_export'}[source]
+        self.write([dict(value, **{field: result}) if value['id']==ident else value for value in self.playlists])
+
+    def set_published(self, ident, receipt):
+        self.write([dict(value, published=share_receipt(receipt)) if value['id']==ident else value
+                    for value in self.playlists])

@@ -7,6 +7,26 @@
 
 ### Твоя музыка. Чуть теплее.
 
+<a id="ember-1-0-6"></a>
+
+## 13 декабря 2026 · Ember 1.0.6 · Что включим?
+
+Попроси «джаз для работы», назови любимую песню или скажи «включи мой плейлист Джаз». Слова похожи, а слушать каждый раз хочется разное. В Ember 1.0.6 мы научили DJ лучше слышать эту разницу.
+
+[![Ember DJ](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/dj.webp)](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/dj.mp4)
+
+| [![Cosmos](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/cosmos.webp)](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/cosmos.mp4) | [![DJ](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/tracks.webp)](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/tracks.mp4) |
+|:---:|:---:|
+| Космос · 8 с | Появление треков · 3 с |
+
+Открыть MP4  ·  [DJ Studio](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/dj.mp4)  ·  [Cosmos](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/cosmos.mp4)  ·  [DJ Tracks](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/tracks.mp4)
+
+**Загляни в профиль.** На закате из твоих обложек собирается «Микс дня». Рядом — трек, который можно дослушать. Карандаш у приветствия задаёт имя для профиля и DJ. По умолчанию оно пустое.
+
+**Отправь другу музыку.** Сохрани плейлист в Ember, перенеси в Apple Music или Яндекс Музыку либо создай ссылку. Друг сможет открыть её без приложения и выбрать сервис для отдельных треков. Ссылку можно отключить в любой момент.
+
+[**Скачать Ember 1.0.6 →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.6) · [Все изменения и установка](docs/releases/1.0.6.md#русский)
+
 <a id="release-candidate-1-0-5"></a>
 <a id="ember-1-0-5"></a>
 

@@ -303,7 +303,7 @@ class PicksLift(Gtk.EventBox):
 
 
 class LibraryView(Gtk.Box):
-    def __init__(self,service,artwork,accounts,open_artist=None,open_album=None, *, open_daily_mix=None, open_smart_import=None, saved_imports=None):
+    def __init__(self,service,artwork,accounts,open_artist=None,open_album=None, *, open_daily_mix=None, open_smart_import=None, saved_imports=None, transfer_playlist=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL,spacing=13)
         self.service,self.artwork,self.accounts=service,artwork,accounts
         self.open_artist,self.open_album=open_artist,open_album
@@ -366,6 +366,12 @@ class LibraryView(Gtk.Box):
         self.transition_button=button('EmberFlow · '+text('Transitions','Переходы'),self.open_transitions)
         self.transition_button.set_no_show_all(True)
         self.context.pack_start(self.transition_button,False,False,0)
+        self.transfer_button=None
+        if transfer_playlist:
+            self.transfer_button=button(text('Transfer or share…','Перенести или поделиться…'),
+                                        lambda:transfer_playlist(self.selected['id']))
+            self.transfer_button.set_no_show_all(True)
+            self.context.pack_start(self.transfer_button,False,False,0)
         if open_artist:
             self.artist_button=button(text('Artist','Артист')+'  ›',lambda:open_artist(self.selected))
             self.context.pack_start(self.artist_button,False,False,0)
@@ -978,6 +984,8 @@ class LibraryView(Gtk.Box):
             owner=self.selected.get('artist') or self.selected.get('subtitle') or NAMES[self.source]
             self.subtitle.set_text(owner+'  ·  '+song_count(count)+('  ·  '+length if seconds else ''))
             if self.open_artist:self.artist_button.set_visible(self.source!='local' and self.selected.get('kind') in ('album','library-albums') and bool(self.selected.get('artist')))
+            if self.transfer_button:
+                self.transfer_button.set_visible(self.selected.get('kind')=='ember-playlist')
             self.transition_button.set_visible(not vk and self.is_playlist())
             self.transition_button.set_sensitive(len(self.songs())>1)
             self.context.show();count=len(self.songs());self.add_all_button.set_label('+ '+text(f'Queue {count}',f'В очередь · {count}'))

@@ -62,12 +62,16 @@ def tube_frames():
 def tube_frame(index):return tube_frames()[index]
 
 
-class TubeMeter(Gtk.Image):
+class TubeMeter(Gtk.Box):
     """No click/scroll handlers: this is a meter, never a volume control."""
     def __init__(self):
         super().__init__()
         self.level = self.velocity = 0.
         self.frame = None
+        from album_shelf import ShelfDrawing
+        self.canvas=ShelfDrawing(self.paint_frame)
+        self.canvas.set_size_request(FRAME_WIDTH,FRAME_HEIGHT)
+        self.add(self.canvas)
         self.set_valign(Gtk.Align.CENTER)
         self.set_can_focus(False)
         self.set_has_tooltip(False)
@@ -86,5 +90,8 @@ class TubeMeter(Gtk.Image):
         self.velocity = (self.velocity - rate * momentum * dt) * decay
         index = round(self.level * 200)
         if index != self.frame:
-            self.set_from_pixbuf(tube_frame(index))
             self.frame = index
+            self.canvas.queue_draw()
+
+    def paint_frame(self,cr):
+        self.canvas.paint_pixbuf(cr,tube_frame(self.frame),0,0,FRAME_WIDTH,FRAME_HEIGHT)

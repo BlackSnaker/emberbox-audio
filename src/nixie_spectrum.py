@@ -132,7 +132,7 @@ def frames():
 
 class NixieSpectrum(Gtk.Box):
     __gsignals__={'ready':(GObject.SignalFlags.RUN_FIRST,None,())}
-    def __init__(self):
+    def __init__(self, *, fixed_canvas=False):
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.set_halign(Gtk.Align.CENTER)
         self.set_valign(Gtk.Align.CENTER)
@@ -147,7 +147,15 @@ class NixieSpectrum(Gtk.Box):
         self.levels = [0.0] * 9
         self.indices = [-1] * 9
         self.tubes = []
-        for _ in range(9):
+        self.canvas=None
+        if fixed_canvas:
+            # One fixed drawing area avoids nine Gtk.Image size invalidations
+            # propagating up through the fullscreen stack on each audio tick.
+            from album_shelf import ShelfDrawing
+            self.canvas=ShelfDrawing(self.paint_tubes)
+            self.canvas.set_size_request(9*WIDTH+8*self.get_spacing(),HEIGHT)
+            self.pack_start(self.canvas,False,False,0)
+        for _ in range(0 if fixed_canvas else 9):
             image = Gtk.Image()
             image.set_size_request(WIDTH, HEIGHT)
             self.pack_start(image, False, False, 0)
@@ -171,13 +179,21 @@ class NixieSpectrum(Gtk.Box):
                 GLib.idle_add(apply)
             prepare_frames().add_done_callback(done)
 
+    def paint_tubes(self,cr):
+        width,height=(MINI_WIDTH,MINI_HEIGHT) if self.compact else (WIDTH,HEIGHT)
+        for i,index in enumerate(self.indices):
+            self.canvas.paint_pixbuf(cr,self.frames[max(0,index)],i*(width+self.get_spacing()),0,width,height)
+
     def set_levels(self, levels):
+        changed=False
         self.levels = list(levels[:9])
         for index, level in enumerate(levels[:9]):
             frame = round(max(0.0, min(1.0, level)) * (FRAME_COUNT - 1))
             if frame != self.indices[index]:
-                self.tubes[index].set_from_pixbuf(self.frames[frame])
+                changed=True
+                if self.canvas is None:self.tubes[index].set_from_pixbuf(self.frames[frame])
                 self.indices[index] = frame
+        if changed and self.canvas is not None:self.canvas.queue_draw()
 
     def set_compact(self, compact):
         if self.compact == compact:
@@ -189,6 +205,9 @@ class NixieSpectrum(Gtk.Box):
                                 [self.full_frames[0].scale_simple(MINI_WIDTH,MINI_HEIGHT,GdkPixbuf.InterpType.BILINEAR)]*FRAME_COUNT)
         self.frames = self.mini_frames if compact else self.full_frames
         self.set_spacing(3 if compact else 5)
+        if self.canvas is not None:
+            width,height=(MINI_WIDTH,MINI_HEIGHT) if compact else (WIDTH,HEIGHT)
+            self.canvas.set_size_request(9*width+8*self.get_spacing(),height)
         for image in self.tubes:
             image.set_size_request(MINI_WIDTH if compact else WIDTH, MINI_HEIGHT if compact else HEIGHT)
         self.indices = [-1] * 9

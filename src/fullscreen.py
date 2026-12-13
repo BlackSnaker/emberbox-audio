@@ -33,6 +33,7 @@ from dj_view import DJView,CSS as DJ_CSS
 from profile_view import ProfileView,CSS as PROFILE_CSS
 from daily_mix_view import DailyMixView,CSS as DAILY_MIX_CSS
 from smart_import_view import SmartImportView,CSS as SMART_IMPORT_CSS
+from playlist_transfer_view import PlaylistTransferView, CSS as PLAYLIST_TRANSFER_CSS
 from flow_control import FlowControl,CSS as FLOW_CSS
 from cover_change import CoverChange
 from cover_pause import CoverPause
@@ -143,7 +144,10 @@ def label(value, style, wrap=False):
 
 
 @lru_cache(maxsize=4)
-def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False,smoked_glass=False):
+def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False,smoked_glass=False,cosmos=False):
+    if cosmos:
+        from cosmos_theme import backdrop
+        return backdrop(width,height)
     if smoked_glass:
         return glass_backdrop(width,height)
     if psychedelic:
@@ -220,7 +224,7 @@ class FullscreenPlayer:
         self.window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         self.window.connect('delete-event',lambda *_args:(self.dismiss(),True)[1])
         self.window.connect('key-press-event',self.on_key)
-        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS+PROFILE_CSS+DAILY_MIX_CSS+SMART_IMPORT_CSS)
+        provider=Gtk.CssProvider();provider.load_from_data(CSS+LIBRARY_CSS+QUALITY_CSS+KARAOKE_CSS+ARTIST_CSS+DJ_CSS+FLOW_CSS+FAVORITE_CSS+MASHUP_CSS+PODCAST_CSS+CREDITS_CSS+PROFILE_CSS+DAILY_MIX_CSS+SMART_IMPORT_CSS+PLAYLIST_TRANSFER_CSS)
         Gtk.StyleContext.add_provider_for_screen(self.window.get_screen(),provider,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+5)
         self.provider=provider
         self.glass_provider=Gtk.CssProvider();self.glass_provider.load_from_data(GLASS_CSS+ARTIST_GLASS_CSS)
@@ -375,7 +379,8 @@ class FullscreenPlayer:
         self.pages.add_named(self.body,'playing')
         self.library_view=LibraryView(self.music,self.artwork,self.open_accounts,self.open_artist,self.show_album,
                                      open_daily_mix=self.open_daily_mix,open_smart_import=lambda:self.show_page('smart-import'),
-                                     saved_imports=lambda:self.smart_import.store.playlists)
+                                     saved_imports=lambda:self.smart_import.store.playlists,
+                                     transfer_playlist=lambda ident:self.smart_import.open_transfer(ident))
         self.album_shelf=AlbumRoom(self.music,self.artwork,self.show_album)
         self.queue_view=QueueView(self.music,self.artwork,self.open_artist)
         self.pages.add_named(self.library_view,'library');self.pages.add_named(self.queue_view,'queue')
@@ -392,7 +397,8 @@ class FullscreenPlayer:
         self.daily_return='profile'
         self.daily_mix=DailyMixView(self.dj,self.artwork,lambda:self.show_page(self.daily_return),self.open_artist)
         self.pages.add_named(self.daily_mix,'daily-mix')
-        self.smart_import=SmartImportView(self.music,self.artwork,self.dj.brain,lambda:self.show_page('library'))
+        self.smart_import=SmartImportView(self.music,self.artwork,self.dj.brain,lambda:self.show_page('library'),self.open_playlist_transfer)
+        self.transfer_view=None
         self.pages.add_named(self.smart_import,'smart-import')
         self.karaoke=KaraokeView(self);self.pages.add_named(self.karaoke,'karaoke')
         self.mashups=MashupView(self);self.pages.add_named(self.mashups,'mashup')
@@ -434,7 +440,7 @@ class FullscreenPlayer:
         console=Gtk.Box(spacing=28);self.console=console;console.get_style_context().add_class('stage-console')
         spectrum_box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
         spectrum_box.set_hexpand(True);spectrum_box.set_halign(Gtk.Align.START)
-        self.equalizer=NixieSpectrum();self.equalizer.set_compact(True)
+        self.equalizer=NixieSpectrum(fixed_canvas=True);self.equalizer.set_compact(True)
         spectrum_box.pack_start(self.equalizer,False,False,0)
         caption=label(text('●  LIVE SOUND','●  ЖИВОЙ ЗВУК'),'stage-overline');caption.set_halign(Gtk.Align.CENTER)
         spectrum_box.pack_start(caption,False,False,0)
@@ -495,7 +501,7 @@ class FullscreenPlayer:
             self.pending_page=None
             self.page_transition.finish()
         if self.winter_surface:
-            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic,self.winter_surface.glass):
+            for surface in (self.winter_surface.snow,self.winter_surface.mirror,self.winter_surface.psychedelic,self.winter_surface.glass,self.winter_surface.starlight):
                 surface.set_suspended(visible)
         self.background.set_visible(not visible)
         self.layout.set_visible(not visible)
@@ -516,6 +522,7 @@ class FullscreenPlayer:
         self.pending_page=None;self.page_transition.finish()
         self.glass_navigation.finish()
         edition=text('WINTER GLOW','ТЁПЛОЕ РОЖДЕСТВО') if self.appearance.christmas else (
+            text('COSMOS','КОСМОС') if self.appearance.cosmos else
             text('SMOKED GLASS','ДЫМЧАТОЕ СТЕКЛО') if self.appearance.smoked_glass else
             text('SLOW CURRENT','ТИХОЕ ТЕЧЕНИЕ') if self.appearance.psychedelic else
             text('VELVET JAZZ','БАРХАТНЫЙ ДЖАЗ') if self.appearance.velvet else
@@ -526,7 +533,7 @@ class FullscreenPlayer:
         self.layout_size=None
         # Discard the preceding theme's gradient immediately. Its replacement
         # is baked asynchronously; transitions meanwhile use the selected ink.
-        tone=GLASS_INK if self.appearance.smoked_glass else (18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
+        tone=(6,8,24) if self.appearance.cosmos else GLASS_INK if self.appearance.smoked_glass else (18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
         ink=GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,True,8,1,1)
         ink.fill((tone[0]<<24)|(tone[1]<<16)|(tone[2]<<8)|255);self.background.set_from_pixbuf(ink)
         self.bg_key=None;self.paint_background()
@@ -550,7 +557,9 @@ class FullscreenPlayer:
             total=len(self.music.book.queues[source])
             self.album_mode_text.set_text(text('Full album','Альбом целиком')+f'  ·  {index}/{total}  ·  '+self.music.album_title)
         self.nav_sync=True
-        for key,b in self.page_tabs.items():b.set_active(key==(self.pending_page or self.page))
+        selected_page=self.pending_page or self.page
+        if selected_page in ('smart-import','playlist-transfer'):selected_page='library'
+        for key,b in self.page_tabs.items():b.set_active(key==selected_page)
         self.profile_button.set_active((self.pending_page or self.page)=='profile')
         self.nav_sync=False
 
@@ -600,6 +609,7 @@ class FullscreenPlayer:
         if page=='karaoke':self.motion.set_playing(False)
         self.music_changed()
         if page in self.page_tabs:self.glass_navigation.select(self.page_tabs[page])
+        elif page in ('smart-import','playlist-transfer'):self.glass_navigation.select(self.page_tabs['library'])
         else:
             if page!='profile':self.page_transition.finish()
             self.glass_navigation.finish();self.glass_navigation.current=None
@@ -607,6 +617,18 @@ class FullscreenPlayer:
         if page!='artist':
             self.layout.get_preferred_size();self.layout.size_allocate(self.layout.get_allocation())
             self.page_transition.begin()
+
+    def open_playlist_transfer(self,playlist,return_page):
+        if self.closed or self.reveal.active:return
+        if self.transfer_view:
+            self.transfer_view.destroy()
+        view=PlaylistTransferView(playlist,self.smart_import.store,self.host,self.smart_import.export_pool,self.artwork,
+                                  lambda:self.show_page(return_page),self.smart_import.transfer_saved,self.open_accounts)
+        self.transfer_view=view
+        self.pages.add_named(view,'playlist-transfer')
+        allocation=self.window.get_allocation()
+        view.resize(self.layout.get_allocated_width(),allocation.height)
+        self.show_page('playlist-transfer',force=True)
 
     def open_artist(self,item=None):
         if self.reveal.active:return
@@ -704,7 +726,7 @@ class FullscreenPlayer:
 
     def suspend_desktop_visuals(self,suspended):
         surface=getattr(self.host,'winter_surface',None)
-        for component in (getattr(self.host,'frame_health',None),getattr(surface,'snow',None),getattr(surface,'mirror',None),getattr(surface,'psychedelic',None)):
+        for component in (getattr(self.host,'frame_health',None),getattr(surface,'snow',None),getattr(surface,'mirror',None),getattr(surface,'psychedelic',None),getattr(surface,'starlight',None)):
             if component:component.set_suspended(suspended)
 
     def hide(self):
@@ -879,6 +901,7 @@ class FullscreenPlayer:
         self.glass_navigation.set_valign(Gtk.Align.CENTER if inline else Gtk.Align.START)
         self.glass_navigation.set_margin_top(0 if inline else self.toolbar.get_preferred_height()[1]+self.header_layout.get_spacing())
         self.library_view.resize(width-2*margin,height);self.queue_view.resize(width-2*margin,height)
+        if self.transfer_view:self.transfer_view.resize(width-2*margin,height)
         self.layout.set_margin_start(margin);self.layout.set_margin_end(margin)
         self.layout.set_margin_top(8 if short else 12 if small else 32 if glass_reference else 36);self.layout.set_margin_bottom(10 if short else 14 if small else 32)
         self.body.set_spacing(max(32,min(100,int(width*.052))) if self.lyrics_visible else 0)
@@ -932,12 +955,13 @@ class FullscreenPlayer:
         velvet=bool(self.appearance and self.appearance.velvet)
         psychedelic=bool(self.appearance and self.appearance.psychedelic)
         smoked_glass=bool(self.appearance and self.appearance.smoked_glass)
-        palette=BASE_COLOR if smoked_glass else self.palette
-        key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass)
+        cosmos=bool(self.appearance and self.appearance.cosmos)
+        palette=BASE_COLOR if smoked_glass or cosmos else self.palette
+        key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos)
         if key==self.bg_key:return
         self.bg_key=key
         # SVG parsing/rasterisation must not block the first animation frames.
-        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass)
+        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos)
         def completed(result):
             try:pixels=result.result()
             except Exception:return
@@ -1089,6 +1113,13 @@ class FullscreenPlayer:
         if reader and reader.get_mapped():
             if key=='Escape':reader.popdown();return True
             return False
+        if self.page=='playlist-transfer':
+            if key=='Escape':
+                self.transfer_view.back()
+                return True
+            if key in ('space','Return','KP_Enter','Left','Right','Up','Down'):
+                focus=self.window.get_focus()
+                if focus and focus.get_ancestor(type(self.transfer_view)):return False
         if key=='Escape' and self.page=='room':
             shelf=self.album_shelf
             if shelf.cue_open:shelf.close_cue();return True
@@ -1195,6 +1226,7 @@ class FullscreenPlayer:
                 self.smart_import.source_eligible=eligible
                 if not eligible:self.smart_import.cancel()
                 self.smart_import.activate()
+        if self.page=='playlist-transfer':self.transfer_view.refresh()
         if self.page=='daily-mix' and self.daily_mix.mix.source!=h.source:self.daily_mix.prepare()
         if self.page=='profile' and self.profile.signature[0]!=h.source:self.profile.refresh()
         if self.page=='queue':self.queue_view.render()

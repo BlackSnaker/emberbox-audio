@@ -6,6 +6,26 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+<a id="ember-1-0-6"></a>
+
+## December 13, 2026 · Ember 1.0.6 · What shall we play?
+
+Ask for jazz to work to, a favourite recording, or that playlist you named Jazz. One word can take you in very different directions. In Ember 1.0.6, DJ listens for the difference.
+
+[![Ember DJ](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/dj.webp)](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/dj.mp4)
+
+| [![Cosmos](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/cosmos.webp)](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/cosmos.mp4) | [![DJ](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/tracks.webp)](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/tracks.mp4) |
+|:---:|:---:|
+| Cosmos · 8 s | Tracks appearing · 3 s |
+
+Watch MP4  ·  [DJ Studio](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/dj.mp4)  ·  [Cosmos](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/cosmos.mp4)  ·  [DJ Tracks](https://raw.githubusercontent.com/BlackSnaker/emberbox-audio/v1.0.6/docs/media/1.0.6/tracks.mp4)
+
+**Come home to your music.** Your sleeves rise over a sunset in Daily Mix. Resume the last track or choose a mood. The pencil by the greeting sets an optional name for both your profile and DJ. It starts blank.
+
+**Send a friend a playlist.** Keep it in Ember, transfer it to Apple Music or Yandex Music, or share a link. Friends can open individual tracks in their preferred service without installing Ember. You can disable the link later.
+
+[**Download Ember 1.0.6 →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.6) · [Release notes and installation](docs/releases/1.0.6.md#english)
+
 <a id="release-candidate-1-0-5"></a>
 <a id="ember-1-0-5"></a>
 

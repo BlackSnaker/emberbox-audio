@@ -6,13 +6,14 @@ from source_picker import text
 from dj_language import search_words
 
 SCHEMA={'type':'object','properties':{
-    'kind':{'type':'string','enum':['mix','genre','artist','track','similar','clarify']},
+    'kind':{'type':'string','enum':['mix','genre','artist','track','playlist','similar','clarify']},
     'query':{'type':'string','maxLength':64}},
     'required':['kind','query'],'additionalProperties':False}
-SYSTEM='''Interpret musical wishes. JSON only: kind (mix,genre,artist,track,similar,clarify), query.
+SYSTEM='''Interpret musical wishes. JSON only: kind (mix,genre,artist,track,playlist,similar,clarify), query.
 genre: a musical style, never an artist. "джаз"=jazz; "драм-н-бейс"=drum and bass; "пост-панк"=post punk.
 artist: an explicitly named act. "группа Кино"=Кино; "Metallica"=Metallica; "Pop Smoke"=Pop Smoke. Do not split names into genre/mood words.
 track: an explicitly named recording. "песня Happy"=Happy. Bare ambiguous names can be artist; never infer titles from conversational descriptions.
+playlist: only an existing named playlist, copy its exact name from the wish. "плейлист Джаз"=Джаз. Requests to build a mix for a mood or occasion are mix.
 similar: explicitly requests music LIKE a named artist, rather than only that artist.
 mix: ONE playlist search of 2-5 English keywords describing SOUND. Abstract wishes are not song titles: "до мурашек"=emotional cinematic; "хочу забыть тяжёлый день"=gentle chill; "чтобы прыгать"=energetic dance; "дождливый вечер"=mellow rainy jazz; "будто парю"=ethereal ambient.
 Combinations retain explicit genres and mood: "джаз повеселее"=upbeat jazz. Never replace an artist with a genre. Never invent artists, recordings, IDs or URLs.
@@ -112,6 +113,14 @@ def decode(data,prompt,previous,fallback):
     elif re.search(WITH_SINGING,value):instrumental=False
     elif fallback.instrumental is not None and fallback.instrumental!=base.instrumental:instrumental=fallback.instrumental
     avoid=tuple(dict.fromkeys(base.avoid+fallback.avoid))
+    if kind=='playlist':
+        from dj_intent import PLAYLIST
+        if not re.search(r'\b'+PLAYLIST+r'\b',value) or not re.search(r'(?<!\w)'+re.escape(query)+r'(?!\w)',prompt,re.I):
+            raise ValueError('Unmentioned playlist')
+        if fallback.mode=='mix' and (fallback.genres or fallback.search or fallback.mood!='any'):
+            raise ValueError('A sound description is not a named playlist')
+        return Intent(mode='playlist',target_kind='playlist',query=query,
+                      library_only=bool(re.search(r'\b(?:мой|мою|моя|my)\b',value)))
     if kind in ('artist','track','similar'):
         if fallback.mode=='mix' and fallback.genres and artist_key(query) in {artist_key(g) for g in fallback.genres}:
             raise ValueError('A requested genre is not an artist or title')

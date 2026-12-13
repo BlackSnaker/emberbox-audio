@@ -27,7 +27,9 @@ def original(kind):
 
 @lru_cache(maxsize=20)
 def material(kind,width,height,scale):
-    photo=ImageOps.fit(original(kind),(width*scale,height*scale),Image.Resampling.LANCZOS)
+    source=original('sunset' if kind=='avatar' else kind)
+    photo=ImageOps.fit(source,(width*scale,height*scale),Image.Resampling.LANCZOS,
+                       centering=(.89,.5) if kind=='avatar' else (.5,.5))
     return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(photo.tobytes()),
         GdkPixbuf.Colorspace.RGB,False,8,photo.width,photo.height,photo.width*3)
 
@@ -93,7 +95,8 @@ class ProfileArt(Gtk.DrawingArea):
         width,height=self.get_allocated_width(),self.get_allocated_height()
         if min(width,height)<2:return False
         c=self.c;c.cairo_save(cr)
-        rounded(c,cr,0,0,width,height,18 if self.kind=='daily' else 15 if self.kind=='mix' else 12);c.cairo_clip(cr)
+        radius={'avatar':min(width,height)/2,'sunset':23,'daily':18,'mix':15}.get(self.kind,12)
+        rounded(c,cr,0,0,width,height,radius);c.cairo_clip(cr)
         c.cairo_set_source_rgba(cr,.045,.065,.055,1);c.cairo_paint(cr)
         self.paint_background(cr,width,height)
         if self.sleeves:self.paint_sleeves(cr,width,height)
@@ -111,6 +114,11 @@ class ProfileArt(Gtk.DrawingArea):
         if width<height*2.9:edge=min(edge,width*.27)
         left=width*.38 if len(images)>1 else width*.64
         spread=min(height*.52,(width-left-edge-12)/max(1,len(images)-1))
+        sunset=self.kind=='sunset'
+        if sunset:
+            edge=min(height*.79,width*.214)
+            left=width*.69-edge*.5
+            spread=min(edge*.50,(width*.96-left-edge*.76)/2)
         if vinyl:
             # A restrained vinyl edge behind the last sleeve.
             center=left+spread*(len(images)-1)+edge*.76;cy=height*.64;radius=edge*.47
@@ -120,7 +128,11 @@ class ProfileArt(Gtk.DrawingArea):
                 c.cairo_set_source_rgba(cr,.45,.43,.34,.12);c.cairo_set_line_width(cr,.5);c.cairo_stroke(cr)
         for index in reversed(range(len(images))):
             size=edge*(1-index*.12);x=left+spread*index;y=height*.98-size
-            c.cairo_save(cr);c.cairo_translate(cr,x,y);c.cairo_rotate(cr,-.065+index*.025)
+            angle=-.065+index*.025
+            if sunset:
+                y=(height-size)*.5+size*.045*(1-index)
+                angle=-.09+index*.11
+            c.cairo_save(cr);c.cairo_translate(cr,x,y);c.cairo_rotate(cr,angle)
             for grow,alpha in ((7,.07),(4,.13),(1,.28)):
                 rounded(c,cr,-grow,2-grow,size+grow*2,size+grow*2,2)
                 c.cairo_set_source_rgba(cr,0,0,0,alpha);c.cairo_fill(cr)

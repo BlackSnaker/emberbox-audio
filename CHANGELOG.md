@@ -2,6 +2,15 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 1.0.6 — 2026-12-13 · What shall we play?
+
+- **DJ follows corrections.** Ask for a genre, artist, recording or saved playlist. Clarify what you meant without repeating the name. Saved playlists keep their sequence and repeated tracks.
+- **A new DJ studio.** An amber wave moves behind the microphone. Tracks float into the right pane like glass bubbles. The fullscreen tube display also needs fewer layout updates.
+- **A personal home.** The daily mix pairs a moving sunset with your artwork. Resume a track, pick a mood or return to recent favourites. The pencil beside the greeting edits the name shared with DJ. It starts blank and can be cleared at any time.
+- **Playlist transfers.** Keep a Smart Import playlist in Ember or sign in to create private copies in Apple Music and Yandex Music. Review Yandex matches and see each service’s result. Availability varies by catalogue.
+- **Share a playlist.** Choose Share → Create link to publish its title, description, artwork links and track details. Anyone with the link can open it without Ember. Spotify, YouTube, VK Music and SoundCloud offer individual track links. Disable the link while keeping the local playlist. Apple Music links now point more precisely to songs within albums.
+- **Cosmos.** Choose Cosmos in appearance settings for drifting blue and violet clouds, soft starlight and your album cover at centre stage.
+
 ## 1.0.5 — 2026-12-11 · Make it your mix
 
 - Smart Import turns a track list or description into a playlist, automatically selects Apple Music recordings and saves the result in Ember.

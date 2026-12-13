@@ -175,9 +175,12 @@ async function emberboxAppleCommand(request) {
       const ids=window.__emberLibraryCatalog||(window.__emberLibraryCatalog=new Map());
       ids.set(String(resource.id),mapped);while(ids.size>512)ids.delete(ids.keys().next().value);
     }
+    let shareUrl=publicUrl(a.url);
+    if(resource.type==='songs' && shareUrl.includes('/album/') && /^\d{1,20}$/.test(String(resource.id)) &&
+       new URL(a.url).searchParams.get('i')===String(resource.id))shareUrl+='?i='+resource.id;
     return {id: String(resource.id), catalogId:mapped, kind: String(resource.type), title: String(a.name || 'Untitled'),
       subtitle: String(a.artistName || a.curatorName || ''), image: image(a.artwork),
-      artist: String(a.artistName || ''), artists:creditArtists(resource), duration_ms: Number(a.durationInMillis || 0),
+      artist: String(a.artistName || ''), artists:creditArtists(resource), url:shareUrl, duration_ms: Number(a.durationInMillis || 0),
       uri: `apple:${resource.type}:${resource.id}`, playable: !!a.playParams,
       genres:(a.genreNames||[]).filter(v=>typeof v==='string').slice(0,8),album:String(a.albumName||''),
       releaseDate:String(a.releaseDate||''),trackCount:Number(a.trackCount||0),

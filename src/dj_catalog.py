@@ -2,12 +2,12 @@
 import hashlib,json,re,subprocess,time
 from concurrent.futures import wait,FIRST_COMPLETED
 from contextlib import nullcontext
-from dataclasses import replace
+from dataclasses import dataclass,replace
 from dj_lookups import Lookups
 from dj_intent import artist_key,same_artist,GENRES
 from discovery import LocalSpotify,cached_home
 from spotify_web import client_for
-from listening_queue import track
+from listening_queue import LIMIT,track
 from music_library import youtube_item
 from youtube_search import yt_dlp_executable,js_runtime_args
 
@@ -61,6 +61,26 @@ def context_score(value,intent,affinity):
     return score
 
 
+@dataclass(frozen=True)
+class PlaylistChoices:
+    # Only stable catalogue identifiers and short labels reach the dialogue.
+    options:tuple
+
+
+def playlist_matches(items,intent,scope):
+    def identity(item):return scope+str(item.get('uri') or item.get('id'))
+    if intent.playlist_id:
+        return [v for v in items if identity(v)==intent.playlist_id]
+    if len(items)<2:return items
+    options=[]
+    for item in items[:5]:
+        tracks=item.get('items') or []
+        first=tracks[0].get('title') if tracks else ''
+        label=item.get('subtitle') or item.get('artist') or item.get('description') or first or item.get('title')
+        options.append((identity(item),' '.join(str(label).split())[:36],len(tracks) or item.get('trackCount')))
+    return PlaylistChoices(tuple(options))
+
+
 class DJCatalog:
     BUDGET=5.
 
@@ -104,10 +124,63 @@ class DJCatalog:
             except Exception:pass
         return {'tracks':values[:150],'recent':recent}
 
+    def playlist(self,source,intent):
+        """Look in Ember and the active library before any public search."""
+        key=title_key(intent.query)
+        if not key:return {}
+        if source=='apple-music':
+            from smart_import import PlaylistStore
+            from paths import CONFIG_DIR
+            saved=PlaylistStore(CONFIG_DIR/'smart-playlists.json').playlists
+            own=playlist_matches([v for v in reversed(saved) if title_key(v['title'])==key],intent,'saved:')
+            if isinstance(own,PlaylistChoices):return {'warning':own}
+            if own:return {'items':own[0]['items']}
+            if intent.playlist_id.startswith('saved:'):return {}
+        if source not in ('apple-music','spotify','yandex-music'):
+            return {'warning':'playlist-unsupported'}
+
+        def pages(collection=None):
+            offset=0
+            for _ in range(6):
+                if self.closed:raise InterruptedError('closed')
+                result=self.music.repository.load(source,'tracks' if collection else 'home',
+                                                  collection=collection,offset=offset)
+                yield from (result.get('tracks') or result.get('items') or [])
+                following=result.get('next')
+                if not isinstance(following,int) or following<=offset:break
+                offset=following
+
+        def matches(items):
+            found={}
+            for item in items:
+                if not isinstance(item,dict) or title_key(item.get('title'))!=key:continue
+                if item.get('kind') not in ('playlist','playlists','library-playlists') and ':playlist:' not in item.get('uri',''):continue
+                ident=item.get('uri') or item.get('id')
+                if ident:found[ident]=item
+            return list(found.values())
+
+        choices=playlist_matches(matches(pages()),intent,'library:')
+        if not choices and not intent.library_only and not intent.playlist_id.startswith('library:'):
+            if source=='apple-music' and self.host.apple_mode=='native':
+                result=self.host.apple_web.request('search',term=intent.query,types='playlists')
+            else:result=self.music.repository.load(source,'search',term=intent.query)
+            choices=playlist_matches(matches(result.get('items') or []),intent,'public:')
+        if isinstance(choices,PlaylistChoices):return {'warning':choices}
+        if not choices:return {}
+        collection=choices[0];items=[]
+        for item in pages(collection):
+            if not track(item,source):continue
+            if len(items)>=LIMIT:return {'items':items,'warning':'playlist-limit'}
+            if source=='yandex-music':item=dict(item,playlistId=collection.get('id'))
+            items.append(item)
+        return {'items':items}
+
     def specific(self,source,intent):
         """Resolve a requested artist before asking for tracks, not song-title hits."""
         term=intent.query or ' '.join(intent.artists[:1]);resolved=None
-        if artist_key(term)=='beatles':term='The Beatles'
+        if intent.mode=='playlist':return self.playlist(source,intent)
+        if intent.target_kind=='track' and intent.artists:term+=' '+intent.artists[0]
+        if intent.target_kind!='track' and artist_key(term)=='beatles':term='The Beatles'
         if source!='youtube' and intent.target_kind!='track':
             try:
                 result=self.music.repository.load(source,'artist',collection={'name':term})
@@ -133,6 +206,10 @@ class DJCatalog:
             # happens to contain that name when the artist endpoint fails.
             if source!='youtube':return {'items':[]}
         if source=='youtube':result=self.youtube(term,lambda:not self.closed)
+        elif source=='soundcloud':
+            from soundcloud import search_command, search_items
+            payload=self.search_payload(search_command(term[:200]),lambda:not self.closed)
+            result={'items':list(search_items(payload))}
         else:result=self.music.repository.load(source,'search',term=term[:200])
         return {'items':[dict(v,_search_query=term) for v in (result.get('items') or result.get('tracks') or []) if isinstance(v,dict)]}
 
@@ -217,9 +294,9 @@ class DJCatalog:
                 return self.themed(source,query,intent,deadline)
             return self.music.repository.load(source,'search',term=query[:200])
         # Search takes priority over background enrichment on UI-backed sources.
-        specific=intent.mode in ('lookup','artist')
-        key=(source,'specific' if specific else 'search',query,intent.mode,intent.target_kind,intent.mood,intent.genres,intent.avoid,intent.instrumental)
-        search_future=self.cache.get(key,lambda:self.guarded(source,lambda:self.specific(source,intent) if specific else search()),ttl=180)
+        specific=intent.mode in ('lookup','artist','playlist')
+        key=(source,'specific' if specific else 'search',query,intent.mode,intent.target_kind,intent.artists,intent.library_only,intent.playlist_id,intent.mood,intent.genres,intent.avoid,intent.instrumental)
+        search_future=self.cache.get(key,lambda:self.guarded(source,lambda:self.specific(source,intent) if specific else search()),ttl=0 if intent.mode=='playlist' else 180)
         taste=tuple((name,round(weight,1)) for name,weight in sorted(affinity.items(),key=lambda p:p[1],reverse=True)[:12])
         personal_future=None if specific or intent.mode=='similar' else self.cache.get((source,'personal',intent.mood,intent.genres,intent.search,intent.avoid,intent.instrumental,taste),lambda:self.guarded(source,lambda:self.personal(source,intent,affinity)))
         pending={f for f in (search_future,personal_future) if f is not None};search_done=False;personal_done=False;first=None
@@ -233,7 +310,8 @@ class DJCatalog:
                 if future is personal_future:personal_done=True
                 try:data=future.result() or {}
                 except Exception:warnings.append('source-unavailable');continue
-                for value in (data.get('tracks') or data.get('items') or [])[:150]:
+                if data.get('warning'):warnings.append(data['warning'])
+                for value in (data.get('tracks') or data.get('items') or [])[:LIMIT if intent.mode=='playlist' else 150]:
                     if isinstance(value,dict) and track(value,source):candidates.append(value)
                 if future is personal_future:recent=data.get('recent',[])[:30]
             if candidates and first is None:first=time.monotonic()
@@ -284,34 +362,71 @@ class DJCatalog:
     def close(self):self.closed=True;self.cache.close()
 
     @staticmethod
-    def youtube(query,alive):
-        process=subprocess.Popen([yt_dlp_executable(),'--ignore-config','--flat-playlist','--dump-single-json',
-            '--no-warnings','--socket-timeout','8','--retries','0','--extractor-retries','0',*js_runtime_args(),
-            '--','ytsearch10:'+query[:200]],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
+    def search_payload(command,alive):
+        process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
         try:
             deadline=time.monotonic()+12
             while True:
                 if not alive():raise InterruptedError('cancelled')
                 try:stdout,_=process.communicate(timeout=.15);break
                 except subprocess.TimeoutExpired:
-                    if time.monotonic()>deadline:raise TimeoutError('YouTube search timed out')
-            if process.returncode:raise RuntimeError('YouTube search unavailable')
-            if len(stdout)>3_000_000:raise ValueError('YouTube response too large')
-            values=[]
-            for item in json.loads(stdout).get('entries',[])[:25]:
-                if not isinstance(item,dict) or not re.fullmatch(r'[\w-]{11}',str(item.get('id',''))):continue
-                duration=float(item.get('duration') or 0)
-                if item.get('live_status')=='is_live' or not 60<=duration<=900:continue
-                values.append(youtube_item(dict(item,channel=item.get('channel') or item.get('uploader') or '')))
-            return {'items':values}
+                    if time.monotonic()>deadline:raise TimeoutError('Media search timed out')
+            if process.returncode:raise RuntimeError('Media search unavailable')
+            if len(stdout)>3_000_000:raise ValueError('Media response too large')
+            return stdout
         finally:
             if process.poll() is None:process.terminate()
             try:process.wait(timeout=1)
             except subprocess.TimeoutExpired:process.kill();process.wait(timeout=1)
 
+    @staticmethod
+    def youtube(query,alive):
+        payload=DJCatalog.search_payload([yt_dlp_executable(),'--ignore-config','--flat-playlist','--dump-single-json',
+            '--no-warnings','--socket-timeout','8','--retries','0','--extractor-retries','0',*js_runtime_args(),
+            '--','ytsearch10:'+query[:200]],alive)
+        values=[]
+        for item in json.loads(payload).get('entries',[])[:25]:
+            if not isinstance(item,dict) or not re.fullmatch(r'[\w-]{11}',str(item.get('id',''))):continue
+            duration=float(item.get('duration') or 0)
+            if item.get('live_status')=='is_live' or not 60<=duration<=900:continue
+            values.append(youtube_item(dict(item,channel=item.get('channel') or item.get('uploader') or '')))
+        return {'items':values}
+
+
+def title_key(value):
+    return normalized(value or '').replace('ё','е')
+
+
+def recording_match(item,intent,source):
+    """Use title boundaries, then prefer the original over labelled variants."""
+    title=title_key(item['title']);wanted=title_key(intent.query)
+    artist=title_key(item['artist'])
+    if not wanted or item['kind']=='episode':return 0
+    if source in ('youtube','soundcloud'):
+        # Video titles often include the artist and an official-video suffix.
+        title=re.sub(r' (?:official )?(?:music video|video|audio|lyrics|visualizer)$','',title)
+        parts=re.split(r'\s+[—–-]\s+',item['title'],maxsplit=1)
+        if len(parts)==2 and title!=wanted:
+            artist=title_key(parts[0]);title=title[len(artist)+1:]
+    if intent.artists and not (same_artist(item['artist'],intent.artists[0]) or same_artist(artist,intent.artists[0])):return 0
+    if title==wanted:return 3
+    if not intent.artists and wanted in (artist+' '+title,title+' '+artist):return 3
+    if title.startswith(wanted+' '):
+        suffix=title[len(wanted)+1:]
+        if re.match(r'^(?:feat|featuring|ft|with|remaster(?:ed)?|\d{4} remaster(?:ed)?)\b',suffix):return 2
+        if re.search(r'\b(?:live|remix|mix|edit|version|acoustic|instrumental)\b',suffix):return 1
+    return 0
+
 
 def rank(values,source,intent,profile,affinity,exclude=(),limit=14,seed=''):
+    if intent.mode=='playlist':
+        # A saved sequence is not a recommendation pool. Keep even deliberate repeats.
+        return [dict(v,_reason='requested-playlist') for v in values
+                if (item:=track(v,source)) and item['kind']!='episode'
+                and profile.get(item['uri'],{}).get('vote',0)>=0][:LIMIT]
     seen=set(exclude);pool=[];now=time.time()
+    single=intent.target_kind=='track' and intent.mode=='lookup'
+    if single:limit=min(1,limit)
     resolved=next((v.get('_requested_artist') for v in values if v.get('_requested_artist')),None)
     requested=resolved or (intent.artists[0] if intent.mode=='artist' and intent.artists else '')
     direct=bool(requested or intent.mode=='lookup')
@@ -325,7 +440,10 @@ def rank(values,source,intent,profile,affinity,exclude=(),limit=14,seed=''):
         info=hints(value);style=style_hints(value);artist=normalized(valid['artist'])
         if source=='youtube':style+=' '+str(valid.get('title','')).casefold()
         if requested and not same_artist(valid['artist'],requested):continue
-        if intent.mode=='lookup' and not requested:
+        if single:
+            quality=recording_match(valid,intent,source)
+            if not quality:continue
+        elif intent.mode=='lookup' and not requested:
             terms=set(normalized(intent.query).split());actual=set((normalized(valid['title'])+' '+artist).split())
             if not terms or len(terms&actual)/len(terms)<.75:continue
         if intent.mode=='similar' and not any(artist_key(value.get('_dj_related',''))==artist_key(a) for a in intent.artists):continue
@@ -368,7 +486,7 @@ def rank(values,source,intent,profile,affinity,exclude=(),limit=14,seed=''):
                 score+=8;reason='favorite'
             elif value.get('_dj_related') and not preference and affinity.get(valid['artist'].casefold(),0)<=0:
                 score+=6;reason='similar'
-        pool.append((score,dict(value,_reason=reason)))
+        pool.append(((quality,score) if single else score,dict(value,_reason=reason)))
     pool.sort(key=lambda pair:pair[0],reverse=True)
     selected=[];artists={};titles=set()
     discoveries=[pair for pair in pool if pair[1]['_reason']=='similar'] if taste else []

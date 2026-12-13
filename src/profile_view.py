@@ -2,6 +2,7 @@
 from gi.repository import Gdk, GLib, Gtk, Pango
 from datetime import date
 from calendar import month_name
+import math
 import time
 
 from artist_catalog import album_ref
@@ -10,24 +11,32 @@ from listening_library import button, label, scroll
 from listening_queue import track
 from source_picker import text
 from profile_art import ProfileArt, ProfileLightArt, gradient
-from music_library import NAMES
 
 
 CSS = b'''
-.ember-stage .profile-identity { padding: 5px 14px; }
+popover.profile-settings {
+  background-color: #191b1b;
+  background-image: linear-gradient(140deg,rgba(244,197,143,.10),rgba(22,24,25,.24));
+  border: 1px solid rgba(255,215,159,.38); border-radius: 18px;
+  box-shadow: inset 0 1px 5px rgba(255,238,206,.13),0 6px 16px rgba(0,0,0,.32); }
+popover.profile-settings entry {
+  color: #fff0d4; caret-color: #ffce82; background: rgba(8,10,10,.65);
+  border: 1px solid rgba(255,219,168,.22); border-radius: 12px; box-shadow: none; }
+popover.profile-settings entry:focus { border-color: #d3a769; }
+popover.profile-settings entry selection { background: #815d33; color: white; }
+.ember-stage .profile-identity { padding: 3px 4px; }
 .ember-stage .profile-tabs { padding: 4px; background-color: rgba(15,18,24,.57);
-  border: 1px solid rgba(236,205,186,.14); border-radius: 17px; }
+  border: 1px solid rgba(236,205,186,.14); border-radius: 99px;
+  box-shadow: inset 0 1px 5px rgba(255,230,195,.09),0 4px 12px rgba(0,0,0,.24); }
 .ember-stage button.profile-tab {
   color: #d3c4bc; background: transparent; background-image: none; box-shadow: none;
-  padding: 6px 15px; border: 1px solid transparent; border-radius: 13px;
+  padding: 6px 15px; border: 1px solid transparent; border-radius: 99px;
   font-size: 13px; transition: background-color 160ms ease-out, border-color 160ms ease-out;
 }
-.ember-stage button.profile-tab:checked { color: #fff0d4; border-color: rgba(251,170,147,.42);
-  background-color: rgba(174,100,103,.29); }
+.ember-stage button.profile-tab:checked { color: #fff0d4; border-color: rgba(252,208,139,.45);
+  background-image: linear-gradient(160deg,rgba(234,177,106,.32),rgba(92,64,34,.34));
+  box-shadow: inset 0 1px 5px rgba(255,229,182,.24),0 0 12px rgba(230,150,62,.13); }
 .ember-stage button.profile-tab:hover,.ember-stage button.profile-tab:focus { background-color: rgba(233,211,167,.13); }
-.ember-stage .profile-source {
-  color: #ffe4c8; background-color: rgba(221,148,136,.13); border-radius: 11px;
-  padding: 4px 9px; font-size: 11px; }
 .ember-stage .profile-panel {
   border-radius: 15px; border: 1px solid rgba(227,204,167,.20); background-color: rgba(15,20,20,.62);
 }
@@ -69,30 +78,38 @@ CSS = b'''
 .ember-stage .small-screen button.profile-tab { min-width: 0; padding: 5px 8px; font-size: 11px; }
 .ember-stage .short-screen .profile-identity { padding-top: 2px; }
 .ember-stage .short-screen .profile-subtitle { font-size: 11px; }
-.ember-stage .profile-header {
-  background-image: linear-gradient(115deg,rgba(86,42,63,.57),rgba(22,26,34,.76) 72%,rgba(75,53,39,.32));
-  border: 1px solid rgba(248,206,182,.18); border-radius: 20px; padding: 3px 9px 8px;
-}
 .ember-stage .profile-home-title { color: #f8e9ca; font-size: 34px; font-weight: bold; }
 .ember-stage .profile-home-subtitle { color: #c9bc9e; font-size: 12px; }
-.ember-stage button.profile-account { padding: 4px 7px; border-radius: 22px;
-  background: transparent; border-color: transparent; box-shadow: none; }
-.ember-stage .profile-account-icon { padding: 8px; border: 1px solid rgba(239,197,126,.27); border-radius: 99px;
-  background-image: linear-gradient(135deg,rgba(218,187,129,.12),rgba(12,21,17,.6)); }
+.ember-stage button.profile-account { padding: 1px; border-radius: 99px;
+  background: transparent; border: 1px solid rgba(255,198,116,.42); box-shadow: 0 0 16px rgba(250,123,45,.18); }
+.ember-stage button.profile-account:hover,.ember-stage button.profile-account:focus {
+  border-color: #ffe3b2; box-shadow: 0 0 18px rgba(255,154,51,.34); }
+.ember-stage .profile-kicker { color: #ffcd83; font-size: 11px; font-weight: bold; letter-spacing: 3px; }
+.ember-stage .profile-hero button.stage-accent { border-radius: 99px; padding: 10px 24px; }
+.ember-stage .profile-airy .profile-mix-title { font-size: 48px; }
+.ember-stage .profile-airy .profile-heading,.ember-stage .profile-airy .profile-resume-heading,
+.ember-stage .profile-airy .profile-resume-title,.ember-stage .profile-airy .profile-mood-title { font-size: 22px; }
+.ember-stage .profile-airy .profile-subtitle,.ember-stage .profile-airy .profile-discovery-title { font-size: 16px; }
+.ember-stage .profile-airy .profile-caption,.ember-stage .profile-airy .profile-home-subtitle { font-size: 14px; }
+.ember-stage .profile-mood-play { min-width: 40px; min-height: 40px; border-radius: 99px;
+  color: #fff1d2; background-image: linear-gradient(145deg,rgba(255,230,181,.24),rgba(25,19,17,.67));
+  border: 1px solid rgba(255,219,178,.3); box-shadow: inset 0 1px 5px rgba(255,234,203,.15),0 2px 8px rgba(0,0,0,.35); }
+.ember-stage button.profile-mood-card:hover .profile-mood-play { background-color: rgba(241,171,97,.26); }
 .ember-stage .profile-editorial-card {
-  border-radius: 20px; border: 1px solid rgba(255,173,133,.48);
+  border-radius: 24px; border: 1px solid rgba(255,173,133,.48);
   background-color: rgba(15,24,21,.58);
   box-shadow: inset 0 1px rgba(255,230,179,.08),0 4px 12px rgba(0,0,0,.12);
 }
 .ember-stage .profile-hero { padding: 0; background: transparent; border: 0; box-shadow: none; }
 .ember-stage .profile-mix-title { font-size: 34px; font-weight: bold; color: #f8e9ca; }
-.ember-stage .profile-resume { padding: 15px 19px; border-radius: 17px;
-  background-image: linear-gradient(135deg,rgba(107,83,115,.39),rgba(21,27,34,.88));
+.ember-stage .profile-resume { padding: 15px 22px; border-radius: 24px;
+  background-image: radial-gradient(ellipse at 65% 0%,rgba(53,91,135,.38),transparent 66%),
+    linear-gradient(138deg,#503638,#20202c 33%,#161926 74%,#332725);
   background-color: rgba(15,24,21,.45); border: 1px solid rgba(225,193,142,.21);
   box-shadow: inset 0 1px rgba(255,230,179,.08),0 4px 12px rgba(0,0,0,.12); }
 .ember-stage .profile-resume-heading { color: #f4e3bf; font-size: 18px; font-weight: bold; }
 .ember-stage .profile-resume-title { color: #f4e3bf; font-size: 19px; font-weight: bold; }
-.ember-stage button.profile-resume-action { border-color: rgba(234,187,115,.24); color: #f3dfb9; padding: 7px 17px;
+.ember-stage button.profile-resume-action { border-color: rgba(234,187,115,.24); color: #f3dfb9; padding: 0 9px; min-width: 24px; min-height: 42px; border-radius: 99px;
   background-image: linear-gradient(140deg,rgba(208,190,142,.18),rgba(15,24,19,.25)); }
 .ember-stage button.profile-mood-card { padding: 0; border-radius: 13px; background: transparent;
   border: 1px solid rgba(225,193,142,.24); box-shadow: inset 0 1px rgba(245,224,184,.08); }
@@ -103,8 +120,8 @@ CSS = b'''
 .ember-stage .profile-discoveries { background: transparent; border: none; }
 .ember-stage button.profile-section-link { color: #e3d6b8; padding: 3px 8px;
   border-color: transparent; background: transparent; box-shadow: none; }
-.ember-stage button.profile-discovery { padding: 9px; background: transparent; border: 1px solid transparent;
-  border-radius: 14px; box-shadow: none; background-color: rgba(218,184,179,.055); }
+.ember-stage button.profile-discovery { padding: 3px; background: transparent; border: 1px solid transparent;
+  border-radius: 14px; box-shadow: none; }
 .ember-stage button.profile-discovery:hover,.ember-stage button.profile-discovery:focus {
   background-color: rgba(231,208,167,.055); border-color: rgba(231,208,167,.27); }
 .ember-stage .profile-discovery-title { font-size: 13px; font-weight: bold; color: #f3e5c9; }
@@ -153,9 +170,13 @@ def listening_sections(source, history, favorites, affinity):
 class ProfileHeroArt(ProfileLightArt):
     """A short entrance for the record sleeves, using GTK's frame clock."""
     def __init__(self):
-        super().__init__('daily', continuous=True, sleeves=True)
+        super().__init__('sunset', continuous=True, sleeves=True)
         self.motion = 0
         self.progress = 1.
+        self.foreground = None
+        self.foreground_key = None
+        self.connect('unmap', self.clear_foreground)
+        self.connect('destroy', self.clear_foreground)
         self.connect('map', self.animate)
         self.connect('unmap', self.finish)
 
@@ -184,10 +205,66 @@ class ProfileHeroArt(ProfileLightArt):
         self.progress = 1.
         self.queue_draw()
 
+    def stop_light(self, *_):
+        super().stop_light()
+        self.finish()
+
+    def paint_background(self, cr, width, height):
+        super().paint_background(cr, width, height)
+        if not self.photo or not self.light_tick:return
+        # A narrow moving reflection along the foreground ridges.
+        c=self.c
+        phase=math.tau*self.phase
+        crest=.36+.14*math.sin(phase)
+        sheen=gradient(c,0,0,width,0,(
+            (0.,1.,.35,.13,0.),(crest-.14,1.,.45,.14,0.),
+            (crest,1.,.72,.38,.32+.14*self.hover),(crest+.23,1.,.33,.12,0.),
+        ))
+        c.cairo_set_source(cr,sheen)
+        c.cairo_set_line_width(cr,.8)
+        for i in range(5):
+            offset=i*height*.008
+            c.cairo_move_to(cr,0,height*.85+offset)
+            c.cairo_curve_to(cr,width*.32,height*(.57+.09*math.sin(phase))+offset,
+                             width*.35,height*(1.17+.07*math.cos(phase))+offset*2,
+                             width*.8,height*.54+offset)
+            c.cairo_stroke(cr)
+        c.cairo_pattern_destroy(sheen)
+
+    def clear_foreground(self,*_):
+        if self.foreground:
+            self.c.cairo_surface_destroy(self.foreground)
+            self.foreground=None
+            self.foreground_key=None
+
     def paint_sleeves(self, cr, width, height, *, vinyl=False):
+        # Keep the rotated HiDPI artwork and fixed shadow off the hot path.
+        c=self.c
+        scale=self.get_scale_factor()
+        key=(width,height,scale,tuple(self.covers))
+        if self.motion:
+            self.paint_foreground(cr,width,height)
+            return
+        if key!=self.foreground_key:
+            self.clear_foreground()
+            self.foreground=c.cairo_image_surface_create(0,width*scale,height*scale)
+            layer=c.cairo_create(self.foreground)
+            try:
+                c.cairo_scale(layer,scale,scale)
+                self.paint_foreground(layer,width,height)
+                self.foreground_key=key
+            finally:
+                c.cairo_destroy(layer)
+        c.cairo_save(cr)
+        c.cairo_scale(cr,1/scale,1/scale)
+        c.cairo_set_source_surface(cr,self.foreground,0,0)
+        c.cairo_paint(cr)
+        c.cairo_restore(cr)
+
+    def paint_foreground(self, cr, width, height):
         c = self.c
         shade = gradient(c, 0, 0, width, 0, (
-            (0., .095, .028, .077, .95), (.38, .12, .035, .10, .84),
+            (0., .065, .035, .04, .85), (.26, .07, .025, .04, .56), (.46, .1, .02, .04, 0.),
             (.72, .14, .025, .09, .12), (1., .10, .025, .05, .24),
         ))
         c.cairo_set_source(cr, shade)
@@ -196,8 +273,7 @@ class ProfileHeroArt(ProfileLightArt):
         c.cairo_pattern_destroy(shade)
         c.cairo_save(cr)
         remaining = (1 - self.progress)**3
-        c.cairo_translate(cr, width*.09 + remaining*29, remaining*17)
-        c.cairo_scale(cr, .86, 1.)
+        c.cairo_translate(cr, remaining*29, remaining*17)
         super().paint_sleeves(cr, width, height, vinyl=False)
         c.cairo_restore(cr)
 
@@ -217,44 +293,73 @@ class ProfileView(Gtk.Box):
         self.content_width=1280;self.compact=False;self.discovery_size=78
         self.hero_key=None;self.hero_inputs=[Gtk.Image() for _ in range(3)]
         self.resume_key=None;self.resume_item=None;self.has_bookmark=False
-        self.header=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2,halign=Gtk.Align.CENTER)
-        self.header.get_style_context().add_class('profile-header')
+        self.header=Gtk.Box(spacing=8,halign=Gtk.Align.CENTER)
         identity=Gtk.Box(spacing=15)
         identity.get_style_context().add_class('profile-identity')
         name=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=1,valign=Gtk.Align.CENTER)
         self.home_title=label(text('Your profile','Твой профиль'),'profile-home-title',35)
-        name.pack_start(self.home_title,False,False,0)
-        details=Gtk.Box(spacing=10)
-        self.profile_source=label('','profile-source')
+        heading=Gtk.Box(spacing=8)
+        heading.pack_start(self.home_title,False,False,0)
+        name.pack_start(heading,False,False,0)
+        self.home_title.set_line_wrap(False)
+        self.home_title.set_ellipsize(Pango.EllipsizeMode.END)
         self.stats=label('','profile-home-subtitle',40)
-        details.pack_start(self.profile_source,False,False,0)
-        details.pack_start(self.stats,False,False,0)
-        name.pack_start(details,False,False,0)
+        name.pack_start(self.stats,False,False,0)
         identity.pack_start(name,True,True,0)
         account=Gtk.MenuButton(valign=Gtk.Align.CENTER)
         account.get_style_context().add_class('stage-quiet')
         account.get_style_context().add_class('profile-account')
-        account_words=Gtk.Box(spacing=10)
-        avatar=Gtk.Image.new_from_icon_name('avatar-default-symbolic',Gtk.IconSize.MENU)
-        avatar.get_style_context().add_class('profile-account-icon')
-        account_words.pack_start(avatar,False,False,0)
-        account_words.pack_start(label(text('Settings','Настройки'),'profile-subtitle'),False,False,0)
-        account.add(account_words);identity.pack_end(account,False,False,0)
+        self.avatar=ProfileArt('avatar')
+        self.avatar.set_hexpand(False)
+        account.add(self.avatar)
+        edit_title=text('Edit profile name','Изменить имя в профиле')
+        edit=button('✎',lambda:account.set_active(True),'stage-quiet',edit_title)
+        edit.set_valign(Gtk.Align.CENTER)
+        edit.set_tooltip_text(edit_title)
+        heading.pack_start(edit,False,False,0)
+        account.set_tooltip_text(text('Profile settings','Настройки профиля'))
+        account.get_accessible().set_name(account.get_tooltip_text())
+        identity.pack_start(account,False,False,0)
+        identity.reorder_child(account,0)
         menu=Gtk.Popover.new(account)
+        menu.get_style_context().add_class('profile-settings')
         choices=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
         for setter in ('set_margin_start','set_margin_end','set_margin_top','set_margin_bottom'):getattr(choices,setter)(12)
+        choices.pack_start(label(text('Your name','Твоё имя'),'profile-heading'),False,False,0)
+        choices.pack_start(label(text('Shared with Ember DJ','Так к тебе обратится и DJ'),'profile-subtitle'),False,False,0)
+        fields=Gtk.Box(spacing=6)
+        self.nickname_entry=Gtk.Entry()
+        entry=self.nickname_entry
+        entry.set_max_length(32)
+        entry.set_placeholder_text(text('Name or nickname','Имя или псевдоним'))
+        entry.get_accessible().set_name(edit_title)
+        fields.pack_start(entry,True,True,0)
+        def load_name(*_):
+            entry.set_text(self.dj.memory.settings.get('nickname',''))
+            entry.grab_focus()
+            entry.select_region(0,-1)
+        def save_name(*_):
+            value=entry.get_text().strip()
+            if value!=self.dj.memory.settings.get('nickname',''):
+                self.dj.option('nickname',value)
+                self.refresh()
+            menu.popdown()
+        menu.connect('map',load_name)
+        entry.connect('activate',save_name)
+        fields.pack_start(button(text('Save','Сохранить'),save_name,'stage-accent'),False,False,0)
+        choices.pack_start(fields,False,False,4)
         def open_preferences():
             self.tabs['preferences'].set_active(True)
             menu.popdown()
         choices.pack_start(button(text('Tune recommendations','Настроить рекомендации'),open_preferences),False,False,0)
         choices.show_all();menu.add(choices);account.set_popover(menu)
-        self.header.pack_start(identity,False,False,0)
+        self.header.pack_start(identity,True,True,0)
 
         self.pages=Gtk.Stack()
         self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self.pages.set_transition_duration(180)
         self.pages.set_vhomogeneous(False)
-        tab_bar=Gtk.Box(spacing=4,halign=Gtk.Align.START)
+        tab_bar=Gtk.Box(spacing=4,valign=Gtk.Align.CENTER,halign=Gtk.Align.END)
         tab_bar.get_style_context().add_class('profile-tabs')
         self.tabs={};self.columns={};self.scrollers={}
         parent=None
@@ -294,11 +399,13 @@ class ProfileView(Gtk.Box):
         words=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=7,valign=Gtk.Align.CENTER,halign=Gtk.Align.START)
         words.set_margin_start(28);words.set_margin_end(22)
         words.get_style_context().add_class('profile-hero')
+        self.kicker=label(text('✦  FOR YOU','✦  ДЛЯ ТЕБЯ'),'profile-kicker')
+        words.pack_start(self.kicker,False,False,0)
         words.pack_start(label(text('Daily mix','Микс дня'),'profile-mix-title',26),False,False,0)
         self.mix_note=label(text('A mix from your listening','Микс по твоим прослушиваниям'),'profile-subtitle',42)
-        self.mix_note.set_max_width_chars(30);self.mix_note.set_lines(2)
+        self.mix_note.set_lines(2);self.mix_note.set_ellipsize(Pango.EllipsizeMode.END)
         words.pack_start(self.mix_note,False,False,0)
-        self.mix=button(text('Open mix ›','Открыть микс ›'),open_mix,'stage-accent',text('Open daily mix','Открыть микс дня'))
+        self.mix=button(text('Open mix  ›','Открыть микс  ›'),open_mix,'stage-accent',text('Open daily mix','Открыть микс дня'))
         self.mix.set_halign(Gtk.Align.START);self.mix.set_margin_top(7)
         words.pack_start(self.mix,False,False,0)
         hero_layer.add_overlay(words)
@@ -341,7 +448,7 @@ class ProfileView(Gtk.Box):
         self.featured.pack_start(self.resume,False,False,0)
 
         mood_section=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
-        mood_section.pack_start(label(text('Today feels like…','Сегодня хочется…'),'profile-heading'),False,False,0)
+        mood_section.pack_start(label(text('By mood','Под настроение'),'profile-heading'),False,False,0)
         self.moods=Gtk.Box(spacing=14,homogeneous=True)
         self.mood_buttons=[]
         for key,title in (('relax',text('Unwind','Расслабиться')),('focus',text('Focus','Сосредоточиться')),
@@ -352,9 +459,13 @@ class ProfileView(Gtk.Box):
             art=Gtk.Overlay();art.add(picture);art.set_size_request(1,112)
             control.connect('state-flags-changed',self.mood_highlight,picture)
             caption=label(title,'profile-mood-title',24)
-            caption.set_halign(Gtk.Align.START);caption.set_valign(Gtk.Align.END)
-            caption.set_margin_start(21);caption.set_margin_bottom(17);caption.set_margin_end(12)
+            caption.set_halign(Gtk.Align.START);caption.set_valign(Gtk.Align.CENTER)
+            caption.set_margin_start(21);caption.set_margin_end(66)
             art.add_overlay(caption);art.set_overlay_pass_through(caption,True)
+            play=label('▶','profile-mood-play')
+            play.set_xalign(.5);play.set_halign(Gtk.Align.END);play.set_valign(Gtk.Align.CENTER)
+            play.set_margin_end(16)
+            art.add_overlay(play);art.set_overlay_pass_through(play,True)
             control.add(art)
             self.mood_buttons.append(control);self.moods.pack_start(control,True,True,0)
         mood_section.pack_start(self.moods,False,False,0)
@@ -363,10 +474,11 @@ class ProfileView(Gtk.Box):
         discovery_words=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
         self.discovery_heading=label(text('Could become a favourite','Может стать любимым'),'profile-heading')
         self.discovery_caption=label(text('Inspired by the music you love','По мотивам любимой музыки'),'profile-caption')
+        self.discovery_caption.set_no_show_all(True)
         discovery_words.pack_start(self.discovery_heading,False,False,0)
         discovery_words.pack_start(self.discovery_caption,False,False,0)
         discovery_header.pack_start(discovery_words,True,True,0)
-        self.discovery_refresh=button(text('See all ›','Смотреть всё ›'),
+        self.discovery_refresh=button(text('All ›','Все ›'),
             lambda:self.tabs['discoveries'].set_active(True),'stage-quiet')
         self.discovery_refresh.get_style_context().add_class('profile-section-link')
         self.discovery_refresh.set_valign(Gtk.Align.END)
@@ -466,7 +578,7 @@ class ProfileView(Gtk.Box):
 
     def resize(self,width,height=900):
         margin=max(24,min(88,int(width*.047)))
-        content=max(1,min(1280,width-2*margin-16))
+        content=max(1,min(1840,width-2*margin-16))
         self.content_width=content
         for column in (self.header,*self.columns.values()):
             if column.get_size_request()[0]!=content:column.set_size_request(content,-1)
@@ -474,18 +586,30 @@ class ProfileView(Gtk.Box):
             self.month_panels.set_orientation(Gtk.Orientation.VERTICAL if content<820 else Gtk.Orientation.HORIZONTAL)
         compact=width<1100
         stacked=content<820
+        airy=width>=1450 and height>=900
+        style=self.get_style_context()
+        if airy:style.add_class('profile-airy')
+        else:style.remove_class('profile-airy')
+        self.header.set_orientation(Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL)
+        avatar=66 if airy else 48
+        self.avatar.set_size_request(avatar,avatar)
+        self.kicker.set_no_show_all(height<800)
+        self.kicker.set_visible(height>=800)
+        self.resume_body.set_spacing(20 if airy else 12)
+        self.mix_note.set_max_width_chars(38 if airy else 22 if compact else 28)
+        self.columns['for-you'].set_spacing(13 if airy else 8)
         self.featured.set_orientation(Gtk.Orientation.VERTICAL if stacked else Gtk.Orientation.HORIZONTAL)
         self.resume.set_size_request(-1 if stacked else max(320,round(content*.35)),-1)
-        self.hero.set_size_request(1,166 if height<740 else 183 if height<850 else 211)
-        self.resume_body.set_orientation(Gtk.Orientation.HORIZONTAL)
-        size=100 if height<850 else 154
+        self.hero.set_size_request(1,max(166,min(290,round(height*.26))))
+        self.resume.set_spacing(6 if height<740 else 12)
+        size=min(180,round(height*.17),round(content*.114))
         if self.resume_image.get_size_request()[0]!=size:
             self.resume_key=None;self.resume_image.set_size_request(size,size)
             self.resume_art.set_size_request(size,size)
             if self.signature:self.update_resume(self.dj.profile_preferences.state(self.music.host.source))
         for control in self.mood_buttons:
-            control.get_child().set_size_request(1,66 if height<850 else 72)
-        discovery_size=64 if height<850 else 78
+            control.get_child().set_size_request(1,max(66,min(120,round(height*.106))))
+        discovery_size=64 if height<850 else 86 if airy else 78
         if (compact,discovery_size)!=(self.compact,self.discovery_size):
             self.compact=compact;self.discovery_size=discovery_size
             self.discovery_stamp=None;self.service_changed()
@@ -493,6 +617,9 @@ class ProfileView(Gtk.Box):
     def refresh(self):
         source=self.music.host.source
         memory=self.dj.memory
+        nickname=memory.settings.get('nickname','').strip()
+        greeting=text(f'Hello, {nickname}',f'Привет, {nickname}') if nickname else text('Your profile','Твой профиль')
+        if self.home_title.get_text()!=greeting:self.home_title.set_text(greeting)
         history=memory.profile(source)
         favorites=self.music.favorites
         prefs=self.dj.profile_preferences.state(source)
@@ -511,7 +638,6 @@ class ProfileView(Gtk.Box):
             'Для личного микса выбери другой источник.') if source=='vk-music' else
             text('A mix from your listening','Микс по твоим прослушиваниям'))
         saved,recent,artists=listening_sections(source,history,favorites.items.values(),memory.artist_affinity(source))
-        self.profile_source.set_text(NAMES[source])
         self.stats.set_text(text(f'{len(saved)} saved  ·  {len(recent)} heard',f'{len(saved)} в избранном  ·  {len(recent)} прослушано'))
         self.data={'for-you':recent[:3],'favorites':saved,'history':recent,'artists':artists}
         self.update_hero(prefs,artists,saved,recent)
@@ -690,9 +816,10 @@ class ProfileView(Gtk.Box):
         if not items:
             known=(*self.data.get('favorites',[]),*self.data.get('history',[]))
             items=list({item['uri']:item for item in reversed(known)}.values())[::-1][:24]
+        self.discovery_caption.set_visible(bool(items and not discoveries and (self.dj.discovery_busy or self.dj.discovery_error)))
         self.discovery_refresh.set_sensitive(bool(items))
         self.discovery_heading.set_text(text('Could become a favourite','Может стать любимым') if discoveries else
-            text('Familiar, on your frequency','Знакомое на твоей частоте') if items else
+            text('Back in rotation','Снова в ротации') if items else
             text('Find your next favourite','Найди новую любимую музыку'))
         self.discovery_caption.set_text(text('Inspired by the music you love','По мотивам любимой музыки') if discoveries else
             words if self.dj.discovery_busy or self.dj.discovery_error else
