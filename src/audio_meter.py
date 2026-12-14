@@ -17,7 +17,8 @@ FRAMES = 4096
 CHANNELS = 2
 FRAME_BYTES = CHANNELS * 4
 WINDOW_BYTES = FRAMES * FRAME_BYTES
-HOP_BYTES = (FRAMES // 2) * FRAME_BYTES
+HOP_FRAMES = RATE // 60  # Keep the FFT window, advance by one display interval.
+HOP_BYTES = HOP_FRAMES * FRAME_BYTES
 EDGES = (55, 100, 180, 320, 570, 1000, 1800, 3200, 5800, 11000)
 GAIN = (1.0, 1.0, 1.12, 1.30, 1.60, 2.0, 2.7, 4.0, 6.0)
 WINDOW = np.hanning(FRAMES).astype(np.float32)
@@ -172,15 +173,15 @@ class SpotifyAudioMeter:
                 # its real place in the capture buffer, rather than stamping
                 # several different drum attacks with the same wall clock.
                 end=time.monotonic()-.05-(len(buffer)-WINDOW_BYTES)/FRAME_BYTES/RATE
-                self._measure(bytes(buffer[:WINDOW_BYTES]),end)
+                self._measure(bytes(buffer[:WINDOW_BYTES]),end,hop=HOP_FRAMES)
                 del buffer[:HOP_BYTES]
 
-    def _measure(self, raw, sample_end=None):
+    def _measure(self, raw, sample_end=None, *, hop=FRAMES//2):
         samples = np.frombuffer(raw, dtype='<f4').reshape(FRAMES, CHANNELS)
         with self._rhythm_lock:
             tap=self.rhythm;rhythm_check=self.rhythm_check
         if tap:
-            now=time.monotonic();tap.feed(samples[-FRAMES//2:],sample_end if sample_end is not None else now-.05)
+            now=time.monotonic();tap.feed(samples[-hop:],sample_end if sample_end is not None else now-.05)
             if now-rhythm_check>=1:
                 grid=tap.result()
                 with self._rhythm_lock:

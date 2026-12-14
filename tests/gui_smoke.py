@@ -604,7 +604,7 @@ try:
           patch.object(podcasts.discovery, 'search', return_value=[show]) as search,
           patch.object(podcasts.catalogue, 'open_show', return_value=(dict(show,description='Show notes.'),[episode])) as load):
         prepared.show_page('podcasts', force=True)
-        wait(lambda: podcasts.results == [show] and not prepared.page_transition.active,
+        wait(lambda: podcasts.results == [show],
              lambda: 'The podcast wall did not load')
         assert podcasts.wall.get_mapped() and podcasts.wall.get_children()
         podcasts.language_menu.set_active_id('en')
@@ -630,7 +630,7 @@ try:
         load.assert_called_once_with('apple-podcasts', show)
     podcasts.providers['spotify'].clicked()
     assert podcasts.provider == 'spotify' and podcasts.sign_in.get_visible()
-    wait(lambda: not prepared.page_transition.active, lambda: 'Podcasts page transition never finished')
+    assert prepared.pages.get_visible_child_name()=='podcasts'
     prepared.show_settings()
     app.settings.select_section('system')
     app.settings.tour_button.clicked()

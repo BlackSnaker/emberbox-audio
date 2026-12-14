@@ -578,7 +578,8 @@ class RecordCue(Gtk.Overlay):
                                     tube_width*.88,tube_height*.86)
 
     def update_lamps(self, levels):
-        levels = tuple(round(level*95)/95 for level in levels)
+        steps = len(self.spectrum.full_frames)-1
+        levels = tuple(round(level*steps)/steps for level in levels)
         if self.hardware and levels != self.levels:
             self.levels = levels
             if meter := self.renderer.native_mounts.get('meter'):

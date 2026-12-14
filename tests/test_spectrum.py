@@ -10,6 +10,19 @@ import audio_meter
 
 
 class SpectrumTests(unittest.TestCase):
+    def test_live_hops_feed_one_second_of_unique_audio_at_60_hz(self):
+        meter=audio_meter.SpotifyAudioMeter()
+        meter.request_rhythm('mirrorball','live')
+        hop=audio_meter.HOP_FRAMES
+        self.assertEqual(hop*60,audio_meter.RATE)
+        pcm=np.arange(audio_meter.FRAMES+59*hop,dtype='<f4')/audio_meter.RATE
+        stereo=np.column_stack((pcm,pcm))
+        with patch.object(meter.rhythm,'feed') as feed:
+            for i in range(60):
+                meter._measure(stereo[i*hop:i*hop+audio_meter.FRAMES].tobytes(),hop=hop)
+            heard=np.concatenate([call.args[0] for call in feed.call_args_list])
+            np.testing.assert_array_equal(heard,stereo[-audio_meter.RATE:])
+
     def test_slow_recorder_cleanup_never_blocks_a_track_transition(self):
         entered, release, finished = (threading.Event() for _ in range(3))
         class SlowRecorder:

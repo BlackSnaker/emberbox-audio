@@ -28,7 +28,7 @@ def bindings():
     return cairo,gtk,pointer
 
 
-def snapshot(widget,allocation):
+def snapshot(widget,allocation,*,retain=False):
     """Return a single BGRA premultiplied frame; never save account UI to disk."""
     cairo,gtk,pointer=bindings()
     surface=cairo.cairo_image_surface_create(0,allocation.width,allocation.height)
@@ -43,6 +43,11 @@ def snapshot(widget,allocation):
         cairo.cairo_translate(context,area.x,area.y)
         gtk.gtk_widget_draw(pointer(widget.__gpointer__,None),context)
         cairo.cairo_surface_flush(surface)
+        if retain:
+            # Transfer ownership to the transition without a round trip via Python bytes.
+            result=surface
+            surface=None
+            return result
         stride=cairo.cairo_image_surface_get_stride(surface)
         data=C.string_at(cairo.cairo_image_surface_get_data(surface),stride*allocation.height)
         if stride!=allocation.width*4:
@@ -50,7 +55,8 @@ def snapshot(widget,allocation):
         return allocation.width,allocation.height,data
     finally:
         if not mapped:widget.unmap()
-        cairo.cairo_destroy(context);cairo.cairo_surface_destroy(surface)
+        cairo.cairo_destroy(context)
+        if surface:cairo.cairo_surface_destroy(surface)
 
 
 def warm_window(widget,window,allocation):

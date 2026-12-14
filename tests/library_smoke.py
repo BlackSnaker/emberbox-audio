@@ -251,7 +251,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         view.song_buttons[0][1].clicked();view.song_buttons[1][1].clicked();view.song_buttons[2][1].clicked()
         assert len(service.book.upcoming('spotify'))==3 and not plays,'Adding must never autoplay'
         shot(stage,'album-1920')
-        stage.page_tabs['queue'].clicked();f.settle(.25);queue=stage.queue_view
+        stage.page_tabs['queue'].clicked();wait(lambda:stage.page=='queue');queue=stage.queue_view
         assert len(queue.rows)==3
         # Local time changes the heading without rebuilding the queue or touching playback.
         original_rows=list(queue.rows);original_plays=list(plays)
@@ -281,19 +281,13 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
                 assert queue.title.get_text()==text(en,ru),(hour,queue.title.get_text())
             assert queue.rows==original_rows and plays==original_plays
         queue.render()
-        # A burst never composites a stack of half-faded pages. The indicator
-        # follows every click, while the content honours only the latest intent.
-        from unittest.mock import patch as watch
-        import page_transition
-        with watch.object(page_transition,'snapshot',wraps=page_transition.snapshot) as captures:
-            stage.show_page('playing')
-            assert stage.page_transition.active
-            for destination in ('library','queue','library','playing','queue'):
-                stage.show_page(destination)
-            assert stage.page=='playing' and stage.pending_page=='queue'
-            wait(lambda:stage.page=='queue' and not stage.page_transition.active and stage.pending_page is None)
-            assert captures.call_count<=4,'A click burst must not build a multi-page ghost image'
-            assert stage.pages.get_opacity()==1. and stage.page_transition.canvas is None
+        # The lens follows the latest selection without delaying the page.
+        assert stage.pages.get_transition_type()==Gtk.StackTransitionType.NONE
+        for destination in ('playing','library','queue','library','playing','queue'):
+            stage.show_page(destination)
+            assert stage.pages.get_visible_child_name()==destination
+            assert stage.glass_navigation.current==stage.page_tabs[destination]
+            assert stage.pages.get_opacity()==1.
         assert host.calls==[],'Visual navigation must not control playback'
         queue.rows[2][1].clicked()
         assert [i['id'] for _,i in service.book.upcoming('spotify')]==['A','C','B']
@@ -578,6 +572,12 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             stage.show_page('library',force=True)
             view.select('home')
             wait(lambda:view.daily_mix_button is not None and not view.busy)
+            before=[item for _,item in view.album_buttons]
+            for index in (1,0):
+                view.picks_modes.get_children()[index].clicked()
+                f.settle(.12)
+                assert view.picks_list==bool(index)
+                assert [item for _,item in view.album_buttons]==before
             daily_card=view.daily_mix_button
             assert view.content.get_children()[0].get_child() is daily_card
             assert daily_card.get_mapped() and text('For you','Для тебя') in list(f.labels(daily_card))

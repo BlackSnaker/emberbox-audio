@@ -85,7 +85,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             s.memory.record('spotify',item,'listen')
         s.memory.record('apple-music',{'uri':'apple:songs:80','title':'Other source','artist':'Private Artist'},'listen')
         stage.profile_button.clicked()
-        wait(lambda:stage.page=='profile' and not stage.page_transition.active)
+        wait(lambda:stage.pages.get_visible_child_name()=='profile')
         assert stage.profile.timer and stage.profile_button.get_active()
         profile=stage.profile
         assert profile.pages.get_visible_child_name()=='for-you'

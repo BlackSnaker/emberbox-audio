@@ -56,6 +56,10 @@ try:
         poses=[glass.liquid_geometry(start,end,i/100) for i in range(101)]
         assert max(rect[2] for rect,neck in poses)>max(start[2],end[2])+60
         assert max(neck for rect,neck in poses)>.5,'Long travel needs a liquid bridge, not a rigid capsule'
+        # At 60 Hz a long jump must not pinch abruptly or hold a flat peak.
+        waist=[glass.liquid_geometry(start,end,i/22)[1] for i in range(23)]
+        assert max(abs(a-b) for a,b in zip(waist,waist[1:]))<.12
+        assert waist[10]<waist[11]>waist[12]
         left=[rect[0] for rect,neck in poses];right=[rect[0]+rect[2] for rect,neck in poses]
         direction=1 if end[0]>start[0] else -1
         assert all(direction*(b-a)>=-1e-8 for edge in (left,right) for a,b in zip(edge,edge[1:])), 'No backwards snap or overshoot'
@@ -88,7 +92,7 @@ try:
         assert any(.1<p<.8 for p in samples) and refracted,'Moving glass must actually refract the cached letters'
         assert capture.call_count==1,'Do not recapture or rerasterise live GTK every frame'
         wait();assert window.get_size()==geometry
-        select(0);settle(.30);previous=lens.rect;neck=lens.neck;strip=lens.frame;captures=capture.call_count
+        select(0);settle(lens.DURATION*.4);assert lens.active;previous=lens.rect;neck=lens.neck;strip=lens.frame;captures=capture.call_count
         select(3);assert lens.active and lens.start==previous and lens.neck==neck,'An interrupted lens must retain its visible contour'
         assert lens.frame==strip and capture.call_count==captures,'Rapid clicks must not restore live CSS or recapture the strip'
         rect,resumed_neck=glass.liquid_geometry(lens.start,lens.end,0,lens.start_neck)

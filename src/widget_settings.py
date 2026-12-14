@@ -1,6 +1,7 @@
 """Sectioned desktop settings on a small, tactile liquid-glass surface."""
 from functools import lru_cache
 from pathlib import Path
+from PIL import Image, ImageDraw
 
 from gi.repository import GdkPixbuf, GLib, Gtk
 from source_picker import text
@@ -12,24 +13,31 @@ def theme_badge_atlas():
     root = Path(__file__).resolve().parent
     for folder in (root, root.parent):
         try:
-            return GdkPixbuf.Pixbuf.new_from_file(str(folder / 'assets' / 'theme-badges.png'))
-        except GLib.Error:
+            with Image.open(folder / 'assets' / 'theme-badges.png') as image:
+                return image.convert('RGB')
+        except OSError:
             continue
     return None
 
 
 @lru_cache(maxsize=8)
 def theme_badge(index, size):
-    if index == 7:
-        from cosmos_theme import backdrop
-        return backdrop(size, size)
     atlas = theme_badge_atlas()
-    if atlas is not None:
-        edge = atlas.get_height()
-        if (index + 1) * edge <= atlas.get_width():
-            return atlas.new_subpixbuf(index * edge, 0, edge, edge).scale_simple(
-                size, size, GdkPixbuf.InterpType.HYPER)
-    return None
+    if atlas is None or not 0 <= index < 8:
+        return None
+    # Four columns, two rows. Inset the crop to exclude shared edge pixels.
+    row, col = divmod(index, 4)
+    w, h = atlas.width / 4, atlas.height / 2
+    side = int(min(w, h) * .96)
+    x = round((col + .5) * w - side / 2)
+    y = round((row + .5) * h - side / 2)
+    tile = atlas.crop((x, y, x + side, y + side))
+    mask = Image.new('L', tile.size)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, side-1, side-1), side/4, fill=255)
+    tile.putalpha(mask)
+    pixels = tile.resize((size, size), Image.Resampling.LANCZOS)
+    return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(pixels.tobytes()),
+        GdkPixbuf.Colorspace.RGB, True, 8, size, size, size*4)
 
 
 def settings_button(callback):

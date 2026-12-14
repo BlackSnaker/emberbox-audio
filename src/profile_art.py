@@ -28,8 +28,14 @@ def original(kind):
 @lru_cache(maxsize=20)
 def material(kind,width,height,scale):
     source=original('sunset' if kind=='avatar' else kind)
-    photo=ImageOps.fit(source,(width*scale,height*scale),Image.Resampling.LANCZOS,
-                       centering=(.89,.5) if kind=='avatar' else (.5,.5))
+    size=(width*scale,height*scale)
+    if kind=='picks-create':
+        # Keep the glass notes intact and reserve the dark left side for the label.
+        photo=ImageOps.pad(source,size,Image.Resampling.LANCZOS,
+                           color=source.getpixel((0,0)),centering=(1.,.5))
+    else:
+        photo=ImageOps.fit(source,size,Image.Resampling.LANCZOS,
+                           centering=(.89,.5) if kind=='avatar' else (.5,.5))
     return GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(photo.tobytes()),
         GdkPixbuf.Colorspace.RGB,False,8,photo.width,photo.height,photo.width*3)
 

@@ -1,6 +1,6 @@
 """Fullscreen collection and queue pages, rendered from typed music metadata."""
 from datetime import datetime
-from math import exp, sin, tau
+from profile_art import ProfileLightArt
 from gi.repository import Gdk,GLib,Gtk,Pango,GdkPixbuf
 from source_picker import text
 from discovery_panel import clear
@@ -9,40 +9,19 @@ from music_library import NAMES,snapshot
 from track_list import RecordList,RecordRow,CSS as RECORD_CSS
 from flow_editor import FlowEditor,CSS as FLOW_CSS
 from flow_plans import playlist_key
-from album_shelf import CSS as SHELF_CSS, ShelfDrawing
-from cover_pause_paint import gradient,rounded
+from album_shelf import CSS as SHELF_CSS
 from album_shelf_data import release_reference
 
 CSS=b'''
-.ember-stage button.picks-banner {
-  padding: 0; border-radius: 17px; border: 1px solid rgba(239,193,142,.23);
-  background-color: #211014; background-image: none; box-shadow: none;
+.ember-stage button.picks-banner, .ember-stage button.picks-create {
+  padding: 0; border-radius: 14px; border: 1px solid rgba(255,182,117,.52);
+  background: #251417; box-shadow: 0 3px 12px rgba(205,83,44,.16);
 }
-.smoked-glass-theme button.picks-banner {
-  border-color: rgba(249,194,127,.56); box-shadow: 0 2px 8px rgba(8,10,9,.33);
+.ember-stage button.picks-banner:hover, .ember-stage button.picks-create:hover,
+.ember-stage button.picks-banner:focus, .ember-stage button.picks-create:focus {
+  border-color: #ffce91; box-shadow: 0 4px 14px rgba(255,148,65,.26);
 }
-.ember-stage button.picks-banner:hover, .ember-stage button.picks-banner:focus,
-.ember-stage button.picks-track:hover, .ember-stage button.picks-track:focus {
-  border-color: rgba(253,194,116,.76);
-}
-.ember-stage .picks-feature-row button.picks-banner {
-  border-color: rgba(253,193,140,.57); border-top-color: rgba(255,215,176,.76);
-  box-shadow: inset 0 0 0 1px rgba(248,168,111,.18), 0 0 11px rgba(231,112,83,.19), 0 4px 12px rgba(37,13,9,.22);
-}
-.ember-stage button.picks-create {
-  padding: 0; border-radius: 17px; border: 1px solid rgba(255,215,160,.57);
-  border-top-color: rgba(255,228,190,.75); border-bottom-color: rgba(241,172,99,.58);
-  background-color: #29211b; background-image: none;
-  box-shadow: inset 0 0 0 1px rgba(255,218,162,.15), 0 0 12px rgba(229,161,96,.19), 0 4px 14px rgba(31,20,12,.25);
-}
-.ember-stage .picks-feature-row button.picks-banner:hover, .ember-stage .picks-feature-row button.picks-banner:focus,
-.ember-stage button.picks-create:hover, .ember-stage button.picks-create:focus {
-  border-color: #f0c083; box-shadow: inset 0 0 0 1px rgba(255,227,180,.30), 0 3px 14px rgba(225,139,62,.20);
-}
-.smoked-glass-theme.ember-stage button.picks-create,
-.smoked-glass-theme.ember-stage .picks-feature-row button.picks-banner {
-  border-color: rgba(255,228,193,.87);
-}
+.picks-kicker { color: #ffcf82; font-weight: bold; letter-spacing: 2px; font-size: 11px; }
 .picks-create-title { color: #fff1da; font-size: 25px; font-weight: bold; }
 .picks-create-action {
   color: #2a1b10; background-color: #f0bc76;
@@ -55,7 +34,7 @@ CSS=b'''
 .library-dense .picks-create-title { font-size: 18px; }
 .library-dense .picks-create-action { font-size: 11px; padding: 4px 9px; }
 .library-dense .picks-create .picks-subtitle { font-size: 11px; }
-.picks-title { color: #fff1d9; font-size: 32px; font-weight: bold; letter-spacing: -.5px; }
+.picks-title { color: #fff1d9; font-size: 42px; font-weight: bold; letter-spacing: -.5px; }
 .picks-subtitle { color: #f0dfc8; font-size: 14px; }
 .picks-divider { background-color: rgba(238,212,190,.30); min-width: 1px; min-height: 28px; }
 .picks-section { color: #f1e4ce; font-weight: bold; font-size: 25px; }
@@ -63,19 +42,14 @@ CSS=b'''
   background-color: rgba(19,21,21,.29); }
 .picks-scope button.stage-tab { background-image: none; }
 .ember-stage button.picks-track {
-  padding: 12px; border-radius: 18px; border: 1px solid rgba(238,218,184,.17);
-  background-color: rgba(23,25,24,.65);
-  background-image: linear-gradient(130deg,rgba(251,218,173,.075),rgba(251,218,173,0) 58%);
-  box-shadow: inset 0 1px rgba(255,235,202,.055);
-  transition: border-color 180ms ease-out, box-shadow 180ms ease-out;
+  background: transparent; box-shadow: none; border: 1px solid transparent;
+  border-radius: 14px; padding: 3px;
 }
-.smoked-glass-theme button.picks-track {
-  background-color: rgba(19,27,23,.66); border-top-color: rgba(235,211,167,.31);
-  box-shadow: inset 0 1px rgba(247,223,181,.10);
+.ember-stage button.picks-track:hover, .ember-stage button.picks-track:focus {
+  background: rgba(235,185,118,.07); border-color: rgba(255,209,154,.25);
 }
-.ember-stage button.picks-play { padding: 2px 6px; border-color: rgba(238,192,119,.40); font-size: 10px; }
-.picks-open { color: #2f2216; background-color: #efc587;
-  min-height: 32px; min-width: 32px; border-radius: 16px; font-size: 17px; font-weight: bold; }
+.ember-stage button.picks-play { padding: 5px 8px; border-radius: 20px; background: rgba(23,16,12,.76);
+  border-color: rgba(238,192,119,.45); font-size: 13px; }
 .library-dense .picks-title { font-size: 24px; }
 .library-dense .picks-section { font-size: 18px; }
 .stage-nav { background-color: rgba(13,21,16,.48); border-radius: 21px; padding: 3px; }
@@ -312,6 +286,8 @@ class LibraryView(Gtk.Box):
         self.rendered_imports=[]
         self.daily_mix_button=None
         self.open_smart_import=open_smart_import
+        self.feature_height=180
+        self.picks_list=False
         self.picks_scope='all'
         self.source=service.host.source;self.category='tracks' if self.source=='vk-music' else 'home';self.selected=None;self.items=[]
         self.cache={};self.next_offset=None;self.busy=False;self.active=False;self.updating=False
@@ -635,208 +611,48 @@ class LibraryView(Gtk.Box):
         self.notice.set_text(text(f'Added {count} to your queue',f'В очередь добавлено: {count}') if count else
                              text('Queue is full or these tracks cannot be queued.', 'Очередь заполнена или эти треки нельзя добавить.'))
 
-    @staticmethod
-    def animate_feature(canvas,card):
-        settings=canvas.get_settings()
-        canvas.light_phase=0.
-        canvas.light_focus=0.
-        tick_id=0
-        previous=None
-
-        def advance(widget,clock):
-            nonlocal previous
-            now=clock.get_frame_time()
-            elapsed=(now-previous)/1_000_000 if previous is not None else .033
-            if elapsed<.030:
-                return GLib.SOURCE_CONTINUE
-            previous=now
-            step=min(.08,elapsed)
-            widget.light_phase=(widget.light_phase+step*tau/15)%tau
-            highlighting=bool(card.get_state_flags() & (Gtk.StateFlags.PRELIGHT | Gtk.StateFlags.FOCUSED))
-            widget.light_focus+=(float(highlighting)-widget.light_focus)*(1-exp(-8*step))
-            widget.queue_draw()
-            return GLib.SOURCE_CONTINUE
-
-        def stop(*_):
-            nonlocal tick_id,previous
-            if tick_id:
-                canvas.remove_tick_callback(tick_id)
-                tick_id=0
-            previous=None
-
-        def sync(*_):
-            nonlocal tick_id
-            if canvas.get_mapped() and settings.get_property('gtk-enable-animations'):
-                if not tick_id:
-                    tick_id=canvas.add_tick_callback(advance)
-            else:
-                stop()
-
-        handler=settings.connect('notify::gtk-enable-animations',sync)
-        canvas.connect('map',sync)
-        canvas.connect('unmap',stop)
-        canvas.connect('destroy',lambda *_:settings.disconnect(handler))
-
-    @staticmethod
-    def paint_feature_rim(canvas,cr,width,height,color):
-        c=canvas.c
-        red,green,blue=color
-        focus=canvas.light_focus
-        phase=canvas.light_phase
-        travel=.50+.32*sin(phase)
-        edge=gradient(c,0,0,width,height,((0,red,green,blue,.83),(.25,red,green,blue,.36),
-            (travel*.44+.29,1,.87,.70,.41+.16*focus),(.80,red,green,blue,.42),(1,red,green,blue,.86)))
-        rounded(c,cr,1.1,1.1,width-2.2,height-2.2,15)
-        c.cairo_set_source(cr,edge);c.cairo_pattern_destroy(edge)
-        c.cairo_set_line_width(cr,1.3);c.cairo_stroke(cr)
-
-        for x,y,strength in ((13,7,.94),(width-13,height-7,.90),(width-8,8,.50),(9,height-7,.38)):
-            radius=min(86,height*.64)
-            for stroke,alpha in ((18,.13),(10,.17),(5,.25),(1.2,.73)):
-                glow=c.cairo_pattern_create_radial(x,y,0,x,y,radius)
-                for stop in ((0,1,.88,.72,alpha*strength*(1+.18*focus)),
-                             (.32,red,green,blue,alpha*strength*.72),
-                             (.70,red,green,blue,alpha*strength*.23),(1,red,green,blue,0)):
-                    c.cairo_pattern_add_color_stop_rgba(glow,*stop)
-                inset=1.1 if stroke<=1.2 else 1.5
-                rounded(c,cr,inset,inset,width-2*inset,height-2*inset,15)
-                c.cairo_set_source(cr,glow);c.cairo_pattern_destroy(glow)
-                c.cairo_set_line_width(cr,stroke);c.cairo_stroke(cr)
-
-    def daily_banner(self):
-        title=text('For you','Для тебя')
-        subtitle=text('Daily playlist','Плейлист дня')
-        card=button('',self.open_daily_mix,'picks-banner',f'{title} · {subtitle}')
+    def feature(self,create):
+        title=(text('Build your own\nplaylist','Собери свой\nплейлист') if create else text('For you','Для тебя'))
+        action=text('+ Create','+ Создать') if create else text('Open mix  ›','Открыть микс  ›')
+        style='picks-create' if create else 'picks-banner'
+        card=button('',self.open_smart_import if create else self.open_daily_mix,style,title.replace('\n',' '))
         card.remove(card.get_child())
-        cover=Gtk.Overlay()
-        def paint(cr):
-            width,height=canvas.get_allocated_width(),canvas.get_allocated_height()
-            c=canvas.c
-            c.cairo_save(cr)
-            rounded(c,cr,0,0,width,height,16)
-            c.cairo_clip(cr)
-            base=gradient(c,0,0,width,height,((0,.086,.038,.057,1),(.34,.14,.052,.075,1),
-                (.72,.19,.043,.074,1),(1,.12,.028,.052,1)))
-            c.cairo_set_source(cr,base);c.cairo_pattern_destroy(base);c.cairo_paint(cr)
-            c.cairo_save(cr)
-            c.cairo_scale(cr,width,height)
-            # Coordinates are proportional to the banner, so its highlights stay on the right.
-            drift=(.07+.024*canvas.light_focus)*sin(canvas.light_phase)
-            ribbons=(
-                ((.24,1.22),(.48,.91+drift,.52,-.30,.72,.24),(.89,.84,.93,.01,1.03,-.20),
-                 ((0,.84,.22,.24,.0),(.39,.75,.19,.25,.32),(.61,1,.48,.21,.65),(.83,.51,.07,.17,.19),(1,.90,.19,.25,.70))),
-                ((.38,1.19),(.59,.80,.62,-.51+drift,.77,.53),(.87,1.07,.93,.11,1.08,-.14),
-                 ((0,.87,.13,.23,.0),(.46,.79,.11,.21,.28),(.68,.53,.04,.16,.60),(.86,1,.49,.19,.81),(1,.35,.035,.15,.25))),
-                ((.47,1.20),(.63,.91,.72,1.35,.84,.11+drift),(.93,-.62,1.01,.22,1.09,.31),
-                 ((0,.84,.13,.25,.0),(.51,.68,.10,.27,.25),(.74,1,.34,.12,.68),(.93,1,.67,.29,.80),(1,.56,.05,.22,.42))),
-            )
-            for start,curve,tail,colors in ribbons:
-                c.cairo_move_to(cr,*start);c.cairo_curve_to(cr,*curve);c.cairo_curve_to(cr,*tail)
-                c.cairo_line_to(cr,1.1,1.32);c.cairo_line_to(cr,start[0],1.32);c.cairo_close_path(cr)
-                tint=gradient(c,.40,.98,1,.05,colors)
-                c.cairo_set_source(cr,tint);c.cairo_pattern_destroy(tint);c.cairo_fill(cr)
-                c.cairo_move_to(cr,*start);c.cairo_curve_to(cr,*curve);c.cairo_curve_to(cr,*tail)
-                edge=gradient(c,.38,0,1,0,((0,.98,.44,.28,0),(.32,.96,.29,.26,.23),
-                    (.63,1,.65,.31,.89),(.82,1,.30,.24,.32),(1,1,.68,.34,.94)))
-                c.cairo_set_source(cr,edge);c.cairo_pattern_destroy(edge)
-                c.cairo_set_line_width(cr,.013);c.cairo_stroke(cr)
-            c.cairo_restore(cr)
-            self.paint_feature_rim(canvas,cr,width,height,(1,.68,.57))
-            c.cairo_restore(cr)
-
-        canvas=ShelfDrawing(paint)
-        canvas.set_size_request(220,67 if self.dense else 94)
-        self.animate_feature(canvas,card)
-        cover.add(canvas)
-        words=Gtk.Box(spacing=15,valign=Gtk.Align.CENTER,halign=Gtk.Align.START)
-        words.set_margin_start(16 if self.dense else 25)
-        words.pack_start(label(title,'picks-title'),False,False,0)
-        divider=Gtk.Box(valign=Gtk.Align.CENTER)
-        divider.get_style_context().add_class('picks-divider')
-        words.pack_start(divider,False,False,0)
-        words.pack_start(label(subtitle,'picks-subtitle'),False,False,0)
-        mark=Gtk.Label(label='›',valign=Gtk.Align.CENTER)
-        mark.get_style_context().add_class('picks-open')
-        words.pack_start(mark,False,False,0)
-        cover.add_overlay(words);cover.set_overlay_pass_through(words,True)
-        card.add(cover)
+        art=ProfileLightArt('picks-create' if create else 'picks-sunset',continuous=True)
+        art.set_size_request(-1,self.feature_height)
+        card.connect('state-flags-changed',lambda w,_:art.set_hover(bool(w.get_state_flags() & Gtk.StateFlags.PRELIGHT)))
+        layer=Gtk.Overlay()
+        layer.add(art)
+        words=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5 if self.dense else 9,
+                      valign=Gtk.Align.CENTER,halign=Gtk.Align.START)
+        words.set_margin_start(16 if self.list_width<1050 else 34)
+        if create:
+            words.pack_start(label(title,'picks-create-title'),False,False,0)
+            details=label(text('From a track list or description','Из списка треков или описания'),'picks-subtitle')
+            words.pack_start(details,False,False,0)
+        else:
+            words.pack_start(label(text('✦  DAILY PLAYLIST','✦  ПЛЕЙЛИСТ ДНЯ'),'picks-kicker'),False,False,0)
+            words.pack_start(label(title,'picks-title'),False,False,0)
+        pill=label(action,'picks-create-action')
+        pill.set_halign(Gtk.Align.START)
+        words.pack_start(pill,False,False,0)
+        layer.add_overlay(words)
+        layer.set_overlay_pass_through(words,True)
+        card.add(layer)
         return card
 
-    def create_playlist_card(self):
-        title=text('Make your own playlist','Собери свой плейлист')
-        details=text('From a track list or description','Из списка треков или описания')
-        card=button('',self.open_smart_import,'picks-create',text('Create a playlist','Создать плейлист'))
-        card.get_accessible().set_description(details)
-        card.remove(card.get_child())
-        cover=Gtk.Overlay()
-        def paint(cr):
-            width,height=canvas.get_allocated_width(),canvas.get_allocated_height()
-            c=canvas.c
-            c.cairo_save(cr)
-            rounded(c,cr,0,0,width,height,16);c.cairo_clip(cr)
-            base=gradient(c,0,0,width,height,((0,.18,.13,.092,1),(.48,.099,.085,.075,1),
-                (.80,.16,.115,.084,1),(1,.29,.17,.09,1)))
-            c.cairo_set_source(cr,base);c.cairo_pattern_destroy(base);c.cairo_paint(cr)
-
-            edge=min(height*.66,width*.17)
-            phase=canvas.light_phase
-            focus=canvas.light_focus
-            right=width*.825
-            floor=height*.90
-            reflection=right+edge*.20*sin(phase)
-            shine=c.cairo_pattern_create_radial(reflection,floor,3,reflection,floor,edge*1.55)
-            for stop in ((0,1,.62,.27,.39+.12*focus),(.49,.93,.40,.12,.17),(1,.91,.40,.09,0)):
-                c.cairo_pattern_add_color_stop_rgba(shine,*stop)
-            c.cairo_set_source(cr,shine);c.cairo_pattern_destroy(shine);c.cairo_paint(cr)
-
-            for layer in (2,1,0):
-                c.cairo_save(cr)
-                drift=sin(phase-layer*.34)
-                c.cairo_translate(cr,right+(layer-1)*edge*.26,height*.57-layer*edge*.16+drift*edge*.025)
-                c.cairo_rotate(cr,.105+layer*.048+drift*.019)
-                side=edge*.50
-                radius=edge*.13
-                rounded(c,cr,-side,2-side,edge,edge,radius)
-                c.cairo_set_source_rgba(cr,.07,.040,.026,.55);c.cairo_fill(cr)
-                rounded(c,cr,-side,-side,edge,edge,radius)
-                glaze=gradient(c,-side,-side,side,side,((0,1,.67,.34,.31),
-                    (.35,.28,.19,.12,.72),(.72,.24,.14,.08,.54),(1,1,.51,.15,.46)))
-                c.cairo_set_source(cr,glaze);c.cairo_pattern_destroy(glaze);c.cairo_fill(cr)
-                rounded(c,cr,-side,-side,edge,edge,radius)
-                bevel=gradient(c,-side,-side,side,side,((0,1,.82,.57,.97),(.39,.97,.56,.23,.47),
-                    (.66,1,.65,.27,.29+.10*focus),(1,1,.73,.35,.94)))
-                c.cairo_set_source(cr,bevel);c.cairo_pattern_destroy(bevel)
-                c.cairo_set_line_width(cr,1.3);c.cairo_stroke(cr)
-                if layer==0:
-                    c.cairo_set_source_rgba(cr,1,.83,.62,.57)
-                    for line in (-.22,0,.22):
-                        y=edge*line
-                        c.cairo_move_to(cr,-edge*.31,y-3);c.cairo_line_to(cr,-edge*.31+5,y)
-                        c.cairo_line_to(cr,-edge*.31,y+3);c.cairo_close_path(cr);c.cairo_fill(cr)
-                        c.cairo_move_to(cr,-edge*.20,y);c.cairo_line_to(cr,edge*.29,y)
-                        c.cairo_set_line_width(cr,1.4);c.cairo_stroke(cr)
-                c.cairo_restore(cr)
-            self.paint_feature_rim(canvas,cr,width,height,(1,.78,.53))
-            c.cairo_restore(cr)
-
-        canvas=ShelfDrawing(paint)
-        canvas.set_size_request(270,105 if self.dense else 157)
-        self.animate_feature(canvas,card)
-        cover.add(canvas)
-        words=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4,valign=Gtk.Align.CENTER)
-        words.set_margin_start(15 if self.dense else 24)
-        words.set_margin_end(81 if self.dense else 145)
-        heading=label(title,'picks-create-title',27)
-        heading.set_lines(2)
-        words.pack_start(heading,False,False,0)
-        words.pack_start(label(details,'picks-subtitle',33),False,False,0)
-        action=Gtk.Label(label=text('＋ Create','＋ Создать'),halign=Gtk.Align.START)
-        action.get_style_context().add_class('picks-create-action')
-        action.set_margin_top(5)
-        words.pack_start(action,False,False,0)
-        cover.add_overlay(words);cover.set_overlay_pass_through(words,True)
-        card.add(cover)
-        return card
+    def layout_heading(self,picks):
+        inline=picks and self.list_width>=1100
+        self.title.get_parent().set_valign(Gtk.Align.CENTER if inline else Gtk.Align.FILL)
+        self.subtitle.set_no_show_all(bool(picks))
+        self.subtitle.set_visible(not picks)
+        self.source_badge.set_visible(not self.dense and not picks)
+        parent=self.hero if inline else self
+        if self.filters.get_parent()!=parent:
+            self.filters.get_parent().remove(self.filters)
+            parent.pack_start(self.filters,inline,inline,0)
+            parent.reorder_child(self.filters,2 if inline else 1)
+            self.hero.set_child_packing(self.title.get_parent(),not inline,True,0,Gtk.PackType.START)
+            self.filters.set_valign(Gtk.Align.CENTER if inline else Gtk.Align.FILL)
 
     def collection_card(self,item,caption,*,playlist=False):
         entry=button('',lambda:self.open_collection(item),'picks-track' if playlist else 'stage-album',item['title'])
@@ -844,15 +660,22 @@ class LibraryView(Gtk.Box):
         entry.set_tooltip_text(item['title'])
         content=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=7)
         cover=Gtk.Image(halign=Gtk.Align.CENTER)
-        self.artwork.load(cover,item.get('image',''),self.card_size,12,high_quality=playlist)
-        content.pack_start(cover,False,False,0)
+        self.artwork.load(cover,item.get('image',''),56 if playlist and self.picks_list else self.card_size,12,high_quality=playlist)
+        if playlist and self.picks_list:
+            row=Gtk.Box(spacing=16)
+            row.pack_start(cover,False,False,0)
+            row.pack_start(content,True,True,0)
+            content.set_valign(Gtk.Align.CENTER)
+        else:
+            row=content
+            content.pack_start(cover,False,False,0)
         name=label(item['title'],'stage-card-title',22)
         name.set_lines(2);name.set_ellipsize(Pango.EllipsizeMode.END)
         content.pack_start(name,False,False,0)
         subtitle=label(caption,'stage-card-subtitle',24)
         subtitle.set_lines(2);subtitle.set_ellipsize(Pango.EllipsizeMode.END)
         content.pack_start(subtitle,False,False,0)
-        entry.add(content)
+        entry.add(row)
         return entry
 
     def picks_card(self,item):
@@ -867,17 +690,21 @@ class LibraryView(Gtk.Box):
                         text('Play '+item['title'],'Слушать '+item['title']))
             play.get_style_context().add_class('picks-play')
             play.set_halign(Gtk.Align.END);play.set_valign(Gtk.Align.START)
-            play.set_margin_end(17);play.set_margin_top(17)
+            play.set_margin_end(14)
+            if self.picks_list:
+                play.set_valign(Gtk.Align.CENTER)
+                entry.get_child().set_margin_end(60)
+            else:play.set_margin_top(14)
             tile.add_overlay(play)
             controls.append(play)
         return PicksLift(tile,*controls),entry
 
     def picks_home(self,collections):
         available=self.import_available()
-        self.daily_mix_button=self.daily_banner()
+        self.daily_mix_button=self.feature(False)
         daily=PicksLift(self.daily_mix_button,self.daily_mix_button)
         if available:
-            create_button=self.create_playlist_card()
+            create_button=self.feature(True)
             create=PicksLift(create_button,create_button)
             if self.list_width>=690:
                 feature_row=Gtk.Grid(column_spacing=12,column_homogeneous=True)
@@ -895,9 +722,29 @@ class LibraryView(Gtk.Box):
             self.content.pack_start(daily,False,False,0)
         header=Gtk.Box(spacing=12)
         header.pack_start(label(text('Playlists','Плейлисты'),'picks-section',23),False,False,0)
-        self.content.pack_start(header,False,False,5)
+        modes=self.picks_modes=Gtk.Box(spacing=1)
+        modes.get_style_context().add_class('picks-scope')
+        header.pack_end(modes,False,False,0)
+        first=None
+        for mode,icon,title in ((False,'view-grid-symbolic',text('Grid','Сетка')),
+                                (True,'view-list-symbolic',text('List','Список'))):
+            option=Gtk.RadioButton.new_from_widget(first)
+            if first is None:first=option
+            option.set_mode(False)
+            option.set_image(Gtk.Image.new_from_icon_name(icon,Gtk.IconSize.MENU))
+            option.get_style_context().add_class('stage-tab')
+            option.get_accessible().set_name(title)
+            option.set_tooltip_text(title)
+            option.set_active(mode==self.picks_list)
+            def change_layout(control,mode=mode):
+                if control.get_active() and self.picks_list!=mode:
+                    self.picks_list=mode
+                    self.render()
+            option.connect('toggled',change_layout)
+            modes.pack_start(option,False,False,0)
+        self.content.pack_start(header,False,False,0)
         flow=Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE,homogeneous=True,column_spacing=16,row_spacing=16,
-                         min_children_per_line=1,max_children_per_line=6,valign=Gtk.Align.START)
+                         min_children_per_line=1,max_children_per_line=1 if self.picks_list else 6,valign=Gtk.Align.START)
         empty=label('','stage-library-note',56)
         empty.set_no_show_all(True)
         if not available:self.picks_scope='all'
@@ -965,8 +812,10 @@ class LibraryView(Gtk.Box):
         self.rendered_imports=self.import_cards()
         self.close_editor(render=False)
         self.daily_mix_button=None
+        self.picks_modes=None
         self.hero.show();self.filters.show()
         picks=self.open_daily_mix and self.category=='home' and not self.selected and self.source not in ('vk-music','local')
+        self.layout_heading(picks)
         if self.smart_import_button:
             self.smart_import_button.set_visible(self.import_available() and not self.selected and not picks)
         if self.category=='favorites':self.render_favorites();return
@@ -1069,7 +918,10 @@ class LibraryView(Gtk.Box):
         self.track_table.set_state(state if self.service.host.source==self.source else {},pending)
 
     def resize(self,width,height=1080):
-        changed_feature_width=(width>=690)!=(self.list_width>=690)
+        changed_feature_width=any((width>=n)!=(self.list_width>=n) for n in (690,1050,1100))
+        feature_height=138 if height<740 else max(158,min(222,height-780))
+        changed_feature_width |= feature_height!=self.feature_height
+        self.feature_height=feature_height
         self.list_width=width
         dense=height<740
         changed_density=dense!=self.dense

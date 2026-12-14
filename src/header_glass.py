@@ -6,7 +6,7 @@ owned snapshot and a finite presentation-clock lens animation.
 """
 import ctypes as C
 import math
-from gi.repository import Gtk
+from gi.repository import Gtk, GLib
 from room_snapshot import snapshot
 from cover_pause_paint import bindings,gradient,ease
 
@@ -82,22 +82,21 @@ CSS=b'''
 
 
 def liquid_geometry(start,end,progress,start_neck=0.):
-    """Advance the leading edge first; surface tension draws the tail after it.
-
-    Independent, zero-velocity edge envelopes preserve volume-like lobes and
-    settle without a spring overshoot. The neck is retained when retargeting.
-    """
+    """Keep the original centre trajectory and ease the glass independently."""
     p=max(0.,min(1.,progress));t=ease(p)
     lead=ease(p/.82);tail=ease((p-.12)/.88)
-    rightward=end[0]+end[2]/2>=start[0]+start[2]/2
-    left_t,right_t=(tail,lead) if rightward else (lead,tail)
-    left=start[0]+(end[0]-start[0])*left_t
-    right=start[0]+start[2]+(end[0]+end[2]-start[0]-start[2])*right_t
+    dx=end[0]-start[0]
+    dw=end[2]-start[2]
+    distance=dx+dw/2
+    centre=start[0]+start[2]/2+distance*(lead+tail)/2+dw*(lead-tail)*(.25 if distance>=0 else -.25)
     y=start[1]+(end[1]-start[1])*t;h=start[3]+(end[3]-start[3])*t
-    width=max(1.,right-left)
-    rest_width=start[2]+(end[2]-start[2])*t
-    extension=max(0.,(width-rest_width)/max(1.,h*1.1))
-    neck=start_neck*(1-t)+(1-start_neck)*.68*ease(min(1.,extension))
+    # A single broad pulse has zero velocity and acceleration at both ends.
+    # Limit the amplitude, not each frame, so the waist never snaps to a plateau.
+    pulse=(4*p*(1-p))**3
+    stretch=min(abs(distance)*.20,2.1*h)
+    width=start[2]+dw*t+stretch*pulse
+    left=centre-width/2
+    neck=start_neck*(1-t)+(1-start_neck)*.68*min(1.,stretch/max(1.,h))*pulse
     return (left,y,width,h),neck
 
 
@@ -119,7 +118,7 @@ def liquid_path(c,cr,rect,neck):
 
 class GlassNavigation(Gtk.Overlay):
     """A flowing lens; pixels beneath its liquid contour are really refracted."""
-    DURATION=.78
+    DURATION=.36
 
     def __init__(self,nav):
         super().__init__();self.nav=nav;self.add(nav)
@@ -156,7 +155,7 @@ class GlassNavigation(Gtk.Overlay):
             # live CSS and taking a fresh snapshot here flashes the checked pill.
             self.start,self.end=self.rect,end
             self.start_neck=self.neck;self.start_swell=self.swell
-            self.age=self.progress=0.
+            self.age=self.progress=0.;self.last=GLib.get_monotonic_time()
             return
         point=previous.translate_coordinates(self.nav,0,0)
         start=self.rect if self.active else ((*point,previous.get_allocated_width(),previous.get_allocated_height()) if point else end)
@@ -167,16 +166,13 @@ class GlassNavigation(Gtk.Overlay):
         if area.width>2048 or area.height>128:return
         self.nav.get_style_context().add_class('glass-flight')
         try:
-            w,h,raw=snapshot(self.nav,area)
+            w,h=area.width,area.height
             self.frame_size=(w,h)
-            self.frame=self.c.cairo_image_surface_create(0,w,h)
-            self.c.cairo_surface_flush(self.frame)
-            C.memmove(self.c.cairo_image_surface_get_data(self.frame),raw,len(raw))
-            self.c.cairo_surface_mark_dirty(self.frame)
+            self.frame=snapshot(self.nav,area,retain=True)
             self.canvas=self.c.cairo_image_surface_create(0,w,h);self.cr=self.c.cairo_create(self.canvas)
         except (OSError,RuntimeError,AttributeError):self.finish();return
         finally:self.nav.size_allocate(allocation)
-        self.active=True;self.progress=self.age=0.;self.last=None
+        self.active=True;self.progress=self.age=0.;self.last=GLib.get_monotonic_time()
         self.nav.set_opacity(0.);self.layer.set_opacity(1.);self.layer.show();self.layer.queue_draw()
         self.tick=self.add_tick_callback(self.advance)
 
@@ -186,13 +182,18 @@ class GlassNavigation(Gtk.Overlay):
     def advance(self,_widget,clock):
         if not self.active:return False
         now=clock.get_frame_time()
-        if self.last is not None:self.age+=max(0.,min(.05,(now-self.last)/1e6))
+        if self.last is not None:self.age+=max(0.,(now-self.last)/1e6)
         self.last=max(now,self.last or now)
         self.progress=min(1.,self.age/self.DURATION)
+        old=self.rect
         self.rect,self.neck=liquid_geometry(self.start,self.end,self.progress,self.start_neck)
         if self.progress>=1.:
             self.tick=0;self.finish();return False
-        self.layer.queue_draw();return True
+        # Only the previous and current lens footprints need repainting.
+        left=min(old[0],self.rect[0])
+        right=max(old[0]+old[2],self.rect[0]+self.rect[2])
+        self.layer.queue_draw_area(int(left)-2,0,int(right-left)+6,self.frame_size[1])
+        return True
 
     def draw_lens(self,_area,cr,_data):
         if not self.active or not self.frame:return False

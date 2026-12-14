@@ -510,7 +510,7 @@ class Widget:
         controls.pack_end(self.restore_button, False, False, 0)
         self.on_volume_changed(self.sound)
 
-        self.equalizer = NixieSpectrum()
+        self.equalizer = NixieSpectrum(fixed_canvas=True)
         self.equalizer.get_style_context().add_class('lamp-well')
         self.loading_notice=PlaybackNotice(self);self.loading_notice.set_valign(Gtk.Align.CENTER)
         header_row.pack_end(self.loading_notice,False,False,0);header_row.reorder_child(self.loading_notice,0)
