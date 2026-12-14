@@ -81,8 +81,9 @@ def biography_preview(value):
 
 
 class EditorialReader(Gtk.Box):
-    def __init__(self,original,title,source,translator,album=False, *, portrait=None):
+    def __init__(self,original,title,source,translator,album=False, *, portrait=None,embedded=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
+        self.embedded=embedded
         self.artist=not album
         self.expanded=False
         self.original=original;self.translator=translator;self.result=None
@@ -118,7 +119,10 @@ class EditorialReader(Gtk.Box):
             identity_text.pack_start(name,False,False,0)
             identity_text.pack_start(label(source,'editorial-source',32),False,False,0)
             identity_row.pack_start(identity_text,True,True,0)
-            self.heading.pack_start(identity_row,True,True,0)
+            if embedded:
+                column.set_spacing(6)
+                self.heading.pack_start(label(text('About the artist','Об артисте'),'editorial-title'),True,True,0)
+            else:self.heading.pack_start(identity_row,True,True,0)
             column.pack_start(self.heading,False,False,0)
             if original:
                 actions=Gtk.Box(spacing=8)
@@ -154,6 +158,9 @@ class EditorialReader(Gtk.Box):
             'Перевод Google · по нажатию отправляется только текст описания'),'editorial-status')
         self.status.set_line_wrap(True);self.status.set_max_width_chars(90)
         if original:column.pack_start(self.status,False,False,0)
+        if embedded and is_russian(original):
+            for widget in (actions,self.status):
+                if widget:widget.set_no_show_all(True);widget.hide()
         self.progress=Gtk.ProgressBar();self.progress.get_style_context().add_class('editorial-progress')
         self.progress.set_no_show_all(True);self.progress.set_pulse_step(.025)
         column.pack_start(self.progress,False,False,0)
@@ -208,7 +215,7 @@ class EditorialReader(Gtk.Box):
         value=self.result if self.translated else self.original
         self.biography_button.set_visible(biography_preview(value)!=value)
         self.biography_button.set_label(text('Show less','Свернуть') if self.expanded else
-                                       text('Read full biography','Читать биографию полностью'))
+                                       (text('Read more  ›','Читать дальше  ›') if self.embedded else text('Read full biography','Читать биографию полностью')))
 
     def toggle_biography(self):
         self.expanded=not self.expanded

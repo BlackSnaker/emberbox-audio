@@ -6,6 +6,18 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## In development · December 14, 2026 · Inside the artist room
+
+Sometimes it starts with one song. You put on *Wicked Games*, open The Weeknd’s page, and find yourself picking an album to play from start to finish.
+
+[![Ember’s artist room featuring The Weeknd](docs/media/preview/artist-room.png)](docs/media/preview/artist-room.png)
+
+**Each artist sets the mood.** A portrait takes centre stage, its colours spilling into the background. On the right, a warm glint catches the edge of a glass panel holding the opening lines of the artist’s story. Choose **Read more** for the full biography.
+
+**From a song to an album.** Popular tracks sit on the left, album covers on the right. Queue a song with one click or open a full release. Further down, shorter sections share a row so singles and collaborations are easier to spot.
+
+*Preview build with sample data. Available on `develop/0.x`.*
+
 ## In development · December 14, 2026 · Music at sunset
 
 Open Picks and watch the light shift over the water. Your daily mix is waiting behind **For you**. Right next to it, you can build your own playlist from a track list or a few words about your mood.

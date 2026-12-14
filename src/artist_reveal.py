@@ -1,7 +1,6 @@
 """A cached, layered artist entrance confined to the catalogue viewport."""
 from PIL import Image
 from gi.repository import GLib,GdkPixbuf,Gtk
-from artist_header import portrait_rect
 from reveal_gl import RevealGL
 from room_snapshot import snapshot
 
@@ -174,14 +173,14 @@ class ArtistReveal(Gtk.Overlay):
             self.ambient=banner.atmosphere or (1,1,bytes((27,34,27,255)))
             if self.ambient[:2]!=self.hero[2:]:self.ambient=(1,1,bytes((27,34,27,255)))
             if banner.pixels:
-                x,y,w,h=portrait_rect(banner.pixels[1],self.hero[2],self.hero[3])
+                x,y,w,h=banner.visible_portrait()
                 self.portrait=(position[0]+x-20,position[1]+y-20,w+40,h+40)
             if self.driver:
                 banner.get_style_context().add_class('stage-artist-capture')
                 banner.background.set_opacity(0.)
                 try:self.frame=snapshot(self.live,allocation)
                 finally:
-                    banner.background.set_opacity(1.)
+                    banner.background.set_opacity(0. if banner.scene else 1.)
                     banner.get_style_context().remove_class('stage-artist-capture')
                 self.area.show()
             else:

@@ -147,4 +147,52 @@ CSS=b'''
  background-image: none; background-color: rgba(12,18,20,.07); color: #858777;
  box-shadow: inset 0 1px rgba(221,225,209,.025);
 }
+/* The photograph is the surface on the wide overview. */
+.ember-stage .artist-stage.artist-glass-room .editorial-card,
+.ember-stage .artist-stage.artist-glass-room button.stage-album,
+.ember-stage .artist-stage.artist-glass-room .artist-glass-selector {
+ background: transparent; box-shadow: none; border-color: transparent;
+}
+.ember-stage .artist-stage.artist-glass-room .artist-editorial {
+ padding: 13px 21px; border-radius: 30px;
+ background-color: rgba(8,15,20,.43);
+ background-image: radial-gradient(ellipse 29% 7% at 18% 0%,rgba(255,251,226,.46),transparent 100%),
+                   radial-gradient(ellipse 24% 6% at 81% 100%,rgba(183,225,255,.32),transparent 100%),
+                   radial-gradient(ellipse at 2% 0%,rgba(255,207,146,.18),transparent 47%),
+                   radial-gradient(ellipse at 100% 97%,rgba(174,199,251,.12),transparent 49%),
+                   linear-gradient(to bottom,rgba(255,253,237,.14),transparent 18%,transparent 78%,rgba(214,228,255,.08));
+ border: 1px solid rgba(220,232,241,.24);
+ border-top-color: rgba(255,241,207,.54); border-left-color: rgba(248,227,198,.34);
+ box-shadow: inset 0 1px 2px rgba(255,248,225,.32),inset 2px 0 4px rgba(255,225,197,.13),
+             inset -2px -2px 4px rgba(189,224,255,.16),inset 0 0 18px rgba(212,230,255,.09),
+             inset 0 -7px 12px rgba(4,9,15,.20),0 6px 12px rgba(0,0,0,.24);
+}
+.ember-stage .artist-stage.artist-glass-room button.stage-album:hover,
+.ember-stage .artist-stage.artist-glass-room button.stage-album:focus {
+ background: rgba(253,204,130,.08); border-color: rgba(253,204,130,.30);
+}
+.ember-stage .artist-stage.artist-glass-room .artist-glass-selector button.stage-tab:checked {
+ background: transparent; color: #ffc673; border-radius: 0;
+ box-shadow: inset 0 -2px #efb75c;
+}
+@keyframes artist-light-shift {
+ from { opacity: .14; }
+ to { opacity: .72; }
+}
+.artist-light {
+ background-image: radial-gradient(ellipse at 42% 42%,rgba(255,255,255,.085),transparent 25%),
+                   radial-gradient(ellipse at 66% 63%,rgba(255,255,255,.065),transparent 26%);
+ animation: artist-light-shift 7s ease-in-out infinite alternate;
+}
+.ember-stage .artist-stage .stage-artist-banner.full-bleed {background: transparent;}
+.ember-stage .artist-stage .stage-artist-chip {background: transparent; padding: 3px; border: none; font-size: 14px; color: #efdfc3;}
+.ember-stage .artist-stage .artist-glass-selector button.stage-tab {font-size: 13px; padding: 8px 18px;}
+.ember-stage .artist-stage .stage-card-title {font-size: 15px;}
+.ember-stage .artist-stage .artist-glass-toolbar button.stage-quiet {background: transparent; border: none; box-shadow: none; color: #f0c47f;}
+.ember-stage .artist-stage.artist-narrow .stage-artist-name {font-size: 41px; letter-spacing: -1px;}
+.ember-stage .artist-stage.artist-narrow .artist-editorial {padding: 8px 10px;}
+.ember-stage .artist-stage.artist-narrow .artist-editorial .editorial-body {font-size: 12px;}
+.ember-stage .artist-stage.artist-narrow .artist-editorial .editorial-title {font-size: 22px;}
+.ember-stage .artist-stage.artist-narrow .artist-glass-selector button.stage-tab {font-size: 11px; padding: 6px 9px;}
+.ember-stage .artist-stage.artist-narrow .stage-artist-section {font-size: 18px;}
 '''

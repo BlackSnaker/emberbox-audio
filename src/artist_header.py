@@ -1,6 +1,8 @@
 """A cover-tinted artist masthead, composed off the GTK thread and cached."""
 from collections import OrderedDict
 import threading
+from functools import lru_cache
+from profile_art import ASSETS
 import numpy as np
 from PIL import Image,ImageOps,ImageFilter,ImageEnhance,ImageDraw
 from gi.repository import Gtk,GdkPixbuf,GLib
@@ -143,6 +145,86 @@ def compose(pixels,width,height,with_atmosphere=False):
     return (data,atmosphere) if with_atmosphere else data
 
 
+def stage_portrait(size,width,height):
+    """Contain a portrait below the navigation, centred between the text columns."""
+    scale=min(width*.32/size[0],max(1,height-49)/size[1])
+    w,h=max(1,round(size[0]*scale)),max(1,round(size[1]*scale))
+    return (width-w)//2,49+(height-49-h)//2,w,h
+
+
+@lru_cache(maxsize=1)
+def stage_light():
+    with Image.open(ASSETS/'artist-stage.png') as source:
+        return source.convert('RGB')
+
+
+def artist_backdrop(photo,width,height):
+    """Expand the current artwork behind the portrait, dimming the text columns."""
+    if not photo.getchannel('A').getbbox():
+        return ImageOps.fit(stage_light(),(width,height),Image.Resampling.LANCZOS).convert('RGBA')
+    source=Image.new('RGB',photo.size,(20,20,23))
+    source.paste(photo,mask=photo.getchannel('A'))
+    w=min(width,640)
+    h=max(1,round(height*w/width))
+    field=ImageOps.fit(source,(w,h),Image.Resampling.LANCZOS,centering=(.5,.36))
+    field=field.filter(ImageFilter.GaussianBlur(max(2,w*.038)))
+    rgb=np.asarray(ImageEnhance.Color(field).enhance(1.24),dtype=np.float32)
+    y,x=np.ogrid[:h,:w]
+    focus=np.exp(-((x/w-.5)/.177)**2-((y/h-.38)/.62)**2)
+    exposure=(.23+.61*focus)*(1-.96*np.clip((y/h-.64)/.36,0,1)**1.5)
+    ink=np.array([9,12,15])
+    pixels=ink+(rgb-ink)*exposure[...,None]
+    return Image.fromarray(pixels.clip(0,255).astype('uint8')).resize(
+        (width,height),Image.Resampling.BICUBIC).convert('RGBA')
+
+
+def compose_stage(pixels,width,height,viewport):
+    """Render the full bleed layer and the matching crop for the entrance."""
+    full,top=viewport
+    depth=height+top+113
+    bounds=((full-width)//2,top,(full+width)//2,top+height)
+    raw,size,alpha,stride=pixels
+    mode='RGBA' if alpha else 'RGB'
+    photo=Image.frombytes(mode,size,raw,'raw',mode,stride).convert('RGBA')
+    base=artist_backdrop(photo,full,depth)
+    atmosphere=(width,height,base.crop(bounds).tobytes('raw','BGRa'))
+    x,top,pw,ph=stage_portrait(size,width,depth)
+    left=bounds[0]+x
+    portrait=photo.resize((pw,ph),Image.Resampling.LANCZOS)
+    y,x=np.ogrid[:ph,:pw]
+    edge=np.minimum(np.minimum(x,pw-1-x)/(.19*pw),np.minimum(y,ph-1-y)/(.12*ph))
+    fade=np.clip(edge,0,1)
+    fade=fade*fade*(3-2*fade)
+    # A continuous light studio backdrop can be tinted without cutting
+    # subjects out of group shots or changing details inside the silhouette.
+    rgb=np.asarray(portrait.convert('RGB'),dtype=np.float32)
+    border=np.concatenate((rgb[:,0],rgb[:,-1]))
+    paper=np.median(border,axis=0)
+    if paper.min()>185 and np.mean(np.max(abs(border-paper),axis=1)<28)>.65:
+        distance=np.max(abs(rgb-paper),axis=2)
+        # Only key out paper connected to the outside of the frame.
+        matte=Image.fromarray(((distance<42)*255).astype('uint8'))
+        matte=ImageOps.expand(matte,1,fill=255)
+        ImageDraw.floodfill(matte,(0,0),128)
+        connected=np.asarray(matte)[1:-1,1:-1]==128
+        cut=Image.fromarray((connected*255).astype('uint8')).filter(ImageFilter.MaxFilter(5))
+        edge=np.asarray(cut)>0
+        fade*=np.where(edge,np.clip((distance-14)/124,0,1),1)
+        rgb[edge]*=.78
+        portrait=Image.merge('RGBA',(*Image.fromarray(rgb.astype('uint8')).split(),portrait.getchannel('A')))
+    # Let the lower silhouette disappear before the first track row.
+    bottom=np.clip((ph-1-y)/(.31*ph),0,1)
+    fade*=bottom*bottom*(3-2*bottom)
+    portrait.putalpha(Image.fromarray((fade*np.asarray(portrait.getchannel('A'))).astype('uint8')))
+    base.alpha_composite(portrait,(left,top))
+    # Smoothly merge into the active theme below the album row.
+    alpha=Image.new('L',(1,depth+148),255)
+    for i in range(148):alpha.putpixel((0,depth+i),round(255*(1-i/147)**2))
+    base=ImageOps.expand(base,(0,0,0,148),fill=(9,14,18,255))
+    base.putalpha(alpha.resize(base.size))
+    return base.crop(bounds).tobytes(),atmosphere,(full,base.height,base.tobytes())
+
+
 class BannerCache:
     def __init__(self,pool):self.pool=pool;self.frames=OrderedDict();self.lock=threading.Lock()
     def get(self,key):
@@ -156,14 +238,23 @@ class BannerCache:
 
 
 class ArtistBanner(Gtk.Overlay):
-    def __init__(self,content,uri,cache,height):
-        super().__init__();self.uri=uri;self.cache=cache;self.pixels=None;self.key=None;self.closed=False;self.content=content
+    def __init__(self,content,uri,cache,height,stage=False):
+        super().__init__()
+        self.stage=stage;self.story=None
+        self.backdrop=None;self.scene=None
+        self.adjustment=None;self.scroll_handler=None
+        self.uri=uri;self.cache=cache;self.pixels=None;self.key=None;self.closed=False;self.content=content
         self.atmosphere=None
         self.get_style_context().add_class('stage-artist-banner')
         self.minimum_height=height;self.photo_area_width=0;self.height_idle=0;self.requested_height=height
         self.base=Gtk.Box();self.base.set_size_request(-1,height);self.add(self.base)
         self.background=Gtk.Image();self.background.set_halign(Gtk.Align.FILL);self.background.set_valign(Gtk.Align.FILL)
         self.add_overlay(self.background);self.set_overlay_pass_through(self.background,True)
+        if stage:
+            shine=Gtk.Box()
+            shine.get_style_context().add_class('artist-light')
+            self.add_overlay(shine)
+            self.set_overlay_pass_through(shine,True)
         content.get_style_context().add_class('stage-artist-banner-content')
         content.set_valign(Gtk.Align.FILL);self.add_overlay(content)
         self.source_image=Gtk.Image()
@@ -171,16 +262,54 @@ class ArtistBanner(Gtk.Overlay):
         self.connect('size-allocate',lambda *_:self.render())
         self.connect('destroy',self.close)
 
+    def visible_portrait(self):
+        width,height=self.get_allocated_width(),self.get_allocated_height()
+        if not self.stage or not self.key or not self.key[3]:
+            return portrait_rect(self.pixels[1],width,height)
+        top=self.key[3][1]
+        x,y,w,h=stage_portrait(self.pixels[1],width,height+top+113)
+        start=max(0,y-top)
+        return x,start,w,max(1,min(height,y+h-top)-start)
+
+    def mount_scene(self,backdrop,adjustment):
+        self.backdrop=backdrop
+        self.adjustment=adjustment
+        self.scroll_handler=adjustment.connect('value-changed',self.sync_scene)
+        self.connect('map',self.sync_scene)
+        self.connect('unmap',lambda *_:self.detach_scene())
+
+    def detach_scene(self):
+        if self.backdrop and self.backdrop.get_pixbuf() is self.scene:
+            self.backdrop.hide()
+            self.backdrop.clear()
+
+    def sync_scene(self,*_):
+        if self.closed or not self.get_mapped() or not self.scene:return
+        if self.backdrop.get_pixbuf() is not self.scene:self.backdrop.set_from_pixbuf(self.scene)
+        fade=max(0.,1-self.adjustment.get_value()/max(1,self.minimum_height*.75))
+        self.backdrop.set_opacity(fade)
+        self.backdrop.set_visible(fade>0)
+
     def position_content(self,_overlay,widget,area):
+        if widget is self.story:
+            width=self.get_allocated_width()
+            area.width=max(1,round(width*.305))
+            area.x=width-area.width
+            area.height=max(1,widget.get_preferred_height_for_width(area.width)[1])
+            area.y=max(0,(self.get_allocated_height()-area.height)//2)
+            return True
         if widget is not self.content:return False
         width,height=self.get_allocated_width(),self.get_allocated_height()
         self.photo_area_width=portrait_slot(width,height) if self.uri else 0
+        if self.stage:self.photo_area_width=round(width*(.66 if self.uri else .37))+3
         area.x=0;area.width=max(1,width-self.photo_area_width)
         needed=self.content.get_preferred_height_for_width(area.width)[1]
         # Overlay children otherwise take their natural width even when that
         # would put the controls across the photo. Reserve its space before
         # allocating text, and allow a wrapped heading to grow the masthead.
         desired=max(self.minimum_height,needed)
+        if self.story:
+            desired=max(desired,self.story.get_preferred_height_for_width(max(1,round(width*.305)))[1])
         self.requested_height=desired
         if self.base.get_size_request()[1]!=desired and not self.height_idle:
             # GTK can drop a resize queued from inside size allocation. Apply
@@ -205,13 +334,20 @@ class ArtistBanner(Gtk.Overlay):
         width,height=self.get_allocated_width(),self.get_allocated_height()
         if self.closed or width<10 or height<10:return
         width=min(3840,width);height=min(600,height)
-        if not self.pixels:return
-        key=(self.uri,width,height)
+        if not self.pixels and not self.backdrop:return
+        viewport=None
+        if self.backdrop:
+            window=self.get_toplevel()
+            full=max(width,min(4096,window.get_allocated_width()))
+            pos=self.translate_coordinates(window,0,0)
+            top=round(pos[1]+self.adjustment.get_value()) if pos else 150
+            viewport=(full,max(0,min(300,top)))
+        key=(self.uri if self.pixels else None,width,height,viewport)
         if key==self.key:return
         self.key=key;cached=self.cache.get(key)
         if cached:self.apply(key,cached);return
-        pixels=self.pixels
-        future=self.cache.pool.submit(compose,pixels,width,height,True)
+        pixels=self.pixels or (bytes(4),(1,1),True,4)
+        future=self.cache.pool.submit(compose_stage if viewport else compose,pixels,width,height,viewport or True)
         def done(result):
             try:data=result.result()
             except Exception:return
@@ -220,10 +356,19 @@ class ArtistBanner(Gtk.Overlay):
 
     def apply(self,key,data):
         if not self.closed and self.key==key:
-            data,self.atmosphere=data
+            if self.backdrop:
+                data,ambient,(w,h,raw)=data
+                self.atmosphere=ambient if self.pixels or not self.uri else None
+                self.scene=GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(raw),GdkPixbuf.Colorspace.RGB,True,8,w,h,w*4)
+                self.background.set_opacity(0.)
+                self.get_style_context().add_class('full-bleed')
+                self.sync_scene()
+            else:data,self.atmosphere=data
             self.background.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(data),GdkPixbuf.Colorspace.RGB,True,8,key[1],key[2],key[1]*4))
         return False
 
     def close(self,*_args):
+        if self.scroll_handler:self.adjustment.disconnect(self.scroll_handler)
+        self.detach_scene();self.scene=None
         self.closed=True;self.pixels=None;self.atmosphere=None;self.source_image.destroy()
         if self.height_idle:GLib.source_remove(self.height_idle);self.height_idle=0

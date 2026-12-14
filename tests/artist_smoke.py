@@ -9,7 +9,6 @@ from unittest.mock import patch
 import fullscreen_smoke as f
 import fullscreen
 from source_picker import text
-from artist_header import portrait_rect
 from music_library import MusicRepository
 from gi.repository import Gdk,Gtk
 
@@ -79,21 +78,20 @@ def visible_in_scroll(widget,view,stage):
 
 
 def overview_first_screen(view,stage):
-    """One latest release must share the first screen with useful music content."""
-    feature=view.overview_panels['feature'];songs=view.overview_panels['songs']
-    fx,fy,fw,fh=rectangle(feature,stage.window);sx,sy,sw,sh=rectangle(songs,stage.window)
-    assert visible_in_scroll(feature,view,stage) and visible_in_scroll(songs,view,stage)
-    assert fx+fw<=sx+2 and min(fy+fh,sy+sh)>max(fy,sy),'Wide artist overview must use both columns'
+    songs=view.overview_panels['songs']
+    shelf=view.shelf_widgets[0]
+    sx,sy,sw,sh=rectangle(songs,stage.window)
+    fx,fy,fw,fh=rectangle(shelf,stage.window)
+    assert visible_in_scroll(shelf,view,stage) and visible_in_scroll(songs,view,stage)
+    assert sx+sw<=fx and abs(sy-fy)<=2,'Music columns should share a baseline'
+    assert all(visible_in_scroll(b,view,stage) for b,_ in view.album_buttons[:4])
     assert len([value for _,value in view.album_buttons if value['id']=='latest-1'])==1
     assert any(visible_in_scroll(play,view,stage) for play,_,_ in view.song_buttons),'Popular songs must appear immediately'
     assert len({value['id'] for _,value in view.album_buttons})>=7,'Overview must expose the catalogue beyond one latest release'
     assert view.shelf_widgets,'The overview must retain its real discography shelves'
     heading=view.shelf_widgets[0].get_children()[0]
     _,hy,_,hh=rectangle(heading,stage.window);_,scroll_y,_,scroll_h=rectangle(view.scroll,stage.window)
-    assert heading.get_mapped() and hy>=max(fy+fh,sy+sh) and hy>=scroll_y and hy+hh<=scroll_y+scroll_h+1,\
-        ('The first discography heading must fit fully below the useful music panels, without being clipped at the viewport edge',
-         {'heading':(hy,hh),'scroll':(scroll_y,scroll_h),'feature':(fy,fh),'songs':(sy,sh),
-          'masthead':rectangle(view.hero_banner,stage.window)})
+    assert heading.get_mapped() and scroll_y<=hy and hy+hh<=scroll_y+scroll_h+1
 
 
 host=f.FixtureHost()
@@ -130,6 +128,9 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert stage.page=='artist' and view.album_buttons and not plays
         assert all(b.get_mapped() for b in view.filters.values()),'Artist categories must be visible, not just programmatically clickable'
         overview_first_screen(view,stage)
+        lower=view.shelf_widgets[1:]
+        assert len(lower)==3 and len({rectangle(s,stage.window)[1] for s in lower})==1
+        assert lower[-1].get_allocated_width() <= 240, "A single release must remain cover-sized"
         assert view.get_style_context().has_class('artist-glass-room'),'The real artist page must opt into its scoped glass material'
         assert view.filter_bar.get_style_context().has_class('artist-glass-selector')
         assert view.play_all_button.get_style_context().has_class('artist-play-key')
@@ -156,7 +157,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert len(view.album_buttons)==1 and not view.song_buttons,'Sparse catalogues must not fabricate or repeat releases'
         feature=view.overview_panels['feature'];story=view.overview_panels['story']
         fx,fy,fw,fh=rectangle(feature,stage.window);sx,sy,sw,sh=rectangle(story,stage.window)
-        assert fx+fw<=sx+2 and min(fy+fh,sy+sh)>max(fy,sy),'A lone release and real artist story must share the editorial row'
+        assert sy+sh<=fy+1 and view.hero_banner.story is story,'A lone release belongs below the complete artist masthead'
         assert visible_in_scroll(story,view,stage)
         assert any('Original demonstration biography.' in value for value in f.labels(story))
         shot(stage,'artist-sparse')
@@ -165,7 +166,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert 'about' not in view.filters and view.reader is view.overview_panels['story']
         tracks_x,tracks_y,tracks_w,_=rectangle(view.overview_panels['songs'],stage.window)
         reader_x,reader_y,_,_=rectangle(view.reader,stage.window)
-        assert 0<reader_x-(tracks_x+tracks_w)<=24 and abs(reader_y-tracks_y)<=1
+        assert reader_x>tracks_x+tracks_w and reader_y<tracks_y
         assert 'Original demonstration biography.' in view.reader.original_label.get_text()
         assert not plays
         shot(stage,'artist-about')
@@ -225,8 +226,8 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             assert cx+cw<=bx+bw-banner.photo_area_width+2,('Artist text must not overlap the complete photo',(width,height),(bx,by,bw,bh),(cx,cy,cw,ch),banner.photo_area_width)
             assert cy>=by and cy+ch<=by+bh+2,('The heading and controls must stay inside the masthead',(width,height),(bx,by,bw,bh),(cx,cy,cw,ch))
             wait(lambda:banner.pixels is not None)
-            px,py,pw,ph=portrait_rect(banner.pixels[1],bw,bh)
-            assert ph>=(320 if width==1920 else 160),('The full artist photograph must be substantial',(width,height),(bw,bh),(px,py,pw,ph))
+            px,py,pw,ph=banner.visible_portrait()
+            assert ph>=(300 if width==1920 else 160),('The full artist photograph must be substantial',(width,height),(bw,bh),(px,py,pw,ph))
             assert cx+cw<=bx+px and py>=0 and py+ph<=bh,('Artist text and actions must not cover the large photograph',(width,height),(cx,cy,cw,ch),(bx+px,by+py,pw,ph))
             adjustment=view.scroll.get_vadjustment()
             assert adjustment.get_upper()>adjustment.get_page_size(),'The complete artist catalogue must remain scrollable'

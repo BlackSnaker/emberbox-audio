@@ -6,7 +6,7 @@ from PIL import Image,ImageDraw
 import numpy as np
 import gi
 gi.require_version('Gtk','3.0')
-from artist_header import atmospheric_backdrop,compose,portrait_rect,portrait_slot
+from artist_header import atmospheric_backdrop,compose_stage,compose,portrait_rect,portrait_slot
 
 class ArtistPortraits(unittest.TestCase):
     def test_all_four_photo_corners_survive_landscape_square_and_tall_sources(self):
@@ -118,5 +118,31 @@ class ArtistPortraits(unittest.TestCase):
         expected=source.resize((w,h),Image.Resampling.LANCZOS)
         self.assertEqual(image.crop((x,y,x+w,y+h)).convert('RGB').tobytes(),expected.tobytes(),
             'The new lighting and texture must never tint the actual photograph')
+
+class StagePortraits(unittest.TestCase):
+    def test_stage_uses_current_photo_under_both_text_columns(self):
+        for color,channel in [((250,10,10),0),((10,10,250),2)]:
+            photo=Image.new('RGB',(90,90),color)
+            _,_,(w,h,raw)=compose_stage((photo.tobytes(),photo.size,False,270),760,190,(840,94))
+            frame=Image.frombytes('RGBA',(w,h),raw)
+            for x in (100,740):
+                rgb=frame.getpixel((x,160))[:3]
+                self.assertEqual(rgb[channel],max(rgb))
+                self.assertLess(max(rgb),100)
+
+    def test_paper_fades_but_enclosed_highlights_survive(self):
+        image=Image.new('RGB',(140,140),'white')
+        draw=ImageDraw.Draw(image)
+        draw.ellipse((18,18,122,122),fill='black')
+        draw.ellipse((58,58,82,82),fill='white')
+        pixels=(image.tobytes(),image.size,False,420)
+        crop,ambient,(w,h,frame)=compose_stage(pixels,760,190,(840,94))
+        scene=Image.frombytes('RGBA',(w,h),frame)
+        self.assertEqual(scene.crop((40,94,800,284)).tobytes(),crop)
+        self.assertEqual(ambient[:2],(760,190))
+        self.assertGreater(scene.getpixel((420,223))[2],240)
+        self.assertLess(scene.getpixel((310,140))[2],160)
+        self.assertEqual(scene.getpixel((420,h-1))[3],0)
+
 
 if __name__=='__main__':unittest.main()

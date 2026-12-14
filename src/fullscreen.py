@@ -484,6 +484,13 @@ class FullscreenPlayer:
         overlay.add_overlay(self.profile_backdrop)
         overlay.set_overlay_pass_through(self.profile_backdrop,True)
         overlay.reorder_overlay(self.profile_backdrop,profile_backdrop_index)
+        portrait=Gtk.Image(valign=Gtk.Align.START)
+        portrait.set_no_show_all(True)
+        overlay.add_overlay(portrait)
+        overlay.set_overlay_pass_through(portrait,True)
+        overlay.reorder_overlay(portrait,overlay.child_get_property(self.layout,'index'))
+        self.artist_view.backdrop=portrait
+        self.window.connect("configure-event",self.artist_allocation)
         self.album_shelf.cue.mount_controls(
             self.equalizer,lambda:self.action('toggle'),self.set_volume,self.toggle_mute)
         self.album_shelf.mount_room(overlay,self.set_album_room)
@@ -832,6 +839,12 @@ class FullscreenPlayer:
         Gtk.StyleContext.remove_provider_for_screen(self.window.get_screen(),self.provider)
         Gtk.StyleContext.remove_provider_for_screen(self.window.get_screen(),self.glass_provider)
         self.window.destroy()
+
+    def artist_allocation(self,window,event):
+        # Reflow before GTK allocates the toolbar and the current album page.
+        if not self.closed and self.page=='artist' and window.get_mapped():
+            self.on_size(window,event)
+        return False
 
     def on_size(self,_window,allocation):
         width,height=allocation.width,allocation.height

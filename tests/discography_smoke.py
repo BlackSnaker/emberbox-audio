@@ -74,7 +74,11 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         view.back_button.clicked();f.settle(.2)
         assert view.section=='discography' and len(calls)==count+1,'Returning must reuse the completed catalogue'
         for width,height in ((1024,600),(1280,720),(1920,1080)):
-            stage.window.resize(width,height);f.settle(.25)
+            stage.window.resize(width,height)
+            # Native resize and allocation of the 48-cover page are asynchronous.
+            wait(lambda: stage.window.get_size()==(width,height) and
+                 stage.layout_size==(width,height) and
+                 view.get_allocated_width()<=width-2*stage.layout.get_margin_start())
             assert stage.window.get_size()==(width,height)
             for widget in (*view.filters.values(),view.refresh_button,stage.play_button):
                 x,y=widget.translate_coordinates(stage.window,0,0);a=widget.get_allocation()
