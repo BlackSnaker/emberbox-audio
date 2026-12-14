@@ -124,7 +124,7 @@ class EditorialReader(Gtk.Box):
                 self.heading.pack_start(label(text('About the artist','Об артисте'),'editorial-title'),True,True,0)
             else:self.heading.pack_start(identity_row,True,True,0)
             column.pack_start(self.heading,False,False,0)
-            if original:
+            if original and not embedded:
                 actions=Gtk.Box(spacing=8)
                 actions.pack_start(self.translate_button,False,False,0)
                 self.language.set_valign(Gtk.Align.CENTER)
@@ -145,22 +145,37 @@ class EditorialReader(Gtk.Box):
         # only composite opacity: no paragraph reflow/layout on every frame.
         self.pages.set_homogeneous(True);self.pages.set_interpolate_size(False)
         self.original_label=prose(self.display_prose(original) or text('This service has no description yet.','У сервиса пока нет описания.'),self.artist);self.pages.add_named(self.original_label,'original')
+        if embedded:
+            # Reserve three actual lines in the current theme, including line spacing.
+            reserve=prose("\u200b\n\u200b\n\u200b",True)
+            reserve.set_selectable(False)
+            self.pages.add_named(reserve,'line-height')
+            self.pages.connect('size-allocate',self.preview_allocated)
         column.pack_start(self.pages,False,False,0)
         if self.artist:
             self.biography_button=button(text('Read full biography','Читать биографию полностью'),
                                          self.toggle_biography,'editorial-translate')
             self.biography_button.set_halign(Gtk.Align.START)
             self.biography_button.set_no_show_all(True)
-            column.pack_start(self.biography_button,False,False,0)
+            if embedded:
+                footer=Gtk.Box(spacing=6)
+                footer.set_size_request(-1,28)
+                footer.pack_start(self.biography_button,False,False,0)
+                column.pack_start(footer,False,False,0)
+                if original and not is_russian(original):
+                    footer.pack_end(self.translate_button,False,False,0)
+            else:column.pack_start(self.biography_button,False,False,0)
             self.update_biography_button()
         if actions is not None:column.pack_start(actions,False,False,0)
         self.status=label(text('Google translation · only this description is sent on request',
             'Перевод Google · по нажатию отправляется только текст описания'),'editorial-status')
         self.status.set_line_wrap(True);self.status.set_max_width_chars(90)
+        if embedded:
+            self.status.bind_property('label',self.translate_button,'tooltip-text')
+            self.translate_button.set_tooltip_text(self.status.get_text())
         if original:column.pack_start(self.status,False,False,0)
-        if embedded and is_russian(original):
-            for widget in (actions,self.status):
-                if widget:widget.set_no_show_all(True);widget.hide()
+        if embedded:
+            self.status.set_no_show_all(True);self.status.hide()
         self.progress=Gtk.ProgressBar();self.progress.get_style_context().add_class('editorial-progress')
         self.progress.set_no_show_all(True);self.progress.set_pulse_step(.025)
         column.pack_start(self.progress,False,False,0)
@@ -211,11 +226,33 @@ class EditorialReader(Gtk.Box):
     def display_prose(self,value):
         return biography_preview(value) if self.artist and not self.expanded else value
 
+    def preview_allocated(self,_pages,allocation):
+        if not self.expanded and allocation.width>1 and allocation.width!=getattr(self,'preview_width',0):
+            self.preview_width=allocation.width
+            self.update_biography_button()
+
     def update_biography_button(self):
         value=self.result if self.translated else self.original
-        self.biography_button.set_visible(biography_preview(value)!=value)
-        self.biography_button.set_label(text('Show less','Свернуть') if self.expanded else
+        more=biography_preview(value)!=value
+        if self.embedded:
+            for body in (self.original_label,getattr(self,'russian_label',None)):
+                if body is None:continue
+                lines=-1 if self.expanded else 3
+                if body.get_lines()!=lines:
+                    body.set_lines(lines)
+                    body.set_ellipsize(Pango.EllipsizeMode.NONE if self.expanded else Pango.EllipsizeMode.END)
+            if value and not more and not self.expanded:
+                body=self.russian_label if self.translated else self.original_label
+                layout=body.get_layout().copy()
+                layout.set_width(self.pages.get_allocated_width()*Pango.SCALE)
+                layout.set_ellipsize(Pango.EllipsizeMode.NONE)
+                layout.set_height(-1)
+                more=layout.get_line_count()>3
+            more=more or self.expanded
+        self.biography_button.set_visible(more)
+        caption=(text('Show less','Свернуть') if self.expanded else
                                        (text('Read more  ›','Читать дальше  ›') if self.embedded else text('Read full biography','Читать биографию полностью')))
+        if self.biography_button.get_label()!=caption:self.biography_button.set_label(caption)
 
     def toggle_biography(self):
         self.expanded=not self.expanded
@@ -231,6 +268,7 @@ class EditorialReader(Gtk.Box):
         self.translator.prefer(self.original,self.translated);self.show_language()
 
     def begin_translation(self):
+        if self.embedded:self.status.hide()
         self.loading=True;self.translate_button.set_sensitive(False)
         self.translate_button.set_label(text('Translating…','Перевожу…'))
         self.status.get_style_context().remove_class('editorial-error')
@@ -258,7 +296,7 @@ class EditorialReader(Gtk.Box):
             self.translate_button.set_label(text('Retry translation','Повторить перевод'))
             self.status.set_text(text('Translation is temporarily unavailable. The original is intact.',
                 'Перевод временно недоступен. Оригинал сохранён — можно повторить.'))
-            self.status.get_style_context().add_class('editorial-error');return
+            self.status.get_style_context().add_class('editorial-error');self.status.show();return
         self.result=result;self.translated=True
         self.russian_label=prose(self.display_prose(result),self.artist);self.pages.add_named(self.russian_label,'russian');self.russian_label.show()
         self.show_language()

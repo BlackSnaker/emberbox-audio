@@ -172,11 +172,19 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         shot(stage,'artist-about')
         translations=[]
         def translate(value,alive):
-            translations.append(value);return 'История демонстрационного артиста.'
+            translations.append(value);return 'История демонстрационного артиста. '*9
         view.translator.translate=translate
         reader=view.reader
         assert reader and reader.original_label.get_selectable()
+        initial_height=reader.get_allocated_height()
         reader.translate_button.clicked();wait(lambda:reader.result is not None)
+        f.settle(.6)
+        assert reader.russian_label.get_layout().is_ellipsized()
+        assert reader.biography_button.get_mapped() and reader.get_allocated_height()==initial_height
+        reader.biography_button.clicked();f.settle(.2)
+        assert reader.get_allocated_height()>initial_height and reader.russian_label.get_text()==reader.result
+        reader.biography_button.clicked();f.settle(.2)
+        assert reader.get_allocated_height()==initial_height
         assert reader.pages.get_visible_child_name()=='russian'
         reader.translate_button.clicked()
         preview=profile['bio'].split('\n\n',1)[0]
