@@ -6,6 +6,18 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## In development · December 14, 2026 · Behind the cover
+
+On the cover of *Afterglow*, the sun slips behind a mountain ridge. Open the album in Ember and that amber light spills across the header.
+
+[![Afterglow in Ember with larger artwork and a glass panel for liner notes](docs/media/preview/album-room-en.png)](docs/media/preview/album-room-en.png)
+
+**Take a closer look.** On a Full HD display, each side of the cover has grown from 264 to 367 pixels. The artwork stays in full view, with its colours carrying across the page behind the title.
+
+**Open the booklet.** When liner notes are available, the first three lines appear under glass beside the album title. Choose **Read more** for the full story and an optional Russian translation. On small screens, **About this album** keeps the notes one click away and leaves room for the music.
+
+*Available on `develop/0.x`. The screenshot shows a demo album by Emberbox Sessions.*
+
 ## In development · December 14, 2026 · Inside the artist room
 
 Sometimes it starts with one song. You put on *Wicked Games*, open The Weeknd’s page, and find yourself picking an album to play from start to finish.

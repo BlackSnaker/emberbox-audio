@@ -153,6 +153,7 @@ CSS=b'''
 .ember-stage .artist-stage.artist-glass-room .artist-glass-selector {
  background: transparent; box-shadow: none; border-color: transparent;
 }
+.ember-stage .album-story-glass,
 .ember-stage .artist-stage.artist-glass-room .artist-editorial {
  padding: 13px 21px; border-radius: 30px;
  background-color: rgba(8,15,20,.43);

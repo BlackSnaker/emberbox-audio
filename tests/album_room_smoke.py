@@ -142,6 +142,13 @@ def geometry(stage, view, width, height):
     assert horizontal.get_upper() <= horizontal.get_page_size()+2, \
         'The album must not require horizontal scrolling'
     hero = view.release_hero
+    if width >= 1200:
+        card = view.album_preview
+        assert card.get_mapped() and card.get_style_context().get_border(Gtk.StateFlags.NORMAL).top == 1
+        assert card.get_children()[2].get_visible_child().get_layout().get_line_count() <= 3
+        contained(rectangle(card, stage.window), rectangle(hero, stage.window), "Album preview must fit")
+    else:
+        assert view.album_preview is None and hero.notes_button.get_mapped()
     assert hero.get_mapped() and hero.cover.get_mapped()
     cover = rectangle(hero.cover, stage.window)
     contained(cover, rectangle(hero, stage.window), 'The complete artwork must fit inside the album header')

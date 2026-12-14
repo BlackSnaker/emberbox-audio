@@ -97,8 +97,10 @@ def album_metrics(width, height):
     if height < 680 or width < 1000:
         return 108, 128, 18, 2, 'album-compact'
     if height < 900 or width < 1400:
-        return 176, 242, 26, 6, 'album-medium'
-    return 264, 324, 38, 8, ''
+        cover=min(268,round(height*.29))
+        return cover, cover+60, 26, 6, 'album-medium'
+    cover=min(440,round(height*.34),width//4)
+    return cover, cover+60, 32, 8, ''
 
 
 def _number(value):
@@ -163,14 +165,14 @@ def album_backdrop(pixels, width, height):
     scale = min(1., 960 / width)
     small = max(1, round(width * scale)), max(1, round(height * scale))
     field = ImageOps.fit(base.convert('RGB'), small, Image.Resampling.LANCZOS)
-    field = ImageEnhance.Color(field).enhance(.78)
-    near = field.filter(ImageFilter.GaussianBlur(max(18, height * .14) * scale))
+    field = ImageEnhance.Color(field).enhance(1.18)
+    near = field.filter(ImageFilter.GaussianBlur(max(18, height * .045) * scale))
     far = field.filter(ImageFilter.GaussianBlur(max(45, height * .29) * scale))
-    rgb = np.asarray(Image.blend(near, far, .46), dtype=np.float32)
+    rgb = np.asarray(Image.blend(near, far, .22), dtype=np.float32)
     yy, xx = np.mgrid[0:small[1], 0:small[0]].astype(np.float32)
     xx /= max(1, small[0] - 1)
     yy /= max(1, small[1] - 1)
-    exposure = (.10 + .31 * np.exp(-((xx + .025) / .19) ** 2)) * (1 - .15 * yy)
+    exposure = (.27 + .34 * np.exp(-((xx + .025) / .19) ** 2)) * (1 - .15 * yy)
     ink = np.array((19, 28, 22), dtype=np.float32)
     rgb = ink + (rgb - ink) * exposure[:, :, None]
     palette = np.asarray(base.convert('RGB').resize((1, 1), Image.Resampling.BOX), dtype=np.float32)[0, 0]
@@ -182,6 +184,8 @@ def album_backdrop(pixels, width, height):
     image = Image.fromarray(np.clip(rgb, 0, 255).astype('uint8'), 'RGB').resize((width, height), Image.Resampling.BICUBIC)
     rgb = np.asarray(image, dtype=np.float32)
     grain = np.random.default_rng(41).normal(0, .55, (height, width, 1)).astype(np.float32)
+    # Preserve the cover hue while keeping cream text legible on bright artwork.
+    rgb *= np.minimum(1., 96 / np.maximum(1., rgb.max(axis=2,keepdims=True)))
     image = Image.fromarray(np.clip(rgb + grain, 0, 255).astype('uint8'), 'RGB').convert('RGBA')
     # GTK3 does not clip overlay children to the CSS radius.
     from PIL import ImageDraw
@@ -354,6 +358,7 @@ class AlbumHeader(Gtk.Overlay):
         self.content.set_spacing(gap)
         self.names.set_spacing(spacing)
         self.controls.set_spacing(7 if style == 'album-compact' else 10)
+        self.title_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.title_label.set_lines(1 if style == 'album-compact' and len(self.title_label.get_text()) <= 26 else 2)
         self.kicker_label.set_text(self._kicker + ('  ·  ' + self.metadata if style == 'album-compact' and self.metadata else ''))
         self.metadata_label.set_visible(bool(self.metadata) and style != 'album-compact')

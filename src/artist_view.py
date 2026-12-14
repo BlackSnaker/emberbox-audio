@@ -15,10 +15,14 @@ from album_header import AlbumHeader,CSS as ALBUM_CSS
 from album_opening import AlbumOpening
 from track_list import RecordList,RecordRow
 from editorial_reader import EditorialReader,CSS as EDITORIAL_CSS
+from editorial_reader import biography_preview,prose as editorial_prose
 from editorial_translation import EditorialTranslator
 from editorial_motion import ReaderFocus
 
 CSS=b'''
+.ember-stage .album-story-glass button.album-notes-button { padding: 2px; min-height: 24px; color: #efbd78; }
+.ember-stage .album-medium .album-story-glass .editorial-title {font-size: 23px;}
+.ember-stage .album-medium .album-story-glass .editorial-body {font-size: 13px;}
 .stage-artist-hero { background-image: linear-gradient(to bottom right,rgba(76,73,49,.6),rgba(28,35,26,.55));
   border: 1px solid rgba(235,219,178,.045); border-radius: 28px; padding: 24px;
   box-shadow: inset 0 1px rgba(251,241,199,.045); }
@@ -427,6 +431,38 @@ class ArtistView(Gtk.Box):
         else:
             self.content.pack_start(panel, False, False, 0)
 
+    def album_story(self,hero,description):
+        # Keep the existing reader, translation and focus behaviour for full notes.
+        card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=6)
+        card.get_style_context().add_class('album-story-glass')
+        card.set_valign(Gtk.Align.CENTER)
+        card.set_hexpand(False)
+        card.pack_start(label(text('About the album','Об альбоме'),'editorial-title'),False,False,0)
+        rule=Gtk.Separator();rule.get_style_context().add_class('editorial-rule')
+        card.pack_start(rule,False,False,0)
+        body=editorial_prose(biography_preview(" ".join(description.split())),True)
+        body.set_lines(3);body.set_ellipsize(Pango.EllipsizeMode.END)
+        body.set_max_width_chars(1)
+        lines=Gtk.Stack()
+        lines.add_named(body,'summary')
+        reserve=editorial_prose('\u200b\n\u200b\n\u200b',True)
+        reserve.set_selectable(False)
+        lines.add_named(reserve,'height')
+        card.pack_start(lines,False,False,0)
+        hero.controls.remove(hero.notes_button)
+        hero.notes_button.set_halign(Gtk.Align.START)
+        card.pack_start(hero.notes_button,False,False,0)
+        hero.content.pack_end(card,False,False,0)
+        return card
+
+    def update_notes_caption(self):
+        if not self.read_button:return
+        if self.album_preview:
+            caption=text('Show less','Свернуть') if self.notes_open else text('Read more  ›','Читать дальше  ›')
+        else:
+            caption=text('About this album','Об альбоме')+('  ⌃' if self.notes_open else '  ⌄')
+        self.read_button.set_label(caption)
+
     def toggle_album_notes(self):
         if self.notes_revealer is None:return
         self.notes_open=not self.notes_open
@@ -435,8 +471,7 @@ class ArtistView(Gtk.Box):
         if self.notes_open:
             self.reader_focus.begin(self.reader,450 if Gtk.Settings.get_default().get_property('gtk-enable-animations') else 32)
         else:self.reader_focus.stop()
-        if self.release_hero.notes_button:
-            self.release_hero.notes_button.set_label(text('About this album','Об альбоме')+('  ⌃' if self.notes_open else '  ⌄'))
+        self.update_notes_caption()
 
     def album_room(self):
         value=release_details(self.release,self.release_ref,self.items)
@@ -451,6 +486,11 @@ class ArtistView(Gtk.Box):
         self.play_all_button=hero.play_button;self.add_all_button=hero.queue_button
         self.play_all_button.set_sensitive(bool(self.songs()));self.add_all_button.set_sensitive(bool(self.songs()))
         self.read_button=hero.notes_button
+        self.album_preview=None
+        if prose and self.list_width>=1000 and self.height>=680:
+            self.album_preview=self.album_story(hero,prose)
+            self.album_preview.set_size_request(round(self.list_width*.305),-1)
+        self.update_notes_caption()
         self.content.pack_start(hero,False,False,0)
         self.album_participants()
         self.notes_revealer=None
@@ -855,7 +895,7 @@ class ArtistView(Gtk.Box):
         self.get_style_context().add_class('album-room-dense') if dense else self.get_style_context().remove_class('album-room-dense')
         if self.release_tracks:self.release_tracks.resize(self.list_width)
         if self.release_hero:self.release_hero.resize(self.list_width,height)
-        size=(max(116,min(164,(width-160)//7-26)),88 if height<680 else 128 if height<800 else 164,self.wide,masthead_height(height),self.list_width>=900, width//32,height//32)
+        size=(max(116,min(164,(width-160)//7-26)),88 if height<680 else 128 if height<800 else 164,self.wide,masthead_height(height),self.list_width>=900,self.list_width>=1000,height>=680, width//32,height//32)
         if self.size==size:return
         self.cancel_intro()
         self.size=size;self.card_size,self.portrait_size=size[:2]
