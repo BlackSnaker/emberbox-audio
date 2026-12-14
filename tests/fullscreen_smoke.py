@@ -241,7 +241,12 @@ def assert_long_titles_fit(stage,host):
                         assert abs(nav[1]+nav[3]/2-source[1]-source[3]/2)<=1,'Wide-screen navigation must remain in the upper toolbar'
                     if not lyrics:
                         art=rectangle(stage.cover)
-                        assert abs(art[0]+art[2]/2-width/2)<=1,'Artwork must share the navigation centre'
+                        if stage.spread:
+                            info=rectangle(stage.metadata_scroll)
+                            assert art[0]+art[2]<info[0] and info[0]+info[2]<=width
+                            assert stage.up_next.get_mapped()
+                        else:
+                            assert abs(art[0]+art[2]/2-width/2)<=1,'Compact artwork should be centred'
         assert host.calls==playback_calls,'Layout-only metadata changes must not send playback commands'
     finally:
         for widget,value in zip((host.title,host.artist,host.album),original):widget.set_text(value)

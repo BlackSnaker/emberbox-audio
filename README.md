@@ -6,6 +6,18 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## In development · December 14, 2026 · What plays next?
+
+There’s a minute left in the song and you already know what you want to hear next. Now you can peek at the queue and play your pick with a single click, right from the Listen screen.
+
+[![Ember’s new Listen screen with Afterglow artwork and the next three songs](docs/media/preview/listen-en.png)](docs/media/preview/listen-en.png)
+
+**Light in time with the music.** In the Classic theme, the colours of the cover spill softly into the background. A glint along the top edge responds to the music, echoing the nine amber lights on the console below.
+
+**Three songs under glass.** On a large screen, the next three songs appear beside the artwork, complete with covers and running times. Smaller windows show fewer songs and keep **Full queue** within reach. Want to sing along? Open **Lyrics** just below the album name.
+
+*Available on `develop/0.x`. The screenshot shows a demo queue from Ember Sessions.*
+
 ## In development · December 14, 2026 · Behind the cover
 
 On the cover of *Afterglow*, the sun slips behind a mountain ridge. Open the album in Ember and that amber light spills across the header.

@@ -60,6 +60,40 @@ window.ember-stage.stage-opening { background-color: transparent; }
 }
 .ember-stage button.stage-quiet:hover { background-color: rgba(255,241,206,0.055); color: #fbf1c7; }
 .ember-stage button.stage-exit { border-radius: 16px; min-width: 21px; font-size: 17px; padding: 5px 10px; }
+.listen-rim {background-image: radial-gradient(ellipse 32% 98% at 15% 0%,rgba(255,230,179,.8),transparent 100%),radial-gradient(ellipse 65% 24% at 17% 0%,white,transparent 100%);}
+.ember-stage .listen-spread .stage-art-shell {
+ padding: 2px; border-radius: 25px; border: 1px solid rgba(255,215,174,.42);
+ box-shadow: inset 0 1px 3px rgba(255,245,206,.48),0 0 20px rgba(255,151,82,.12),0 15px 32px rgba(0,0,0,.4);
+}
+.ember-stage .listen-spread .stage-track-title {font-size: 51px; letter-spacing: -1.6px; color: #fff3dc;}
+.ember-stage .listen-spread .stage-artist {font-size: 24px; color: #ffefd7; font-weight: bold;}
+.ember-stage .listen-spread .stage-album {font-size: 17px; color: #d3bca4;}
+.ember-stage .listen-kicker {font-size: 12px; letter-spacing: 3px; color: #f0bf78;}
+.ember-stage .listen-next {padding: 20px 28px; margin: 14px 5px 8px; border-radius: 32px;
+ background-color: rgba(15,17,19,.54);
+ background-image: radial-gradient(ellipse at 4% 0%,rgba(253,171,111,.23),transparent 56%),radial-gradient(ellipse at 90% 100%,rgba(119,193,215,.12),transparent 42%),linear-gradient(to bottom,rgba(255,241,208,.105),transparent 14%,transparent 84%,rgba(225,229,255,.045));
+ border: 1px solid rgba(246,219,196,.28);border-top-color: rgba(255,221,182,.76);
+ box-shadow: inset 0 2px 4px rgba(255,217,180,.2),inset -1px -2px 4px rgba(155,215,238,.18),0 4px 8px rgba(0,0,0,.22);}
+.ember-stage .listen-spread .listen-actions button:not(.ember-heart) {
+ padding: 5px 16px; min-height: 31px; border-radius: 25px; color: #ffefd7; font-size: 14px;
+ background-color: rgba(32,27,24,.44);
+ background-image: linear-gradient(to bottom,rgba(255,235,201,.13),transparent 55%,rgba(255,224,193,.045));
+ border: 1px solid rgba(255,224,190,.22); border-top-color: rgba(255,234,201,.42);
+ box-shadow: inset 0 1px 3px rgba(255,238,211,.11);}
+.ember-stage .listen-spread .listen-actions button:hover {background-color: rgba(227,170,102,.2);}
+.ember-stage .listen-dense .listen-actions button:not(.ember-heart) {padding: 3px 7px; min-height: 26px; font-size: 12px;}
+.listen-next-title {font-size: 22px; color: #ffedd3; font-weight: bold;}
+.ember-stage button.listen-row {padding: 9px 2px; background: transparent; border: none; border-top: 1px solid rgba(255,231,201,.13); border-radius: 0; box-shadow: none;}
+.ember-stage button.listen-row:hover {background: rgba(255,227,192,.07);}
+.listen-song {font-size: 17px; color: #fff3df; font-weight: bold;}
+.listen-by {font-size: 14px; color: #d1bba4;}
+.ember-stage .listen-dense .stage-track-title {font-size: 30px;}
+.ember-stage .listen-dense .stage-artist {font-size: 18px;}
+.ember-stage .listen-dense .listen-next {padding: 8px 16px; margin-top: 5px; border-radius: 22px;}
+.ember-stage .listen-dense button.listen-row {padding: 4px 2px;}
+.ember-stage .listen-dense .listen-next-title {font-size: 16px;}
+.ember-stage .listen-dense .listen-song {font-size: 14px;}
+.ember-stage .listen-dense .listen-by {font-size: 12px;}
 .stage-art-shell {
   padding: 9px; border-radius: 30px;
   background-color: rgba(17,21,17,0.6);
@@ -143,7 +177,7 @@ def label(value, style, wrap=False):
 
 
 @lru_cache(maxsize=4)
-def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False,smoked_glass=False,cosmos=False):
+def background(width,height,color,christmas=False,nocturne=False,mirrorball=False,velvet=False,psychedelic=False,smoked_glass=False,cosmos=False,listen=False):
     if cosmos:
         from cosmos_theme import backdrop
         return backdrop(width,height)
@@ -174,6 +208,11 @@ def background(width,height,color,christmas=False,nocturne=False,mirrorball=Fals
     pixels=pixels*(1-second)+np.array((158,114,56),dtype=np.float32)*second
     vignette=(y/1000*.65)[...,None]
     pixels=pixels*(1-vignette)+np.array((12,18,14),dtype=np.float32)*vignette
+    if listen and not christmas and not nocturne:
+        base=np.array([15,14,15],dtype=np.float32)
+        tint=np.clip(46+(np.array(color,dtype=np.float32)-BASE_COLOR)*12,2,170)
+        halo=np.exp(-((x-460)/525)**2-((y-345)/495)**2)[...,None]
+        pixels=base+halo*tint+second*np.array([80,42,12],dtype=np.float32)
     if christmas:
         # A fixed-size, subtle pine/candlelight field. The cover retains a
         # little influence without washing the seasonal palette away.
@@ -338,6 +377,30 @@ class FullscreenPlayer:
         self.credit_row.pack_start(self.quality,False,False,0)
         self.credit_row.pack_start(self.credits.button,False,False,0)
         self.metadata.pack_start(self.credit_row,False,False,0)
+        self.credit_row.get_style_context().add_class('listen-actions')
+        self.quick_lyrics=self.button(text('Lyrics','Текст песни'),self.toggle_lyrics,'stage-quiet')
+        self.quick_lyrics.set_valign(Gtk.Align.CENTER)
+        self.credit_row.pack_start(self.quick_lyrics,False,False,0)
+        self.rim_light=0.
+        self.rim=Gtk.Box(halign=Gtk.Align.FILL,valign=Gtk.Align.START)
+        self.rim.get_style_context().add_class('listen-rim')
+        self.rim.set_size_request(-1,10)
+        self.rim.set_margin_start(22);self.rim.set_margin_end(22)
+        art_layers.add_overlay(self.rim);art_layers.set_overlay_pass_through(self.rim,True)
+        self.spread=None
+        self.now_label=label(text('NOW PLAYING','СЕЙЧАС ИГРАЕТ'),'listen-kicker')
+        self.metadata.pack_start(self.now_label,False,False,0)
+        self.metadata.reorder_child(self.now_label,0)
+        self.up_next=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
+        self.up_next.get_style_context().add_class('listen-next')
+        head=Gtk.Box(spacing=10)
+        head.pack_start(label(text('Up next','Дальше в очереди'),'listen-next-title'),True,True,0)
+        head.pack_end(self.button(text('Full queue  ›','Вся очередь  ›'),lambda:self.show_page('queue'),'stage-artist-link'),False,False,0)
+        self.up_next.pack_start(head,False,False,0)
+        self.next_rows=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.up_next.pack_start(self.next_rows,False,False,0)
+        self.metadata.pack_start(self.up_next,False,False,0)
+        self.next_key=None
         self.body.pack_start(self.left,False,False,0)
         right=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=14)
         self.right=right
@@ -546,9 +609,62 @@ class FullscreenPlayer:
         b.connect('clicked',lambda _b:callback())
         return b
 
+    def refresh_next(self):
+        if not self.spread:return
+        source=self.host.source
+        book=self.music.book
+        key=(id(book),book.revision,source,book.indices[source],self.music.album_listening,self.next_limit,self.next_edge)
+        if key==self.next_key:return
+        self.next_key=key
+        self.layout_size=None
+        for row in self.next_rows.get_children():row.destroy()
+        pending=book.upcoming(source)[:self.next_limit]
+        for index,item in pending:
+            def play(i=index,expected=key):
+                if self.next_key==expected and self.host.source==source and not self.music.album_listening:
+                    self.music.start(i)
+            row=self.button('',play,'listen-row')
+            row.set_sensitive(not self.music.album_listening and item.get('playable',True))
+            row.get_accessible().set_name(item.get('title','')+' · '+item.get('artist',''))
+            row.remove(row.get_child())
+            line=Gtk.Box(spacing=15);row.add(line)
+            art=Gtk.Image();line.pack_start(art,False,False,0)
+            self.artwork.load(art,item.get('image',''),self.next_edge,9)
+            names=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=3,valign=Gtk.Align.CENTER)
+            for field,style in (('title','listen-song'),('artist','listen-by')):
+                part=label(item.get(field,'') or '—',style)
+                part.set_ellipsize(Pango.EllipsizeMode.END);part.set_max_width_chars(1)
+                names.pack_start(part,False,False,0)
+            line.pack_start(names,True,True,0)
+            secs=int(item.get('duration_ms') or 0)//1000
+            line.pack_end(label(f'{secs//60}:{secs%60:02}' if secs else '','listen-by'),False,False,0)
+            self.next_rows.pack_start(row,False,False,0)
+        if not pending:
+            self.next_rows.pack_start(self.button(text('+  Choose music','＋  Выбрать музыку'),lambda:self.show_page('library'),'stage-quiet'),False,False,6)
+        self.next_rows.show_all()
+
+    def listen_layout(self,spread):
+        if self.spread==spread:return
+        self.spread=spread
+        style=self.body.get_style_context()
+        (style.add_class if spread else style.remove_class)('listen-spread')
+        self.left.set_orientation(Gtk.Orientation.HORIZONTAL if spread else Gtk.Orientation.VERTICAL)
+        self.art_shell.set_valign(Gtk.Align.CENTER)
+        self.metadata_scroll.set_valign(Gtk.Align.CENTER)
+        self.favorite.get_parent().remove(self.favorite)
+        target=self.credit_row if spread else self.metadata
+        target.pack_start(self.favorite,False,False,0)
+        target.reorder_child(self.favorite,0)
+        self.favorite.set_margin_start(0 if spread else 9)
+        for part in (self.now_label,self.up_next,self.quick_lyrics,self.rim):
+            part.set_no_show_all(not spread);part.set_visible(spread)
+        if spread:self.up_next.show_all();self.rim.set_opacity(.32)
+        self.metadata_scroll.get_vadjustment().set_value(0)
+
     def music_changed(self):
         self.cover_change.queue_changed()
         source=self.host.source
+        self.refresh_next()
         count=len(self.music.book.upcoming(source))
         self.page_tabs['queue'].set_label(text('Queue','Очередь')+(f' · {count}' if count else ''))
         self.album_mode.set_visible(self.music.album_listening)
@@ -575,6 +691,7 @@ class FullscreenPlayer:
         if self.page=='karaoke':self.karaoke.deactivate()
         if self.page=='mashup':self.mashups.deactivate()
         self.page=page;self.pages.set_visible_child_name(page)
+        self.paint_background()
         context=self.window.get_style_context()
         context.add_class('profile-visible') if page=='profile' else context.remove_class('profile-visible')
         if page!='playing':self.cover_change.cancel();self.cover_pause.reset()
@@ -905,23 +1022,45 @@ class FullscreenPlayer:
                      -2*self.layout.get_spacing()
                      -self.header.get_preferred_height_for_width(content_width)[1]
                      -self.footer.get_preferred_height_for_width(content_width)[1])
+        spread=not self.lyrics_visible and width>=980 and body_height>=300
+        self.listen_layout(spread)
+        dense=body_height<620 or width<1450
+        style=self.body.get_style_context()
+        (style.add_class if dense and spread else style.remove_class)('listen-dense')
+        self.left.set_spacing(round(width*.046) if spread else 8)
+        align=Gtk.Align.START if spread or self.lyrics_visible else Gtk.Align.CENTER
+        for part in (self.artist_button,self.album_button,self.credit_row):part.set_halign(align)
+        for part in (self.title,self.album,self.artist):part.set_xalign(0 if align==Gtk.Align.START else .5)
+        if spread:
+            size=min(int(width*.335),body_height-38,780)
+            self.next_edge=42 if dense else 70
+            self.next_limit=1 if body_height<410 else 2 if body_height<510 else 3
+            self.refresh_next()
+            self.title.set_size_request(-1,-1)
         column_width=max(size+18,self.glass_navigation.get_preferred_width()[1])
-        self.left.set_size_request(column_width,-1)
+        if spread:column_width=min(round(width*.41),content_width-size-self.left.get_spacing()-32)
+        self.metadata_scroll.set_size_request(column_width if spread else -1,-1)
+        self.left.set_size_request(-1 if spread else column_width,-1)
         self.title.set_max_width_chars(max(10,column_width//17))
         self.metadata.set_spacing(4 if small else 8)
         context=self.art_shell.get_style_context();state=context.get_state()
         padding=context.get_padding(state);border=context.get_border(state)
         shell_height=padding.top+padding.bottom+border.top+border.bottom
-        max_metadata=max(48,body_height-64-shell_height-self.left.get_spacing())
-        self.metadata_scroll.set_min_content_height(1)
-        self.metadata_scroll.set_max_content_height(max_metadata)
-        baseline=title_height+sum(child.get_preferred_height_for_width(column_width)[1]
-            for child in self.metadata.get_children() if child is not self.title and child.get_visible())
-        baseline+=self.metadata.get_spacing()*(sum(child.get_visible() for child in self.metadata.get_children())-1)
-        self.metadata_scroll.set_min_content_height(min(max_metadata,baseline))
-        metadata_height=min(max_metadata,max(baseline,self.metadata.get_preferred_height_for_width(column_width)[1]))
-        cover_budget=body_height-metadata_height-self.left.get_spacing()-shell_height
-        size=max(64,min(size,cover_budget))
+        if spread:
+            self.metadata_scroll.set_min_content_height(1)
+            self.metadata_scroll.set_max_content_height(body_height-10)
+            self.metadata_scroll.set_min_content_height(min(body_height-10,self.metadata.get_preferred_height_for_width(column_width)[1]))
+        else:
+            max_metadata=max(48,body_height-64-shell_height-self.left.get_spacing())
+            self.metadata_scroll.set_min_content_height(1)
+            self.metadata_scroll.set_max_content_height(max_metadata)
+            baseline=title_height+sum(child.get_preferred_height_for_width(column_width)[1]
+                for child in self.metadata.get_children() if child is not self.title and child.get_visible())
+            baseline+=self.metadata.get_spacing()*(sum(child.get_visible() for child in self.metadata.get_children())-1)
+            self.metadata_scroll.set_min_content_height(min(max_metadata,baseline))
+            metadata_height=min(max_metadata,max(baseline,self.metadata.get_preferred_height_for_width(column_width)[1]))
+            cover_budget=body_height-metadata_height-self.left.get_spacing()-shell_height
+            size=max(64,min(size,cover_budget))
         if size!=self.art_size:
             self.art_size=size
             self.motion_image.resize(size)
@@ -943,11 +1082,12 @@ class FullscreenPlayer:
         smoked_glass=bool(self.appearance and self.appearance.smoked_glass)
         cosmos=bool(self.appearance and self.appearance.cosmos)
         palette=BASE_COLOR if smoked_glass or cosmos else self.palette
-        key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos)
+        listen=self.page=="playing" and bool(self.spread)
+        key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos,listen)
         if key==self.bg_key:return
         self.bg_key=key
         # SVG parsing/rasterisation must not block the first animation frames.
-        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos)
+        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos,listen)
         def completed(result):
             try:pixels=result.result()
             except Exception:return
@@ -1155,6 +1295,7 @@ class FullscreenPlayer:
                                                h.sound.volume,h.sound.muted,h.sound.available,index,total)
         apple_podcast = getattr(getattr(h, 'podcast_audio', None), 'enabled', False)
         self.cover_change.observe()
+        self.refresh_next()
         width,height=self.window.get_size()
         metadata_changed=False
         title,artist,album=h.title.get_text(),h.artist.get_text(),h.album.get_text()
@@ -1172,6 +1313,7 @@ class FullscreenPlayer:
         credits_visible=self.credits.button.get_visible()
         self.credits.button.set_visible(bool(h.length>0 and title and not episode))
         self.lyrics_button.set_sensitive(not episode)
+        self.quick_lyrics.set_sensitive(not episode)
         quality_visible=self.quality.get_visible();self.quality.update(h)
         if metadata_changed or quality_visible!=self.quality.get_visible() or credits_visible!=self.credits.button.get_visible():
             self.layout_size=None
@@ -1425,6 +1567,11 @@ class FullscreenPlayer:
         muted=self.mashups.client.muted if self.mashup_active() else self.host.sound.muted
         active=playing and not muted and time.monotonic()-meter.last_sample<.35
         targets=meter.levels if active else (0.,)*9
+        if self.spread and self.page=='playing' and self.rim.get_settings().get_property('gtk-enable-animations'):
+            level=self.rim_light+(max(targets)-self.rim_light)*(1-math.exp(-7*dt))
+            if abs(level-self.rim_light)>.001:
+                self.rim_light=level
+                self.rim.set_opacity(min(1.,.32+.68*level))
         if not self.album_shelf.cue_open:
             self.volume_meter.advance(getattr(meter,'rms_level',0.) if active else 0.,dt)
         for i,(old,target) in enumerate(zip(self.levels,targets)):
