@@ -6,6 +6,18 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## In development · December 14, 2026 · Music at sunset
+
+Open Picks and watch the light shift over the water. Your daily mix is waiting behind **For you**. Right next to it, you can build your own playlist from a track list or a few words about your mood.
+
+[![The new Picks view in Ember with sample playlists](docs/media/preview/picks.png)](docs/media/preview/picks.png)
+
+**Remember the cover?** Browse six playlists across on a wide screen. If you remember the title instead, switch to a list. Your playlists stay in the same order.
+
+**Choose your light.** New artwork previews all eight themes in Settings, from moonlit pines in Nocturne to the warm table lamp in Velvet Jazz. The nine amber lights respond more smoothly to music, and the glass bubble gently stretches as you switch tabs.
+
+These changes are being tested on `develop/0.x`. [Stable release 1.0.6](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.6)
+
 <a id="ember-1-0-6"></a>
 
 ## December 13, 2026 · Ember 1.0.6 · What shall we play?
