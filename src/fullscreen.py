@@ -395,7 +395,8 @@ class FullscreenPlayer:
         self.up_next.get_style_context().add_class('listen-next')
         head=Gtk.Box(spacing=10)
         head.pack_start(label(text('Up next','Дальше в очереди'),'listen-next-title'),True,True,0)
-        head.pack_end(self.button(text('Full queue  ›','Вся очередь  ›'),lambda:self.show_page('queue'),'stage-artist-link'),False,False,0)
+        self.queue_link=self.button(text('Full queue  ›','Вся очередь  ›'),lambda:self.show_page('queue'),'stage-artist-link')
+        head.pack_end(self.queue_link,False,False,0)
         self.up_next.pack_start(head,False,False,0)
         self.next_rows=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.up_next.pack_start(self.next_rows,False,False,0)
@@ -613,18 +614,32 @@ class FullscreenPlayer:
         if not self.spread:return
         source=self.host.source
         book=self.music.book
-        key=(id(book),book.revision,source,book.indices[source],self.music.album_listening,self.next_limit,self.next_edge)
+        audio=getattr(self.host,'podcast_audio',None)
+        podcast=bool(audio and audio.enabled)
+        self.queue_link.set_visible(not podcast)
+        if podcast:
+            key=('podcast',id(audio.queue),audio.index,self.next_limit,self.next_edge)
+        else:
+            key=(id(book),book.revision,source,book.indices[source],self.music.album_listening,self.next_limit,self.next_edge)
         if key==self.next_key:return
         self.next_key=key
         self.layout_size=None
         for row in self.next_rows.get_children():row.destroy()
-        pending=book.upcoming(source)[:self.next_limit]
+        if podcast:
+            start=audio.index+1
+            pending=enumerate(audio.queue[start:start+self.next_limit], start)
+        else:
+            pending=book.upcoming(source)[:self.next_limit]
         for index,item in pending:
             def play(i=index,expected=key):
+                if podcast:
+                    if audio.enabled and self.next_key==expected and id(audio.queue)==expected[1]:
+                        audio.play(audio.queue[i])
+                    return
                 if self.next_key==expected and self.host.source==source and not self.music.album_listening:
                     self.music.start(i)
             row=self.button('',play,'listen-row')
-            row.set_sensitive(not self.music.album_listening and item.get('playable',True))
+            row.set_sensitive((podcast or not self.music.album_listening) and item.get('playable',True))
             row.get_accessible().set_name(item.get('title','')+' · '+item.get('artist',''))
             row.remove(row.get_child())
             line=Gtk.Box(spacing=15);row.add(line)
@@ -639,7 +654,9 @@ class FullscreenPlayer:
             secs=int(item.get('duration_ms') or 0)//1000
             line.pack_end(label(f'{secs//60}:{secs%60:02}' if secs else '','listen-by'),False,False,0)
             self.next_rows.pack_start(row,False,False,0)
-        if not pending:
+        if podcast and not self.next_rows.get_children():
+            self.next_rows.pack_start(self.button(text('Browse podcasts','Выбрать подкаст'),lambda:self.show_page('podcasts'),'stage-quiet'),False,False,6)
+        elif not pending:
             self.next_rows.pack_start(self.button(text('+  Choose music','＋  Выбрать музыку'),lambda:self.show_page('library'),'stage-quiet'),False,False,6)
         self.next_rows.show_all()
 
@@ -1109,19 +1126,25 @@ class FullscreenPlayer:
                 if pixels:self.cover.set_from_pixbuf(pixels.scale_simple(self.art_size,self.art_size,GdkPixbuf.InterpType.BILINEAR))
             self.cover.set_size_request(self.art_size,self.art_size)
             return
-        url=self.host.art_url or ''
-        key=(url,self.art_size)
+        audio=getattr(self.host,'podcast_audio',None)
+        podcast=bool(audio and audio.enabled)
+        url=((audio.current or {}).get('image') if podcast else self.host.art_url) or ''
+        key=(url,self.art_size,podcast)
         if key==self.art_key:return
-        if self.art_key and self.art_key[0]!=url:
+        switched=self.art_key is not None and self.art_key[2]!=podcast
+        if switched or (self.art_key and self.art_key[0]!=url):
             self.motion.stop();self.motion_url=''
+        if switched or podcast:
+            self.cover_pause.reset()
+            self.cover_change.reset()
         self.art_key=key
-        self.artwork.load(self.cover,url,self.art_size,22,preserve=True,
+        self.artwork.load(self.cover,url,self.art_size,22,preserve=not (switched or podcast),
                           on_loaded=lambda pixels,k=key:self.on_art(pixels,k),high_quality=True)
         if self.motion_url:self.motion.set_source(self.motion_url,self.art_size,playing=self.host.playing and not self.cover_pause.get_visible())
 
     def motion_page(self):
         h=self.host
-        if h.source!='apple-music':return ''
+        if h.source!='apple-music' or getattr(getattr(h,'podcast_audio',None),'enabled',False):return ''
         if getattr(h,'apple_native',lambda:False)():
             state=h.apple_web.state
             page=apple_page(state.get('url'))
@@ -1134,6 +1157,7 @@ class FullscreenPlayer:
         return apple_page(metadata.get('xesam:url'))
 
     def on_motion(self,url):
+        if url and getattr(getattr(self.host,'podcast_audio',None),'enabled',False):return
         self.motion_url=url
         if self.visible and not self.closed and self.page=='playing':
             self.motion.set_source(url,self.art_size,playing=self.host.playing and not self.cover_change.pending and not self.cover_pause.get_visible())

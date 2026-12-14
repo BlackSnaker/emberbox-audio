@@ -21,15 +21,31 @@ from source_picker import text
 
 CSS = b'''
 .record-cabinet { border-radius: 21px; border: 1px solid #58422f; background-color: #25180e; }
-.record-plaque { padding: 8px 18px; border: 1px solid rgba(235,174,103,.61); border-radius: 12px;
-  background-image: linear-gradient(140deg,#31231a,#15100e 65%,#352315);
-  box-shadow: inset 0 1px rgba(251,209,141,.24), 0 5px 17px rgba(0,0,0,.35); }
-.record-plaque-title { color: #edc28b; font-weight: bold; font-size: 15px; }
-.record-muted { color: #ddbb95; font-size: 11px; }
-.record-detail { padding: 12px; border-radius: 20px; border: 1px solid rgba(228,180,120,.23);
-  background-image: linear-gradient(144deg,#29211a,#161411 65%,#242018);
-  box-shadow: inset 0 1px rgba(249,203,144,.12); }
-.record-detail-title { color: #f7e7cb; font-size: 21px; font-weight: bold; }
+.record-plaque {padding: 0; background: transparent;}
+.record-plaque-title {color: #fff0cf; font: 28px serif; text-shadow: 0 2px 6px black;}
+.record-muted {color: #ddbb95; font-size: 13px;}
+.record-plaque .record-muted, .shelf-index {color: #ffd08a; font-size: 13px; letter-spacing: 1px;}
+.record-detail {padding: 17px; border-radius: 25px; border: 1px solid rgba(255,215,167,.52);
+ border-top-color: #ffe3af; border-bottom-color: rgba(215,228,251,.48);
+ background-color: #21160f;
+ background-image: radial-gradient(ellipse at 2% 0%,rgba(255,174,79,.49),transparent 30%),
+ radial-gradient(ellipse at 99% 100%,rgba(186,210,239,.19),transparent 24%),
+ linear-gradient(132deg,rgba(168,88,35,.29),transparent 55%,rgba(0,0,0,.32));
+ box-shadow: inset 0 2px 4px rgba(255,221,149,.4),inset -2px -2px 4px rgba(212,228,255,.18),inset 0 0 17px rgba(255,175,89,.09);}
+.record-detail-title {color: #fff0d6; font: bold 26px serif;}
+.shelf-wide .record-detail {padding: 32px; border-radius: 36px;}
+.shelf-wide .record-detail-title {font-size: 38px;}
+.shelf-wide .record-plaque-title {font-size: 34px;}
+.ember-stage button.shelf-arrow {padding: 0; min-width: 30px; min-height: 30px; border-radius: 20px; font-size: 20px;}
+.ember-stage .record-plaque button {padding: 2px 6px; min-height: 18px; font-size: 11px;}
+.shelf-compact .record-plaque button {font-size: 10px;}
+.shelf-wide .record-muted {font-size: 17px;}
+.shelf-wide .record-detail button {font-size: 15px; min-height: 32px;}
+.shelf-wide .record-detail .record-format-label, .shelf-wide .record-inspector-hint {font-size: 16px; color: #ffe4c1;}
+.shelf-wide .record-detail button.record-inspect-cover {padding: 6px;}
+.shelf-compact .record-plaque-title {font-size: 17px;}
+.shelf-compact .record-detail-title {font-size: 20px;}
+.shelf-compact .record-muted {font-size: 11px;}
 .record-shelf-status { padding: 22px 28px; }
 .record-format-label { color: #e3b57c; font-size: 11px; font-weight: bold; }
 .record-detail-scroll, .record-detail-scroll viewport { background-color: transparent; border: none; }
@@ -211,6 +227,12 @@ class SpinePrint(ShelfDrawing):
             return False
         y = 3 if self.selected else 2 if self.highlighted else 9
         x, width, height = 1., w-2., h-6-y
+        if self.selected:
+            slot=gradient(c,0,0,w,0,((0,1,.59,.19,1),(.12,.27,.11,.025,1),(.48,.045,.02,.01,1),(.88,.16,.05,.01,1),(1,1,.68,.26,1)))
+            c.cairo_rectangle(cr,0,y,w,height);c.cairo_set_source(cr,slot);c.cairo_fill(cr);c.cairo_pattern_destroy(slot)
+            c.cairo_set_source_rgba(cr,1,.67,.23,1)
+            c.cairo_rectangle(cr,0,y,w,2);c.cairo_rectangle(cr,0,y+height-2,w,2);c.cairo_fill(cr)
+            return False
         warm = 1. if self.highlighted else .62 if self.selected else .35
         spine = 19 if self.face else width
         face = width-spine
@@ -273,6 +295,7 @@ class RecordSpine(Gtk.Button):
         if front:
             shift = (width-20)//2
             (title.set_margin_start if side < 0 else title.set_margin_end)(shift*2)
+        self.spine_title=title
         surface.add_overlay(title)
         surface.set_overlay_pass_through(title,True)
         self.add(surface)
@@ -295,6 +318,7 @@ class RecordSpine(Gtk.Button):
         if self.print.selected == selected:
             return
         self.print.selected = selected
+        self.spine_title.set_opacity(0 if selected else 1)
         style = self.get_style_context()
         (style.add_class if selected else style.remove_class)('selected-spine')
         self.print.queue_draw()
@@ -304,6 +328,10 @@ class Sleeve(ShelfDrawing):
     def __init__(self):
         super().__init__(self.paint)
         self.art = None
+        self.jacket=None
+        self.disc=None
+        self.baked=None
+        self.connect('destroy',self.clear_layers)
         self.highlighted = False
         self.started = 0
         self.tick = 0
@@ -314,22 +342,56 @@ class Sleeve(ShelfDrawing):
         if self.tick:self.remove_tick_callback(self.tick);self.tick=0
         self.amount = 1.
 
-    def pull(self):
+    def pull(self,origin):
+        self.origin=origin
         self.finish()
         if self.get_mapped() and Gtk.Settings.get_default().get_property('gtk-enable-animations'):
-            self.started = GLib.get_monotonic_time()
+            self.started = None
             self.amount = 0.
             self.tick = self.add_tick_callback(self.animate)
         self.queue_draw()
 
     def animate(self, _widget, clock):
-        progress = max(0., min(1., (clock.get_frame_time()-self.started)/380000))
-        self.amount = 1-(1-progress)**3
-        self.queue_draw()
+        # Commit the new artwork and panel layout before timing the lift.
+        if self.started is None:
+            self.started = 0
+            return True
+        if not self.started:
+            self.started = clock.get_frame_time()
+        progress = max(0., min(1., (clock.get_frame_time()-self.started)/940000))
+        previous=self.bounds()
+        self.amount = progress
+        for rect in (previous,self.bounds()):self.queue_draw_area(*rect)
         if progress >= 1:
             self.tick = 0
             return False
         return True
+
+    def geometry(self):
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        top,scene=cabinet_geometry(width,height)
+        def ease(t):
+            t=max(0.,min(1.,t))
+            return t*t*t*(10+t*(-15+6*t))
+        lift=ease((self.amount-.08)/.63)
+        reveal=ease((self.amount-.57)/.43)
+        turn=ease(self.amount/.46)
+        edge=min(scene*.49,width*.302)
+        size=scene*.22+(edge-scene*.22)*lift
+        half=size/2
+        origin=getattr(self,'origin',.54)
+        x=width*(origin+(.54-origin)*lift)
+        y=top+scene*(.79-.207*lift-.055*math.sin(math.pi*lift))-half*lift
+        base=top+scene*.588
+        return x,y,size,turn,reveal,edge,scene,base,lift
+
+    def bounds(self):
+        x,y,size,turn,reveal,_,_,_,lift=self.geometry()
+        if self.amount>=.71:
+            return int(x+.46*size)-4,int(y-.5*size)-4,int(.53*size)+10,int(size)+10
+        extent = .53 + .06 * math.sin(math.pi * lift)
+        return (int(x-size*extent)-6, int(y-size*extent)-6,
+                int(size*(2*extent+.48*reveal))+14, int(size*(2*extent))+14)
 
     def highlight(self, button, *_):
         flags = Gtk.StateFlags.PRELIGHT | Gtk.StateFlags.FOCUSED
@@ -338,28 +400,36 @@ class Sleeve(ShelfDrawing):
             self.highlighted = highlighted
             self.queue_draw()
 
-    def paint(self, cr):
-        if self.art is None:
-            return False
-        width, height = self.get_allocated_width(), self.get_allocated_height()
-        size = min(height*.87,width*.85)
-        if size < 10:
-            return False
-        c = self.c
-        half = size/2
-        x = width*.5
-        y = height-half-13.+(1-self.amount)*min(16.,size*.07)
-        shadow = c.cairo_pattern_create_radial(0,0,.08,0,0,1)
-        for stop in ((0,.095,.040,.013,.86),(.55,.072,.032,.011,.65),(1,.072,.032,.011,0)):
-            c.cairo_pattern_add_color_stop_rgba(shadow,*stop)
-        c.cairo_save(cr)
-        c.cairo_translate(cr,x+4,height-5)
-        c.cairo_scale(cr,size*.54,max(3.,size*.037))
-        c.cairo_set_source(cr,shadow);c.cairo_paint(cr)
-        c.cairo_restore(cr);c.cairo_pattern_destroy(shadow)
-        c.cairo_save(cr)
-        c.cairo_translate(cr,x+(1-self.amount)*min(12.,size*.04),y)
-        c.cairo_rotate(cr,-.091*self.amount)
+    def clear_layers(self,*_):
+        for surface in (self.jacket,self.disc):
+            if surface:self.c.cairo_surface_destroy(surface)
+        self.jacket=self.disc=self.baked=None
+
+    def bake(self,side,draw):
+        c=self.c
+        surface=c.cairo_image_surface_create(0,side,side)
+        cr=c.cairo_create(surface)
+        try:
+            c.cairo_translate(cr,side/2,side/2)
+            draw(cr)
+        finally:c.cairo_destroy(cr)
+        return surface
+
+    def draw_disc(self,cr):
+        c=self.c
+        radius=246.
+        vinyl=gradient(c,-radius*.6,-radius,radius*.6,radius,((0,.03,.025,.024,1),(.28,.11,.085,.07,1),(.42,.76,.45,.18,1),(.48,.17,.12,.08,1),(.57,.03,.024,.022,1),(.86,.08,.07,.07,1),(1,.018,.014,.014,1)))
+        c.cairo_arc(cr,0,0,radius,0,math.tau);c.cairo_set_source(cr,vinyl);c.cairo_fill(cr);c.cairo_pattern_destroy(vinyl)
+        c.cairo_set_line_width(cr,1.);c.cairo_set_source_rgba(cr,.86,.65,.43,.12)
+        for groove in range(37,100):
+            c.cairo_new_sub_path(cr);c.cairo_arc(cr,0,0,radius*groove/100,0,math.tau)
+        c.cairo_stroke(cr)
+        for ratio,color in ((.35,(.58,.11,.035)),(.325,(.36,.038,.018)),(.033,(.02,.01,.01))):
+            c.cairo_arc(cr,0,0,radius*ratio,0,math.tau);c.cairo_set_source_rgba(cr,*color,1);c.cairo_fill(cr)
+
+    def draw_jacket(self,cr):
+        c=self.c
+        size,half=512.,256.
         cover_edge = gradient(c,-half,-half,half,half,(
             (0,.65,.39,.18,1),(.20,.28,.16,.091,1),(.44,.10,.070,.052,1),
             (.68,.12,.082,.054,1),(.88,.43,.24,.12,1),(1,.12,.063,.029,1)))
@@ -386,6 +456,51 @@ class Sleeve(ShelfDrawing):
         c.cairo_rectangle(cr,-half-1.8,-half+4,.8,size-7)
         c.cairo_rectangle(cr,-half+3,-half-1.6,size-7,.8)
         c.cairo_fill(cr)
+
+    def paint(self, cr):
+        if self.art is None:
+            return False
+        width=self.get_allocated_width()
+        c=self.c
+        x,y,size,turn,reveal,edge,scene,base,lift=self.geometry()
+        if size<10:return False
+        half=size/2
+        if self.disc is None:self.disc=self.bake(512,self.draw_disc)
+        if self.baked!=(self.art,self.highlighted):
+            if self.jacket:self.c.cairo_surface_destroy(self.jacket)
+            self.jacket=self.bake(536,self.draw_jacket)
+            self.baked=(self.art,self.highlighted)
+        # The stand stays on the shelf as the jacket turns out of its slot.
+        stand=gradient(c,0,base,0,base+scene*.031,((0,.93,.59,.27,1),(.14,.43,.20,.07,1),(.75,.21,.08,.03,1),(1,.06,.02,.01,1)))
+        rounded(c,cr,width*.54-edge*.57,base,edge*1.14,scene*.031,3)
+        c.cairo_set_source(cr,stand);c.cairo_fill(cr);c.cairo_pattern_destroy(stand)
+        if reveal>0:
+            c.cairo_save(cr)
+            c.cairo_translate(cr,x+size*.475*reveal,y)
+            c.cairo_scale(cr,size/512,size/512)
+            c.cairo_set_source_surface(cr,self.disc,-256,-256)
+            # Only the exposed crescent can be visible past the jacket.
+            left = 210 - 244*reveal
+            c.cairo_pattern_set_filter(c.cairo_get_source(cr),4)
+            c.cairo_rectangle(cr,left,-252,252-left,504);c.cairo_fill(cr)
+            c.cairo_restore(cr)
+        shadow = c.cairo_pattern_create_radial(0,0,.08,0,0,1)
+        for stop in ((0,.095,.040,.013,.86),(.55,.072,.032,.011,.65),(1,.072,.032,.011,0)):
+            c.cairo_pattern_add_color_stop_rgba(shadow,*stop)
+        c.cairo_save(cr)
+        c.cairo_translate(cr,x+4,y+half+4)
+        c.cairo_scale(cr,size*.54,max(3.,size*.037))
+        c.cairo_rectangle(cr,-1,-1,2,2)
+        c.cairo_set_source(cr,shadow);c.cairo_fill(cr)
+        c.cairo_restore(cr);c.cairo_pattern_destroy(shadow)
+        c.cairo_save(cr)
+        c.cairo_translate(cr,x,y)
+        c.cairo_rotate(cr,-.028*turn-.12*math.sin(math.pi*lift))
+        c.cairo_scale(cr,.12+.88*turn,1.)
+        c.cairo_scale(cr,size/512,size/512)
+        c.cairo_set_source_surface(cr,self.jacket,-268,-268)
+        c.cairo_pattern_set_filter(c.cairo_get_source(cr),4)
+        c.cairo_rectangle(cr,-267,-267,534,534);c.cairo_fill(cr)
         c.cairo_restore(cr)
         return False
 
@@ -754,7 +869,6 @@ class AlbumShelf(Gtk.Box):
         self.dimensions = None
         self.photo = Gtk.Image()
         self.inspection_photo = Gtk.Image()
-        self.preview_size = 92
         self.connect('destroy',self.dispose)
         self.connect('unmap',self.hide_scene)
         self.stack = Gtk.Stack(hhomogeneous=False,vhomogeneous=False)
@@ -774,11 +888,13 @@ class AlbumShelf(Gtk.Box):
         cabinet.get_style_context().add_class('record-cabinet')
         self.canvas = ShelfDrawing(self.paint_cabinet)
         self.canvas.set_size_request(260, 172)
+        self.cabinet_cache=None
         self.texture = None
         cabinet.add(self.canvas)
         self.scene.pack_start(cabinet,True,True,0)
         self.plaque = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3,
                              halign=Gtk.Align.CENTER, valign=Gtk.Align.START)
+        self.plaque.set_halign(Gtk.Align.START)
         self.plaque.get_style_context().add_class('record-plaque')
         self.plaque.pack_start(caption(text('My collection','Моя коллекция'),'record-plaque-title'),False,False,0)
         self.count = caption('','record-muted')
@@ -794,15 +910,19 @@ class AlbumShelf(Gtk.Box):
         self.left, self.right = Gtk.Box(spacing=2), Gtk.Box(spacing=2)
         self.left.set_halign(Gtk.Align.END);self.right.set_halign(Gtk.Align.START)
         self.sleeve = Sleeve()
+        # Share the pass-through overlay window so the artwork cannot intercept shelf clicks.
+        self.sleeve.set_has_window(False)
         self.sleeve_key = keyboard_click(key('',lambda:self.inspect_selected(),'record-inspect-sleeve'))
         self.sleeve_key.remove(self.sleeve_key.get_child())
-        self.sleeve_key.add(self.sleeve)
+        self.sleeve_key.set_halign(Gtk.Align.START);self.sleeve_key.set_valign(Gtk.Align.START)
         self.sleeve_key.get_accessible().set_name(text('Inspect album cover','Рассмотреть обложку'))
         self.sleeve_key.connect('state-flags-changed',self.sleeve.highlight)
         self.rail.pack_start(self.left,True,True,0)
-        self.rail.pack_start(self.sleeve_key,False,False,0)
         self.rail.pack_start(self.right,True,True,0)
         cabinet.add_overlay(self.rail)
+        cabinet.add_overlay(self.sleeve)
+        cabinet.set_overlay_pass_through(self.sleeve,True)
+        cabinet.add_overlay(self.sleeve_key)
 
         self.detail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
         self.detail.get_style_context().add_class('record-detail')
@@ -812,18 +932,18 @@ class AlbumShelf(Gtk.Box):
         panel.get_style_context().add_class('record-detail-scroll')
         panel.add(self.detail)
         self.scene.pack_end(panel,False,False,0)
+        self.scene.connect('size-allocate',self.size_panel)
         # Gtk's NEVER policy measures the child's full width. Wrapped labels
         # and a compact action bar keep the side panel inside small windows.
-        self.preview = Gtk.Image(halign=Gtk.Align.CENTER)
         self.preview_key = keyboard_click(key('',self.inspect_selected,'record-inspect-cover'))
         preview_content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5,halign=Gtk.Align.CENTER)
-        preview_content.pack_start(self.preview,False,False,0)
         preview_content.pack_start(caption(text('Inspect jacket','Рассмотреть конверт')+'  ↻',
                                            'record-inspector-hint'),False,False,0)
         self.preview_key.remove(self.preview_key.get_child())
         self.preview_key.add(preview_content)
         self.preview_key.get_accessible().set_name(text('Inspect jacket','Рассмотреть конверт'))
-        self.detail.pack_start(self.preview_key,False,False,0)
+        self.position_label=caption('','shelf-index')
+        self.detail.pack_start(self.position_label,False,False,0)
         self.title = caption('','record-detail-title',True)
         self.title.set_lines(2);self.title.set_ellipsize(Pango.EllipsizeMode.END)
         self.metadata = caption('','record-muted',True)
@@ -834,8 +954,10 @@ class AlbumShelf(Gtk.Box):
         self.details_key = key(text('Album details','Об альбоме')+'  ›',self.open_selected)
         self.actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         self.actions.pack_start(self.play_key,True,True,0)
+        self.detail.pack_start(self.preview_key,False,False,0)
         self.actions.pack_start(self.details_key,True,True,0)
         self.detail.pack_start(self.actions,False,False,0)
+        self.detail.reorder_child(self.preview_key,4)
         self.detail.pack_start(Gtk.Separator(),False,False,3)
         self.detail.pack_start(caption(text('Physical editions','Физические издания'),'record-format-label'),False,False,0)
         self.format = Gtk.ComboBoxText()
@@ -860,8 +982,14 @@ class AlbumShelf(Gtk.Box):
         self.previous.get_accessible().set_name(text('Previous shelf','Предыдущая полка'))
         self.following.get_accessible().set_name(text('Next shelf','Следующая полка'))
         self.filter_key = keyboard_click(key(text('Want to buy','Хочу купить'),self.toggle_filter,'record-plaque-key'))
-        for control in (self.previous,self.filter_key,self.following):self.pager.pack_start(control,False,False,0)
-        cabinet.add_overlay(self.pager)
+        for arrow,align in ((self.previous,Gtk.Align.START),(self.following,Gtk.Align.END)):
+            arrow.set_halign(align);arrow.set_valign(Gtk.Align.END)
+            arrow.get_style_context().add_class('shelf-arrow')
+            cabinet.add_overlay(arrow)
+        self.pager.pack_start(self.filter_key,False,False,0)
+        self.pager.set_halign(Gtk.Align.START)
+        self.pager.set_valign(Gtk.Align.START)
+        self.plaque.pack_start(self.pager,False,False,0)
         cabinet.connect('size-allocate',self.fit)
         cabinet.add_events(Gdk.EventMask.SCROLL_MASK)
         cabinet.connect('scroll-event',self.on_scroll)
@@ -887,7 +1015,30 @@ class AlbumShelf(Gtk.Box):
         self.show_all()
         self.stack.hide()
 
+    def size_panel(self,scene,area):
+        if area.width<500:return
+        wide=area.width>=1400 and area.height>=620
+        style=self.get_style_context()
+        for name,enabled in (('shelf-wide',wide),('shelf-compact',area.width<1100 or area.height<450)):
+            (style.add_class if enabled else style.remove_class)(name)
+        self.detail.set_size_request(max(234,min(485,round(area.width*.265))),-1)
+
     def paint_cabinet(self, cr):
+        # Bake the photographic layer once per allocation, not once per frame.
+        c=self.canvas.c
+        size=self.canvas.get_allocated_width(),self.canvas.get_allocated_height()
+        if not self.cabinet_cache or self.cabinet_cache[0]!=size:
+            if self.cabinet_cache:c.cairo_surface_destroy(self.cabinet_cache[1])
+            surface=c.cairo_image_surface_create(0,*size)
+            target=c.cairo_create(surface)
+            try:self.render_wood(target)
+            finally:c.cairo_destroy(target)
+            self.cabinet_cache=size,surface
+        c.cairo_set_source_surface(cr,self.cabinet_cache[1],0,0)
+        c.cairo_paint(cr)
+        return False
+
+    def render_wood(self, cr):
         widget = self.canvas
         width,height = widget.get_allocated_width(),widget.get_allocated_height()
         y,scene_height = cabinet_geometry(width,height)
@@ -895,16 +1046,16 @@ class AlbumShelf(Gtk.Box):
         c.cairo_save(cr)
         rounded(c,cr,0,y,width,scene_height,20);c.cairo_clip(cr)
         if self.texture is None:
-            path = Path(__file__).resolve().parent/'assets'/'record-shelf.jpg'
-            if not path.is_file():path = Path(__file__).resolve().parent.parent/'assets'/'record-shelf.jpg'
+            path = Path(__file__).resolve().parent/'assets'/'record-cabinet.png'
+            if not path.is_file():path = Path(__file__).resolve().parent.parent/'assets'/'record-cabinet.png'
             try:self.texture = GdkPixbuf.Pixbuf.new_from_file(str(path))
             except GLib.Error:self.texture = False
         if self.texture:
             native_width = self.texture.get_width()
-            scale = scene_height/self.texture.get_height()
+            scale = min(width/native_width,scene_height/self.texture.get_height())
             # Preserve the source's lamp, camera, plant and headphones. Only
             # the unoccupied walnut between them follows the cabinet's width.
-            left_end, right_start = native_width*.405,native_width*.685
+            left_end, right_start = native_width*.382,native_width*.836
             left = round(left_end*scale)
             right = width-round((native_width-right_start)*scale)
             for start,end,source_start,source_end in (
@@ -933,27 +1084,28 @@ class AlbumShelf(Gtk.Box):
         self.fit_idle = 0
         width,height = self.dimensions
         y,scene_height = cabinet_geometry(width,height)
-        self.plaque.set_margin_top(max(5,int(y+scene_height*.18)))
-        self.pager.set_margin_bottom(int(y+scene_height*.012))
-        self.rail.set_margin_bottom(int(y+max(31,scene_height*.063)))
-        inset = max(12,int(width*.075))
-        far_inset = max(9,inset//2)
+        self.plaque.set_margin_top(int(y+scene_height*.04))
+        self.plaque.set_margin_start(int(width*.155))
+
+        for arrow in (self.previous,self.following):
+            arrow.set_margin_bottom(max(0,int(y+scene_height*.20)-16))
+        self.rail.set_margin_bottom(int(y+scene_height*.067))
+        inset=max(36,int(width*.065))
+        far_inset=max(34,int(width*.031))
         self.rail.set_margin_start(inset);self.rail.set_margin_end(far_inset)
-        size = max(76,min(int(scene_height*.48),int(width*.37),300))
-        self.sleeve.set_size_request(size+16,size)
+        size=int(min(scene_height*.49,width*.302))
+        self.sleeve_key.set_margin_top(int(y+scene_height*.583-size))
+        self.sleeve_key.set_margin_start(int(width*.54-size/2))
+        self.sleeve_key.set_size_request(size,size)
         dense = height < 340
         style = self.get_style_context()
         (style.add_class if dense else style.remove_class)('record-shelf-dense')
-        self.detail.set_spacing(4 if dense else 7)
+        self.detail.set_spacing(4 if dense else 16 if height>=620 else 8)
         self.actions.set_orientation(Gtk.Orientation.HORIZONTAL if dense else Gtk.Orientation.VERTICAL)
         self.play_key.set_label('▶ '+(text('Full album','Целиком') if dense else text('Play full album','Слушать целиком')))
-        preview_size = max(48,min(152,int(height*(.21 if dense else .27))))
-        if preview_size != self.preview_size:
-            self.preview_size = preview_size
-            self.update_preview(self.photo.get_pixbuf())
-        room = width-size-16-inset-far_inset-4
-        capacity = max(4,min(28,(room-48)//30))
-        spine_height = max(62,int(size*.89))
+        room = width-inset-far_inset-4
+        capacity = max(4,min(40,(room-85)//27))
+        spine_height = max(62,int(scene_height*.282))
         if (capacity,room,spine_height) != (self.capacity,self.spine_room,self.spine_height):
             index = self.page*self.capacity
             self.capacity = capacity
@@ -976,6 +1128,7 @@ class AlbumShelf(Gtk.Box):
     def dispose(self, _shelf):
         if self.fit_idle:GLib.source_remove(self.fit_idle);self.fit_idle=0
         if self.inspector_fit_idle:GLib.source_remove(self.inspector_fit_idle);self.inspector_fit_idle=0
+        if self.cabinet_cache:self.canvas.c.cairo_surface_destroy(self.cabinet_cache[1]);self.cabinet_cache=None
         self.photo.destroy()
         self.inspection_photo.destroy()
 
@@ -1045,14 +1198,14 @@ class AlbumShelf(Gtk.Box):
         self.left.show_all();self.right.show_all()
         self.count.set_text(text(f'{len(self.items)} releases',f'Релизов на полке: {len(self.items)}'))
         self.filter_key.set_label((text('All albums','Все альбомы') if self.saved else
-                                   text('Want to buy','Хочу купить')))
+                                   text('Wishlist','Желания')))
         self.previous.set_sensitive(self.page>0)
         self.following.set_sensitive(start+self.capacity<len(self.items) or (self.more and not self.saved and not self.loading))
 
     def jacket_widths(self, count, split):
         """Use spare shelf space to turn the nearest jackets toward the viewer."""
         room = max(0,self.spine_room-2*count)
-        widths = [max(18,min(28,room//max(1,count)+(i%3)-1)) for i in range(count)]
+        widths = [max(18,min(28,(room-95)//max(1,count)+(i%3)-1)) for i in range(count)]
         spare = max(0,room-sum(widths))
         front_positions = [i for distance in range(3)
                            for i in (split-1-distance,split+distance) if 0 <= i < count]
@@ -1090,6 +1243,8 @@ class AlbumShelf(Gtk.Box):
             spine.set_selected(bool(value and item['uri']==value['uri']))
         self.title.set_text(release.get('title') or (text('Loading albums…','Загружаю альбомы…') if self.loading
             else text('The shelf is empty','Полка пока пуста')))
+        number=next((i for i,item in enumerate(self.items,1) if item['uri']==release.get('uri')),0)
+        self.position_label.set_text(text('ON THE SHELF','НА ПОЛКЕ')+f'    {number:02} / {len(self.items):02}')
         year = str(release.get('releaseDate') or release.get('year') or '')[:4]
         self.metadata.set_text(' · '.join(str(v) for v in (release.get('artist'),year) if v))
         if old_key != release.get('uri') or animate:
@@ -1097,7 +1252,16 @@ class AlbumShelf(Gtk.Box):
                 self.artwork.load(self.photo,release.get('image',''),560,0,high_quality=True,
                                   keep_aspect=True,on_loaded=self.set_cover)
                 self.set_cover(self.photo.get_pixbuf())
-                if animate:self.sleeve.pull()
+                if animate:
+                    origin=.54
+                    for spine,item in self.spines:
+                        if item['uri']==release['uri']:
+                            coords=spine.translate_coordinates(self.canvas,0,0)
+                            if coords and spine.get_allocated_width()>1:
+                                origin=(coords[0]+spine.get_allocated_width()/2)/max(1,self.canvas.get_allocated_width())
+                            break
+                    self.sleeve.pull(origin)
+                else:self.sleeve.finish()
             else:
                 self.photo._art_token = None
                 self.photo.clear()
@@ -1105,19 +1269,11 @@ class AlbumShelf(Gtk.Box):
         self.update_controls()
 
     def set_cover(self, pixels):
+        if pixels == self.sleeve.art:return
         self.sleeve.art = pixels
         self.sleeve.queue_draw()
-        self.update_preview(pixels)
         if self.cue_open:
             self.cue.set_art(pixels)
-
-    def update_preview(self, pixels):
-        if pixels:
-            ratio = self.preview_size/max(pixels.get_width(),pixels.get_height())
-            self.preview.set_from_pixbuf(pixels.scale_simple(max(1,round(pixels.get_width()*ratio)),
-                max(1,round(pixels.get_height()*ratio)),GdkPixbuf.InterpType.BILINEAR))
-        else:
-            self.preview.clear()
 
     @property
     def inspector_open(self):

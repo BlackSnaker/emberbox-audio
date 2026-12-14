@@ -600,7 +600,8 @@ try:
             'language':'en','categories':['history']}
     episode = {'id':'43','kind':'episode','title':'Example episode','url':'https://example.org/episode.mp3',
                'description':'Episode notes.\n\nSecond paragraph.'}
-    with (patch.object(podcasts.discovery, 'browse', return_value=[show]),
+    with (patch('podcast_view.showcase', return_value=[]),
+          patch.object(podcasts.discovery, 'browse', return_value=[show]),
           patch.object(podcasts.discovery, 'search', return_value=[show]) as search,
           patch.object(podcasts.catalogue, 'open_show', return_value=(dict(show,description='Show notes.'),[episode])) as load):
         prepared.show_page('podcasts', force=True)
@@ -628,7 +629,19 @@ try:
             listen.clicked()
             play.assert_called_once_with('apple-podcasts', episode, [episode])
         load.assert_called_once_with('apple-podcasts', show)
-    podcasts.providers['spotify'].clicked()
+        podcasts.entry.set_text('')
+        podcasts.discovery.browse.return_value = [show, dict(show, id='44', title='Another show')]
+        podcasts.back_to_shows()
+        wait(lambda: len(podcasts.news)==2 if getattr(podcasts, 'news', None) else False,
+             lambda: 'Missing featured episodes')
+        assert podcasts.front.get_mapped()
+        with patch.object(app, 'play_podcast') as play:
+            podcasts.quick[0].clicked()
+            assert play.call_args.args[1]['id'] == episode['id']
+            podcasts.rows.get_children()[0].get_children()[0].clicked()
+            assert play.call_count == 2
+    with patch('podcast_view.showcase', return_value=[]):
+        podcasts.providers['spotify'].clicked()
     assert podcasts.provider == 'spotify' and podcasts.sign_in.get_visible()
     assert prepared.pages.get_visible_child_name()=='podcasts'
     prepared.show_settings()

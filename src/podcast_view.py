@@ -1,7 +1,8 @@
 """A bounded desktop podcast library with independent provider selection."""
 from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 
-from gi.repository import GLib, Gtk, Pango
+from gi.repository import GLib, Gtk, Pango, GdkPixbuf
 
 from podcast_catalog import APPLE, PROVIDERS, PodcastCatalog
 from podcast_discovery import CATEGORIES, LANGUAGES, PodcastDiscovery, preferences, save_preferences, showcase
@@ -10,21 +11,48 @@ from source_picker import text
 
 
 CSS = b'''
-.podcast-hero {
-  border-radius: 24px; padding: 14px 19px;
-  background-image: linear-gradient(119deg, rgba(226,194,161,.15), rgba(117,135,144,.065) 35%, rgba(27,31,34,.27) 63%, rgba(181,122,73,.13));
-  border: 1px solid rgba(237,215,191,.20);
-  box-shadow: inset 0 1px rgba(255,246,232,.19), inset 0 -1px rgba(155,186,201,.10), 0 6px 20px rgba(5,8,10,.19);
-}
-.podcast-heading { color: #f9e8cf; font-size: 30px; font-weight: bold; }
+.podcast-heading { color: #fff0d9; font-size: 32px; font-weight: bold; }
 .podcast-muted { color: #d0bfa5; font-size: 12px; }
-.ember-stage button.podcast-provider:checked, .ember-stage button.podcast-category:checked {
-  background-image: linear-gradient(119deg, rgba(255,213,163,.19), rgba(218,151,100,.10) 45%, rgba(160,196,212,.14));
-  color: #fff0d2;
-  border-color: rgba(251,221,183,.36);
-  box-shadow: inset 0 1px rgba(255,247,231,.28), inset 0 -1px rgba(167,204,223,.13);
+.podcast-section { color: #fff0d9; font-size: 21px; font-weight: bold; }
+.ember-stage button.podcast-category {
+  padding: 5px 12px; background: transparent; border: 0; border-radius: 0;
+  border-bottom: 2px solid transparent; box-shadow: none; font-size: 14px;
 }
-.ember-stage button.podcast-category { padding: 5px 10px; }
+.ember-stage button.podcast-category:checked, .ember-stage button.podcast-category:hover {
+  border-bottom-color: #efb956; color: #ffe4ae;
+}
+.ember-stage button.podcast-poster, .ember-stage button.podcast-news {
+  background: transparent; padding: 0; border: 0; box-shadow: none; border-radius: 17px;
+  transition: background-color 200ms ease, box-shadow 220ms ease;
+}
+.ember-stage button.podcast-poster:hover, .ember-stage button.podcast-poster:focus {
+  box-shadow: 0 0 12px rgba(255,195,115,.35);
+}
+.ember-stage button.podcast-news { border-radius: 0; border-bottom: 1px solid rgba(255,229,190,.16); padding: 3px 6px; }
+.ember-stage button.podcast-news:hover, .ember-stage button.podcast-news:focus { background-color: rgba(255,228,190,.08); }
+.ember-stage button.podcast-bubble { padding: 0; background-image: linear-gradient(140deg, rgba(255,248,229,.48), rgba(26,22,25,.75));
+  border-radius: 32px; color: #fff4d8; border: 1px solid rgba(255,245,219,.6);
+  box-shadow: inset 0 1px 3px rgba(255,255,255,.32), 0 4px 10px rgba(0,0,0,.4);
+  min-width: 50px; min-height: 50px; font-size: 19px; }
+.ember-stage button.podcast-resume { border-radius: 18px; padding: 9px 13px;
+  background-image: linear-gradient(125deg, rgba(255,223,174,.14), rgba(35,38,43,.4), rgba(220,243,243,.09));
+  border: 1px solid rgba(246,219,185,.24); box-shadow: inset 0 1px rgba(255,255,255,.22); }
+.podcast-resume trough, .podcast-resume progress { min-height: 4px; border: none; border-radius: 4px; }
+.podcast-resume progress { background: #eab761; }
+.podcast-resume trough { background: rgba(255,255,255,.18); }
+.podcast-row-title { color: #fff0d9; font-size: 15px; font-weight: bold; }
+.ember-stage button.podcast-bubble:hover { background-color: rgba(235,174,79,.78); }
+.podcast-wide .podcast-heading { font-size: 41px; }
+.podcast-wide .podcast-section { font-size: 26px; }
+.podcast-wide .podcast-row-title { font-size: 18px; }
+.podcast-wide .podcast-muted { font-size: 14px; }
+.ember-stage .podcast-wide button.podcast-category { font-size: 16px; padding: 6px 17px; }
+.ember-stage .podcast-wide button.podcast-news { padding: 5px 9px; }
+.ember-stage button.podcast-resume:hover { background-color: rgba(255,215,154,.14); }
+.ember-stage button.podcast-add { border-radius: 32px; border: 1px solid rgba(255,230,190,.72);
+  min-height: 29px; min-width: 29px; padding: 0; font-size: 19px; color: #ffebc8; background: transparent; }
+.ember-stage button.podcast-add:hover { background-color: rgba(235,178,94,.22); }
+.podcast-rule { border-bottom: 1px solid rgba(250,220,180,.23); }
 .ember-stage .podcast-language button {
   color: #f0ddc6; background-image: linear-gradient(to bottom right, rgba(234,213,191,.16), rgba(141,170,192,.07));
   border: 1px solid rgba(234,208,182,.24); border-radius: 17px; box-shadow: inset 0 1px rgba(255,245,225,.13);
@@ -42,25 +70,34 @@ CSS = b'''
 }
 .podcast-tile .podcast-title { color: #f4e5ce; font-weight: bold; }
 .podcast-tile .podcast-card-meta { color: #d6c4ad; font-size: 10px; }
+.episode-cover { border-radius: 22px; box-shadow: 0 8px 18px rgba(0,0,0,.32); }
+.episode-name { color: #fff0d9; font-size: 24px; font-weight: bold; }
+.episode-author { color: #f3c47d; font-size: 14px; }
+.episode-row { border-bottom: 1px solid rgba(255,235,203,.14); padding: 5px 10px; }
+.episode-row:first-child {
+  border-radius: 19px; border: 1px solid rgba(255,224,175,.32);
+  background-image: linear-gradient(125deg, rgba(255,211,149,.17), rgba(32,34,41,.25) 60%, rgba(216,238,245,.07));
+  box-shadow: inset 0 1px 2px rgba(255,242,212,.22);
+}
 .ember-stage button.podcast-result {
-  padding: 10px 14px; border-radius: 17px;
-  background-image: linear-gradient(115deg, rgba(234,212,185,.10), rgba(21,24,29,.63) 55%, rgba(104,125,144,.10));
-  border: 1px solid rgba(235,207,173,.15);
-  box-shadow: inset 0 1px rgba(255,231,200,.11);
+  padding: 9px 5px; border-radius: 14px; border: none;
+  background: transparent; box-shadow: none; transition: background-color 180ms ease;
 }
 .ember-stage button.podcast-result:hover, .ember-stage button.podcast-result:focus {
-  border-color: rgba(255,214,155,.38);
-  background-color: rgba(192,136,71,.14);
+  background-color: rgba(255,222,171,.08);
 }
-.podcast-result .podcast-title { color: #f1e3ca; font-size: 15px; font-weight: 700; }
-.podcast-result .podcast-number, .podcast-result .podcast-duration {
-  color: #d4bea2; font-size: 12px; font-feature-settings: "tnum";
-}
+.podcast-result .podcast-title { color: #fff0da; font-size: 16px; font-weight: bold; }
+.podcast-wide .podcast-result .podcast-title { font-size: 19px; }
+.podcast-result .podcast-duration { color: #decdb6; font-size: 13px; font-feature-settings: "tnum"; }
 .podcast-result .podcast-play {
-  color: #f5d6a5; border-radius: 21px;
-  background-image: linear-gradient(140deg, rgba(255,221,169,.21), rgba(111,133,151,.07));
-  border: 1px solid rgba(255,222,173,.20);
-  box-shadow: inset 0 1px rgba(255,239,217,.13);
+  color: #ffe4bb; border-radius: 23px;
+  background-image: linear-gradient(140deg, rgba(255,221,169,.25), rgba(111,133,151,.07));
+  border: 1px solid rgba(255,222,173,.28);
+  box-shadow: inset 0 1px rgba(255,239,217,.23);
+}
+.episode-row:first-child .podcast-play {
+  background-image: linear-gradient(to bottom, #ffe1a0, #cd9147); color: #23170d;
+  box-shadow: inset 0 1px #fff3cc, 0 2px 10px rgba(255,181,64,.21);
 }
 .ember-stage button.podcast-info-button, .podcast-reader button.podcast-reader-close {
   color: #f1d6ac; padding: 6px 12px; border-radius: 16px;
@@ -112,20 +149,31 @@ class PodcastView(Gtk.Box):
         self.terms = {}
 
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        hero.get_style_context().add_class('podcast-hero')
+        self.news_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='podcast-front')
+        self.jobs = []
+        self.recent = {}
+        self.saved = {}
+        self.browsing = False
+        self.edge = 0
+        self.resize_job = 0
+        self.light = Gtk.CssProvider()
+        self.get_style_context().add_provider(self.light, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+10)
+        self.get_style_context().add_class('podcast-page')
+        self.resume_ids = None
         heading = Gtk.Box(spacing=10)
         self.show_art = Gtk.Image()
         self.show_art.set_no_show_all(True)
-        heading.pack_start(self.show_art, False, False, 0)
+        self.show_art.get_style_context().add_class('episode-cover')
         self.heading = caption(text('Podcasts', 'Подкасты'), 'podcast-heading')
-        heading.pack_start(self.heading, True, True, 0)
+        heading.pack_start(self.heading, False, False, 0)
+        self.heading.set_max_width_chars(10)
         self.show_info = self.info_button(text('About the show', 'О подкасте'), self.open_show_info)
         self.show_info.set_no_show_all(True)
-        heading.pack_start(self.show_info, False, False, 0)
+        self.show_info.set_halign(Gtk.Align.START)
         self.sign_in = self.button(text('Accounts', 'Аккаунты'), lambda: self.accounts())
         self.sign_in.set_no_show_all(True)
         heading.pack_end(self.sign_in, False, False, 0)
-        self.language_menu = Gtk.ComboBoxText()
+        self.language_menu = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
         self.language_menu.get_style_context().add_class('podcast-language')
         self.language_menu.get_accessible().set_name(text('Podcast language', 'Язык подкастов'))
         for key, (name, _market) in LANGUAGES.items():
@@ -134,7 +182,13 @@ class PodcastView(Gtk.Box):
         self.language_menu.connect('changed', self.change_language)
         heading.pack_end(self.language_menu, False, False, 0)
         hero.pack_start(heading, False, False, 0)
-        providers = Gtk.Box(spacing=5)
+        self.source = Gtk.MenuButton(valign=Gtk.Align.CENTER)
+        self.source.get_style_context().add_class('stage-quiet')
+        self.menu = Gtk.Popover.new(self.source)
+        self.source.set_popover(self.menu)
+        providers = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, margin=8)
+        self.menu.add(providers)
+        heading.pack_end(self.source, False, False, 0)
         self.providers = {}
         for key, name in PROVIDERS.items():
             row = Gtk.Box(spacing=6)
@@ -147,21 +201,28 @@ class PodcastView(Gtk.Box):
             button.add(row)
             button.connect('clicked', lambda _button, provider=key: self.select(provider))
             providers.pack_start(button, False, False, 0)
-        hero.pack_start(providers, False, False, 0)
+        providers.show_all()
         search = Gtk.Box(spacing=8)
         self.back = self.button(text('‹ Shows', '‹ Подкасты'), self.back_to_shows)
         self.back.set_no_show_all(True)
         search.pack_start(self.back, False, False, 0)
         self.entry = Gtk.SearchEntry(max_length=200)
         self.entry.get_style_context().add_class('stage-search')
+        self.entry.set_width_chars(6)
+        self.entry.set_max_width_chars(32)
         self.entry.connect('activate', lambda _entry: self.search())
         self.entry.connect('stop-search', lambda _entry: self.search())
         search.pack_start(self.entry, True, True, 0)
-        search.pack_end(self.button(text('Search', 'Найти'), self.search), False, False, 0)
-        hero.pack_start(search, False, False, 0)
-        categories = Gtk.Box(spacing=5)
+        self.entry.connect('icon-press', lambda _, icon, event: self.search()
+                           if icon == Gtk.EntryIconPosition.PRIMARY else None)
+        self.entry.set_icon_activatable(Gtk.EntryIconPosition.PRIMARY, True)
+        heading.pack_start(search, True, True, 0)
+        categories = self.filters = Gtk.Box(spacing=5)
+        categories.get_style_context().add_class('podcast-rule')
         self.categories = {}
         for key, (name, _genre) in CATEGORIES.items():
+            if key == 'all':
+                name = text('All','Все')
             button = self.categories[key] = Gtk.ToggleButton(label=name)
             button.get_style_context().add_class('stage-quiet')
             button.get_style_context().add_class('podcast-category')
@@ -169,6 +230,9 @@ class PodcastView(Gtk.Box):
             categories.pack_start(button, False, False, 0)
         self.categories[self.category].set_active(True)
         hero.pack_start(categories, False, False, 0)
+        self.later = self.button('', self.show_later)
+        self.later.set_no_show_all(True)
+        categories.pack_end(self.later, False, False, 0)
         self.pack_start(hero, False, False, 0)
 
         status = Gtk.Box(spacing=7)
@@ -177,6 +241,9 @@ class PodcastView(Gtk.Box):
         status.pack_start(self.spinner, False, False, 0)
         self.note = caption('', 'podcast-muted')
         status.pack_start(self.note, True, True, 0)
+        self.status = status
+        status.set_no_show_all(True)
+        self.note.show()
         self.pack_start(status, False, False, 0)
         scroll = self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroll.get_style_context().add_class('stage-library-scroll')
@@ -186,8 +253,36 @@ class PodcastView(Gtk.Box):
                                valign=Gtk.Align.START)
         self.wall.get_style_context().add_class('podcast-wall')
         self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_end=8, margin_bottom=10)
-        self.content.add_named(self.wall, 'wall')
-        self.content.add_named(self.list, 'episodes')
+        self.home = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin_end=8)
+        self.front = Gtk.Box(spacing=36)
+        self.front.set_no_show_all(True)
+        self.home.pack_start(self.front, False, False, 0)
+        self.continue_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9)
+        self.continue_box.set_no_show_all(True)
+        self.home.pack_start(self.continue_box, False, False, 0)
+        self.catalog_title = caption(text('All podcasts','Все подкасты'), 'podcast-section')
+        self.catalog_title.set_no_show_all(True)
+        self.home.pack_start(self.catalog_title, False, False, 0)
+        self.home.pack_start(self.wall, False, False, 0)
+        self.content.add_named(self.home, 'wall')
+        self.scroll.connect('size-allocate', self.resize_front)
+        self.connect('map', self.watch_progress)
+        episodes = Gtk.Box(spacing=32, margin_top=5, margin_start=6)
+        self.album = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=9, valign=Gtk.Align.START)
+        self.album.pack_start(self.show_art, False, False, 5)
+        self.album_name = caption('', 'episode-name')
+        self.album_name.set_line_wrap(True)
+        self.album_name.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        self.album_name.set_lines(2)
+        self.author = caption('', 'episode-author')
+        self.album.pack_start(self.album_name, False, False, 0)
+        self.album.pack_start(self.author, False, False, 0)
+        self.album.pack_start(self.show_info, False, False, 0)
+        episodes.pack_start(self.album, False, False, 0)
+        episodes.pack_start(self.list, True, True, 0)
+        self.content.add_named(episodes, 'episodes')
+        self.saved_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.START)
+        self.content.add_named(self.saved_rows, 'later')
         scroll.add(self.content)
         self.pack_start(scroll, True, True, 0)
         self.connect('unmap', lambda _view: self.dismiss_reader())
@@ -302,6 +397,8 @@ class PodcastView(Gtk.Box):
                     button.set_active(key == provider)
         finally:
             self.selecting = False
+        self.menu.popdown()
+        self.source.set_label(PROVIDERS[provider] + '  ▾')
         if self.provider != provider:
             self.terms[self.provider] = self.entry.get_text()
             self.provider = provider
@@ -326,16 +423,24 @@ class PodcastView(Gtk.Box):
         self.request(self.entry.get_text().strip())
 
     def request(self, term, show=None):
+        self.status.show()
         self.started = True
         self.cancel()
         self.open_show = show
+        self.later.set_visible(bool(self.saved) and not show and not term)
+        self.later.set_label(text('Later','На потом') + f' · {len(self.saved)}')
         self.show_info.set_visible(bool(show and show.get('description')))
+        self.filters.set_visible(not show)
         self.show_art.set_visible(bool(show))
         if show:
-            self.artwork.load(self.show_art, show.get('image', ''), 56, 9)
+            self.album_name.set_text(show['title'])
+            self.album_name.set_tooltip_text(show['title'])
+            artist = show.get('artist')
+            self.author.set_text(artist if artist and artist != show['title'] else PROVIDERS[self.provider])
+            self.load_show_cover()
         self.back.set_visible(bool(show))
-        self.heading.set_text(show['title'] if show else text('Podcasts', 'Подкасты'))
-        browsing = not term and not show
+        self.heading.set_text(text('Episodes','Выпуски') if show else text('Podcasts', 'Подкасты'))
+        browsing = self.browsing = not term and not show
         self.content.set_visible_child_name('episodes' if show else 'wall')
         self.scroll.get_vadjustment().set_value(0)
         initial = showcase(self.provider, self.language, self.category) if browsing else []
@@ -396,6 +501,7 @@ class PodcastView(Gtk.Box):
         return False
 
     def set_caption(self, values, browsing):
+        self.status.set_visible(not browsing or len(values)<2)
         if not values:
             self.note.set_text(text('No podcasts match these filters. Try another category or language.',
                                     'Нет подкастов с такими фильтрами. Попробуй другую категорию или язык.'))
@@ -406,7 +512,7 @@ class PodcastView(Gtk.Box):
             name = CATEGORIES[self.category][0] if self.category != 'all' else text('Featured', 'Подборка')
             self.note.set_text(f'{name}  ·  {LANGUAGES[self.language][0]}  ·  {provider}')
         elif self.open_show:
-            self.note.set_text(text('Episodes', 'Выпуски') + '  ·  ' + provider)
+            self.note.set_text(f'{provider}   ·   {len(values)} ' + text('episodes', 'в списке'))
         else:
             self.note.set_text(provider)
 
@@ -415,6 +521,7 @@ class PodcastView(Gtk.Box):
             for child in container.get_children():
                 child.destroy()
         self.results = values
+        self.build_front()
         self.rendered = 0
         if self.open_show:
             self.render_more()
@@ -422,6 +529,253 @@ class PodcastView(Gtk.Box):
             for item in values:
                 self.add_tile(item)
             self.wall.show_all()
+
+    def resize_front(self, widget, area):
+        if not self.resize_job and not self.closed:
+            self.resize_job = GLib.timeout_add(85, self.apply_size)
+
+    def apply_size(self):
+        self.resize_job = 0
+        area = self.scroll.get_allocation()
+        wide = area.width >= 1350
+        self.heading.set_max_width_chars(17 if wide else 10)
+        self.front.set_spacing(38 if wide else 16)
+        self.heading.get_parent().set_spacing(24 if wide else 8)
+        self.entry.get_parent().set_margin_start(110 if wide and not self.open_show else 0)
+        self.entry.get_parent().set_margin_end(60 if wide else 0)
+        context = self.get_style_context()
+        (context.add_class if wide else context.remove_class)('podcast-wide')
+        edge = max(144, min(496, int(area.width*.286), area.height-(198 if wide else 65)))
+        edge = edge // 8 * 8
+        if edge != self.edge:
+            self.edge = edge
+            if self.browsing and self.results:
+                self.build_front()
+            elif self.open_show:
+                self.load_show_cover()
+
+    def stop_news(self):
+        for job in self.jobs:
+            job.cancel()
+        self.jobs.clear()
+
+    def build_front(self):
+        self.stop_news()
+        self.colors = [(28,107,137),(166,80,40)]
+        if not self.open_show:
+            self.light.load_from_data(b'')
+        for child in self.front.get_children():
+            child.destroy()
+        visible = self.browsing and len(self.results) >= 2
+        self.front.set_visible(visible)
+        self.catalog_title.set_visible(visible)
+        self.resume_ids = None
+        self.update_progress()
+        if not visible:
+            return
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        left.pack_start(caption(text('Featured shows','Выбор редакции'), 'podcast-section'), False, False, 0)
+        posters = Gtk.Box(spacing=16)
+        left.pack_start(posters, False, False, 0)
+        self.front.pack_start(left, False, False, 0)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.front.pack_start(right, True, True, 0)
+        self.news_title = caption(text('More shows','Ещё подкасты'), 'podcast-section')
+        right.pack_start(self.news_title, False, False, 0)
+        self.rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, homogeneous=True)
+        right.pack_start(self.rows, True, True, 0)
+        self.quick = []
+        for index, show in enumerate(self.results[:2]):
+            button = Gtk.Button()
+            button.get_style_context().add_class('podcast-poster')
+            button.get_accessible().set_name(show['title'])
+            button.set_tooltip_text(show['title'])
+            overlay = Gtk.Overlay()
+            image = Gtk.Image()
+            self.artwork.load(image, show.get('image',''), self.edge or 192, 17, high_quality=True,
+                              on_loaded=lambda pix, i=index: self.tint(i, pix) if self.browsing else None)
+            button.add(image)
+            overlay.add(button)
+            arrow = Gtk.Button(label='›', halign=Gtk.Align.END, valign=Gtk.Align.END, margin=15)
+            arrow.get_style_context().add_class('podcast-bubble')
+            arrow.set_tooltip_text(show['title'])
+            arrow.connect('clicked', lambda _, i=index: self.activate_item(self.news.get(i, self.results[i])))
+            overlay.add_overlay(arrow)
+            self.quick.append(arrow)
+            button.connect('clicked', lambda _, item=show: self.activate_item(item))
+            posters.pack_start(overlay, False, False, 0)
+        self.news = {}
+        left.show_all()
+        right.show_all()
+        self.news_count = 5 if self.edge >= 300 else 3
+        self.draw_news()
+        for index, show in enumerate(self.results[:self.news_count]):
+            provider = show.get('provider', self.provider)
+            key = provider, show['id']
+            cached = self.recent.get(key)
+            if cached and monotonic()-cached[0] < 900:
+                self.news[index] = cached[1]
+                continue
+            job = self.news_pool.submit(self.catalogue.open_show, provider, show)
+            self.jobs.append(job)
+            job.add_done_callback(lambda future, i=index, k=key: GLib.idle_add(self.news_ready, future, i, k))
+        if self.news:
+            self.draw_news()
+
+    def tint(self, index, pixels):
+        if not pixels or self.closed:
+            return
+        sample = pixels.scale_simple(8, 8, GdkPixbuf.InterpType.BILINEAR)
+        data = sample.get_pixels()
+        colors = [tuple(data[i:i+3]) for i in range(0,len(data),sample.get_n_channels())]
+        self.colors[index] = max(colors, key=lambda rgb: max(rgb)-min(rgb))
+        a, b = self.colors
+        self.light.load_from_data((
+            '.podcast-page { background-image: radial-gradient(ellipse at 29% 42%, '
+            f'rgba({a[0]},{a[1]},{a[2]},.24), transparent 58%), '
+            f'radial-gradient(ellipse at 85% 47%, rgba({b[0]},{b[1]},{b[2]},.18), transparent 62%);'
+            'transition: background-image 650ms ease; }').encode())
+
+    def news_ready(self, job, index, key):
+        if self.closed or job not in self.jobs:
+            return
+        self.jobs.remove(job)
+        if job.exception():
+            return
+        show, episodes = job.result()
+        if episodes:
+            episode = dict(episodes[0], provider=key[0], artist=show['title'])
+            self.recent[key] = monotonic(), episode
+            if len(self.recent) > 60:
+                del self.recent[next(iter(self.recent))]
+            self.news[index] = episode
+            self.draw_news()
+
+    def draw_news(self):
+        for child in self.rows.get_children():
+            child.destroy()
+        for i, button in enumerate(self.quick):
+            if i in self.news:
+                button.set_label('▶')
+                button.set_tooltip_text(text('Play','Слушать') + ' · ' + self.news[i]['title'])
+        items = [self.news[i] for i in sorted(self.news)] or (self.results[2:] or self.results)
+        self.news_title.set_text(text('Latest episodes','Свежие выпуски') if self.news else text('More shows','Ещё подкасты'))
+        self.populate_rows(self.rows, items[:self.news_count], max(32, self.edge//self.news_count-14))
+
+    def populate_rows(self, container, items, size):
+        for item in items:
+            button = self.media_row(item, size)
+            button.connect('clicked', lambda _, value=item: self.activate_item(value))
+            row = Gtk.Box(spacing=8)
+            row.pack_start(button, True, True, 0)
+            if item['kind'] == 'episode':
+                key = item['provider'], item['id']
+                add = Gtk.Button(label='✓' if key in self.saved else '+', valign=Gtk.Align.CENTER)
+                add.get_style_context().add_class('podcast-add')
+                add.set_tooltip_text(text('Listen later · this session','На потом · на время сеанса'))
+                add.connect('clicked', self.toggle_saved, item)
+                row.pack_end(add, False, False, 0)
+            container.pack_start(row, True, True, 0)
+        container.show_all()
+
+    def toggle_saved(self, button, item):
+        key = item['provider'], item['id']
+        if key in self.saved:
+            del self.saved[key]
+        else:
+            self.saved[key] = item
+        button.set_label('✓' if key in self.saved else '+')
+        self.later.set_label(text('Later','На потом') + f' · {len(self.saved)}')
+        self.later.set_visible(bool(self.saved))
+        if not self.browsing:
+            if not self.saved:
+                self.search()
+            else:
+                button.get_parent().destroy()
+                self.later.set_label(text('‹ Back','‹ Назад'))
+
+    def show_later(self):
+        if not self.browsing:
+            self.search()
+            return
+        self.cancel()
+        self.browsing = False
+        self.content.set_visible_child_name('later')
+        self.later.set_label(text('‹ Back','‹ Назад'))
+        for child in self.saved_rows.get_children():
+            child.destroy()
+        self.populate_rows(self.saved_rows, self.saved.values(), 56)
+        self.heading.set_text(text('Listen later','На потом'))
+        self.scroll.get_vadjustment().set_value(0)
+
+    def media_row(self, item, size, position=None):
+        button = Gtk.Button()
+        button.get_style_context().add_class('podcast-news' if position is None else 'podcast-resume')
+        button.set_tooltip_text(item['title'])
+        row = Gtk.Box(spacing=12)
+        art = Gtk.Image()
+        self.artwork.load(art, item.get('image',''), size, 9)
+        row.pack_start(art, False, False, 0)
+        labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
+        labels.pack_start(caption(item['title'],'podcast-row-title'), False, False, 0)
+        labels.pack_start(caption(item.get('artist',''),'podcast-muted'), False, False, 0)
+        row.pack_start(labels, True, True, 0)
+        duration = int(item.get('duration_ms') or 0)//1000
+        if position is not None:
+            bar = Gtk.ProgressBar(fraction=min(1.,position/max(duration,1)))
+            self.bars.append(bar)
+            labels.pack_start(bar, False, False, 0)
+        if position is not None or item['kind'] != 'episode':
+            row.pack_end(Gtk.Label(label='▶' if position is not None else '›'), False, False, 0)
+        if duration:
+            row.pack_end(Gtk.Label(label=f'{duration//60}:{duration%60:02}'), False, False, 0)
+
+        button.add(row)
+        return button
+
+    def watch_progress(self, *_):
+        self.update_progress()
+        self.timer = GLib.timeout_add_seconds(2, self.update_progress)
+
+        def stop(widget):
+            GLib.source_remove(self.timer)
+            widget.disconnect(handler)
+        handler = self.connect('unmap', stop)
+
+    def update_progress(self):
+        audio = getattr(self.host, 'podcast_audio', None)
+        recent = list(getattr(audio, 'recent', {}).values())[::-1][:3] if self.browsing and self.provider == APPLE else []
+        ids = [item['id'] for item, pos in recent]
+        if ids == self.resume_ids:
+            for bar, (item, pos) in zip(self.bars, recent):
+                bar.set_fraction(min(1., pos*1000/max(1,item.get('duration_ms') or 0)))
+            return True
+        self.bars = []
+        self.resume_ids = ids
+        for child in self.continue_box.get_children():
+            child.destroy()
+        self.continue_box.set_visible(bool(recent))
+        if recent:
+            title = caption(text('Continue listening','Продолжить слушать'), 'podcast-section')
+            self.continue_box.pack_start(title, False, False, 0)
+            title.show()
+            strip = Gtk.Box(spacing=14, homogeneous=True)
+            self.continue_box.pack_start(strip, False, False, 0)
+            for item, position in recent:
+                button = self.media_row(item, 54, position)
+                button.connect('clicked', lambda _, value=item: self.resume(value))
+                strip.pack_start(button, True, True, 0)
+            strip.show_all()
+        return True
+
+    def resume(self, item):
+        audio = self.host.podcast_audio
+        if audio.enabled and (audio.current or {}).get('id') == item['id']:
+            if audio.paused:
+                audio.action('transport', action='toggle')
+            return
+        position = audio.recent.get(item['id'], (item, 0))[1]
+        self.host.play_podcast(APPLE, item, [item], start=position)
 
     def add_tile(self, item):
         tile = Gtk.Button()
@@ -456,49 +810,53 @@ class PodcastView(Gtk.Box):
         else:
             self.wall.add(tile)
 
+    def load_show_cover(self):
+        size = min(424, max(168, int(self.scroll.get_allocated_width()*.255)),
+                   max(168, self.scroll.get_allocated_height()-168))
+        self.album.set_size_request(size, -1)
+        self.album_name.set_max_width_chars(max(8, size//16))
+        self.author.set_max_width_chars(max(12, size//10))
+        self.artwork.load(self.show_art, self.open_show.get('image', ''), size, 22,
+                          high_quality=True, on_loaded=lambda pix: self.tint(0, pix) if self.open_show else None)
+
     def render_more(self):
         end = min(self.rendered + 30, len(self.results))
         for index in range(self.rendered, end):
             item = self.results[index]
-            show = item['kind'] == 'show'
+            actions = Gtk.Box(spacing=10)
+            actions.get_style_context().add_class('episode-row')
             button = Gtk.Button()
             button.get_style_context().add_class('podcast-result')
             button.get_accessible().set_name(item['title'])
+            button.set_tooltip_text(item['title'])
             row = Gtk.Box(spacing=16)
-            if self.open_show:
-                picture = caption(f'{index + 1:02d}', 'podcast-number')
-                picture.set_size_request(36, -1)
-                picture.set_xalign(.5)
-            else:
-                picture = Gtk.Image()
-                self.artwork.load(picture, item.get('image', ''), 44, 7)
-            row.pack_start(picture, False, False, 0)
-            description = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
+            play = caption('▶', 'podcast-play')
+            play.set_size_request(42, 42)
+            play.set_xalign(.5)
+            play.set_valign(Gtk.Align.CENTER)
+            row.pack_start(play, False, False, 0)
+            description = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, valign=Gtk.Align.CENTER)
             title = caption(item['title'], 'podcast-title')
             title.set_line_wrap(True)
             title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
             title.set_lines(2)
             description.pack_start(title, False, False, 0)
+            notes = ' '.join((item.get('description') or '').split())
+            if notes:
+                description.pack_start(caption(notes[:300], 'podcast-muted'), False, False, 0)
             row.pack_start(description, True, True, 0)
-            seconds = item.get('duration_ms', 0) // 1000
-            action = caption('›' if show else '▶', 'podcast-play')
-            action.set_size_request(40, 40)
-            action.set_xalign(.5)
-            action.set_valign(Gtk.Align.CENTER)
-            row.pack_end(action, False, False, 0)
-            duration = caption(f'{seconds // 60}:{seconds % 60:02d}' if seconds else '', 'podcast-duration')
-            duration.set_size_request(48, -1)
-            duration.set_xalign(1)
-            row.pack_end(duration, False, False, 0)
+            seconds = int(item.get('duration_ms') or 0) // 1000
+            if seconds:
+                duration = caption(f'{seconds // 60}:{seconds % 60:02d}', 'podcast-duration')
+                row.pack_end(duration, False, False, 0)
             button.add(row)
             button.connect('clicked', lambda _button, selected=item: self.activate_item(selected))
-            if not show and item.get('description'):
-                actions = Gtk.Box(spacing=9)
-                actions.pack_start(button, True, True, 0)
+            actions.pack_start(button, True, True, 0)
+            if notes:
                 actions.pack_end(self.episode_info(item), False, False, 0)
-                self.list.pack_start(actions, False, False, 0)
             else:
-                self.list.pack_start(button, False, False, 0)
+                button.set_margin_end(108)
+            self.list.pack_start(actions, False, False, 0)
         self.rendered = end
         if end < len(self.results):
             def more():
@@ -523,6 +881,7 @@ class PodcastView(Gtk.Box):
     def cancel(self):
         self.dismiss_reader()
         self.generation += 1
+        self.stop_news()
         if self.future:
             self.future.cancel()
             self.future = None
@@ -530,5 +889,9 @@ class PodcastView(Gtk.Box):
 
     def close(self):
         self.closed = True
+        if self.resize_job:
+            GLib.source_remove(self.resize_job)
+            self.resize_job = 0
         self.cancel()
+        self.news_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)

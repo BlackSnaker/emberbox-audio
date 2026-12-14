@@ -340,12 +340,17 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         assert shelf.current['uri']==shelf.spines[0][1]['uri']==shelf.items[shelf.capacity]['uri']
         shelf.previous.clicked();f.settle(.2)
         assert shelf.page==0 and not shelf.previous.get_sensitive()
+        # A separate drawing window here would swallow clicks on the spines.
+        assert not shelf.sleeve.get_has_window()
+        assert shelf.sleeve.get_parent().get_overlay_pass_through(shelf.sleeve)
         shelf.spines[2][0].clicked();f.settle(.2)
         assert shelf.current['id']=='2'
         assert shelf.sleeve.art is not None
         assert shelf.spines[2][0].get_accessible().get_name()==shelf.current['title']
         assert shelf.spines[2][0].get_style_context().has_class('selected-spine')
         check_spines(stage,shelf)
+        wait(lambda: not shelf.sleeve.tick)
+        assert shelf.sleeve.amount == 1.
         shot(stage,'shelf-1920')
         check_sleeve(stage,shelf)
         shelf.want.clicked();shelf.filter_key.clicked()

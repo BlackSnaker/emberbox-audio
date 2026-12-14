@@ -19,7 +19,22 @@ class PodcastAudio(YouTubeAudio):
         super().__init__(changed, persistent=False)
         self.resolver = ThreadPoolExecutor(max_workers=2, thread_name_prefix='podcast-stream')
         self.resolve_generation = 0
+        self.recent = {}
         self.resolve_job = None
+
+    def _on_property(self, name, value):
+        if self.enabled and self.current and self.loaded and not self.loading:
+            key = self.current['id']
+            if name == 'eof-reached' and value:
+                self.recent.pop(key, None)
+            elif name == 'time-pos' and value is not None and not self.eof:
+                self.recent.pop(key, None)
+                if value >= 3 and (not self.duration or value < self.duration-2):
+                    item = dict(self.current, duration_ms=int(self.duration*1000))
+                    self.recent[key] = item, value
+                    if len(self.recent) > 3:
+                        del self.recent[next(iter(self.recent))]
+        return super()._on_property(name, value)
 
     def player_options(self):
         return dict(ytdl=False, network_timeout=12,

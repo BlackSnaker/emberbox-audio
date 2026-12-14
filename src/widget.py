@@ -729,7 +729,7 @@ class Widget:
         if self.fullscreen is None:self.fullscreen=FullscreenPlayer(self)
         self.fullscreen.open_podcasts()
 
-    def play_podcast(self, provider, item, episodes):
+    def play_podcast(self, provider, item, episodes, *, start=0):
         if provider != APPLE_PODCASTS:
             if self.podcast_audio.enabled or self.source != provider or (
                     provider == 'spotify' and not self.spotify_native()):
@@ -747,7 +747,7 @@ class Widget:
             self.soundcloud_audio.set_enabled(False)
             self.soundcloud_web.set_enabled(False)
             self.podcast_audio.set_enabled(True)
-        self.podcast_audio.play(item, episodes)
+        self.podcast_audio.play(item, episodes, start=start)
         if self.podcast_audio.enabled:
             self.update_source_ui()
 

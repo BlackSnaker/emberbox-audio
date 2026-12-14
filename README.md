@@ -6,6 +6,22 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## In development · December 14, 2026 · From the shelf to the airwaves
+
+Pick a record by its spine. The sleeve turns towards you, settles on the stand and reveals a sliver of vinyl. When you’re ready for a change of voice, take a look at the new Podcasts tab.
+
+[![Ember’s listening room with Quiet Hours on the stand above a backlit record shelf](docs/media/preview/vinyl-en.png)](docs/media/preview/vinyl-en.png)
+
+**A little more light on the sleeve.** Click the artwork to inspect the jacket or play the album from start to finish. The glass panel on the right lets you browse physical editions and add a record to your wishlist.
+
+[![Two featured shows, latest episodes and listening progress in Ember](docs/media/preview/podcasts-en.png)](docs/media/preview/podcasts-en.png)
+
+**What sounds good today?** Click a cover to browse the show or hit ▶ to start an episode. See something else you like? Tap **+** beside a new episode to put it aside for later.
+
+**Pick up where you left off.** Resume up to three unfinished Apple Podcasts episodes. The Listen screen now shows the podcast artwork and upcoming episodes. Listening progress and the Later list stay with you until you close the app.
+
+*Available on the [development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x). Screenshots use Ember’s demo collection.*
+
 ## In development · December 14, 2026 · What plays next?
 
 There’s a minute left in the song and you already know what you want to hear next. Now you can peek at the queue and play your pick with a single click, right from the Listen screen.
