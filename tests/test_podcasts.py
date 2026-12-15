@@ -7,7 +7,7 @@ from unittest.mock import Mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 from listening_queue import track
-from podcast_catalog import APPLE, PodcastCatalog, apple_feed, apple_shows, public_url
+from podcast_catalog import APPLE, PodcastCatalog, apple_feed, apple_shows, public_url, spotify_episode_url
 from podcast_discovery import LANGUAGES, PodcastDiscovery, showcase
 from stream_target import Target, matches
 from yandex_web import YandexWeb
@@ -56,7 +56,10 @@ class PodcastTests(unittest.TestCase):
           <item><title>Video</title><enclosure type="video/mp4" url="https://publisher.example/video.mp4"/></item>
           <item><title>Local</title><enclosure url="file:///etc/passwd"/></item>
         </channel></rss>'''
-        about, (episode,) = apple_feed(show, rss)
+        about, (episode, video) = apple_feed(show, rss)
+        self.assertTrue(video['video'])
+        self.assertEqual(video['url'], 'https://publisher.example/video.mp4')
+        self.assertFalse(episode.get('video'))
         self.assertEqual(about, 'About the show.\n\nScience & people.')
         self.assertEqual(episode['description'], 'Full notes.\n\nSecond paragraph.')
         self.assertEqual((episode['artist'], episode['title'], episode['duration_ms']), ('Show', 'Episode', 3723000))
@@ -64,6 +67,24 @@ class PodcastTests(unittest.TestCase):
         self.assertEqual(episode['uri'], APPLE + ':episode:' + episode['id'])
         with self.assertRaises(ValueError):
             apple_feed(show, '<!DOCTYPE rss><rss/>'.encode('utf-16'))
+
+    def test_video_fallbacks_and_spotify_links(self):
+        rss = b"""<rss><channel>
+          <item><title>Both</title>
+            <enclosure type="audio/mpeg" url="https://publisher.example/sound.mp3"/>
+            <enclosure type="Video/MP4; codecs=avc1" url="https://publisher.example/watch"/>
+          </item>
+          <item><title>Movie</title><enclosure url="https://publisher.example/movie.m4v?x=1"/></item>
+          <item><title>Local</title><enclosure type="video/mp4" url="https://localhost/a.mp4"/></item>
+        </channel></rss>"""
+        _, (both, movie) = apple_feed({'id':'1', 'title':'Show'}, rss)
+        self.assertTrue(movie['video'])
+        self.assertEqual(both['audio_url'], 'https://publisher.example/sound.mp3')
+        self.assertEqual(both['url'], 'https://publisher.example/watch')
+        self.assertEqual(spotify_episode_url(dict(kind='episode', id='abc123')),
+                         'https://open.spotify.com/episode/abc123')
+        self.assertFalse(spotify_episode_url(dict(kind='episode', id='../bad')))
+        self.assertFalse(spotify_episode_url(dict(kind='show', id='abc123')))
 
     def test_local_addresses_and_credentials_are_not_media_urls(self):
         for url in ('https://localhost/a', 'https://127.0.0.1/a', 'https://a.local/a',

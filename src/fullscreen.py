@@ -591,6 +591,14 @@ class FullscreenPlayer:
         overlay.set_overlay_pass_through(self.profile_backdrop,True)
         overlay.reorder_overlay(self.profile_backdrop,profile_backdrop_index)
         portrait=Gtk.Image(valign=Gtk.Align.START)
+        from artist_header import ArtistField
+        field=ArtistField()
+        field.controls=(self.source_button,self.settings_button,self.profile_button,self.exit_button,navigation)
+        field.set_no_show_all(True)
+        overlay.add_overlay(field)
+        overlay.set_overlay_pass_through(field,True)
+        overlay.reorder_overlay(field,overlay.child_get_property(self.layout,'index'))
+        portrait.artist_field=field
         portrait.set_no_show_all(True)
         overlay.add_overlay(portrait)
         overlay.set_overlay_pass_through(portrait,True)
@@ -1477,6 +1485,13 @@ class FullscreenPlayer:
         if reader and reader.get_mapped():
             if key=='Escape':reader.popdown();return True
             return False
+        if key=='Escape' and self.podcasts.video.mode!='inline':
+            self.podcasts.video.switch('inline')
+            return True
+        if self.page=='podcasts' and self.podcasts.video.get_visible():
+            if self.podcasts.video.search.has_focus():return False
+            if key=='Escape':self.podcasts.leave_video();return True
+            if key in ('f','F','F11'):self.podcasts.video.switch('full');return True
         if self.page=='playlist-transfer':
             if key=='Escape':
                 self.transfer_view.back()

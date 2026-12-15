@@ -108,6 +108,29 @@ def feed_description(element, *fields):
                          if (node := element.find(field)) is not None))
 
 
+def episode_streams(item):
+    audio = video = ''
+    for link in item.findall('enclosure'):
+        url = public_url(link.get('url'))
+        if not url:
+            continue
+        mime = link.get('type', '').partition(';')[0].strip().lower()
+        path = urlsplit(url).path.lower()
+        if mime.startswith('video/') or (mime in ('', 'application/octet-stream') and
+                                         path.endswith(('.mp4', '.m4v', '.mov', '.webm'))):
+            video = video or url
+        elif mime.startswith('audio/') or not mime:
+            audio = audio or url
+    return audio, video
+
+
+def spotify_episode_url(item):
+    identifier = str(item.get('id', ''))
+    if item.get('kind') == 'episode' and re.fullmatch('[a-zA-Z0-9]{1,64}', identifier):
+        return 'https://open.spotify.com/episode/' + identifier
+    return ''
+
+
 def apple_feed(show, data):
     # RSS feeds have no need for DTDs. Avoid entity expansion, including
     # UTF-16 payloads whose markup bytes are interspersed with NULs.
@@ -120,17 +143,19 @@ def apple_feed(show, data):
     episodes, seen = [], set()
     for item in channel.findall('item'):
         title = (item.findtext('title') or '').strip()[:300]
-        streams = (public_url(link.get('url')) for link in item.findall('enclosure')
-                   if link.get('type', '').lower().startswith('audio/') or not link.get('type'))
-        stream = next((url for url in streams if url), '')
+        audio, video = episode_streams(item)
+        stream = video or audio
         if not title or not stream or stream in seen:
             continue
         seen.add(stream)
         guid = item.findtext('guid') or stream
         identifier = sha256((show['id'] + ':' + guid).encode()).hexdigest()[:32]
+        art = item.find(ITUNES + 'image')
+        thumbnail = public_url(art.get('href')) if art is not None else ''
         episodes.append({'kind': 'episode', 'id': identifier, 'uri': APPLE + ':episode:' + identifier,
                          'title': title, 'artist': show['title'], 'album': show['title'],
-                         'image': show.get('image', ''), 'url': stream,
+                         'image': thumbnail or show.get('image', ''), 'url': stream,
+                         **({'video': True, 'audio_url': audio} if video else {}),
                          'description': feed_description(item, CONTENT + 'encoded', 'description', ITUNES + 'summary'),
                          'duration_ms': duration_ms(item.findtext(ITUNES + 'duration'))})
         if len(episodes) == 200:

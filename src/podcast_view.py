@@ -2,15 +2,16 @@
 from concurrent.futures import ThreadPoolExecutor
 from time import monotonic
 
-from gi.repository import GLib, Gtk, Pango, GdkPixbuf
+from gi.repository import GLib, Gtk, Pango, GdkPixbuf, Gdk
 
-from podcast_catalog import APPLE, PROVIDERS, PodcastCatalog
+from podcast_screen import PodcastScreen, CSS as VIDEO_CSS
+from podcast_catalog import APPLE, PROVIDERS, PodcastCatalog, spotify_episode_url
 from podcast_discovery import CATEGORIES, LANGUAGES, PodcastDiscovery, preferences, save_preferences, showcase
 from service_icons import service_icon
 from source_picker import text
 
 
-CSS = b'''
+CSS = VIDEO_CSS + b'''
 .podcast-heading { color: #fff0d9; font-size: 32px; font-weight: bold; }
 .podcast-muted { color: #d0bfa5; font-size: 12px; }
 .podcast-section { color: #fff0d9; font-size: 21px; font-weight: bold; }
@@ -152,6 +153,7 @@ class PodcastView(Gtk.Box):
         self.news_pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix='podcast-front')
         self.jobs = []
         self.recent = {}
+        self.video_queues = {}
         self.saved = {}
         self.browsing = False
         self.edge = 0
@@ -286,7 +288,36 @@ class PodcastView(Gtk.Box):
         scroll.add(self.content)
         self.pack_start(scroll, True, True, 0)
         self.connect('unmap', lambda _view: self.dismiss_reader())
+        self.hero = hero
+        self.video = PodcastScreen(self)
+        self.pack_start(self.video,True,True,0)
         self.select(APPLE, refresh=False)
+
+    def video_layout(self, watching):
+        self.hero.set_visible(not watching)
+        self.scroll.set_visible(not watching)
+        self.status.set_visible(not watching and self.previous_status)
+        self.video.set_visible(watching)
+
+    def watch(self, item, episodes):
+        if not item.get('video') or item.get('audio_only'):
+            self.leave_video()
+            return
+        if not self.video.get_visible() and self.video.mode == 'inline':
+            self.previous_status = self.status.get_visible()
+        if self.video.mode == 'mini':
+            self.video.switch('inline')
+        self.video.populate(episodes or [item])
+        self.video.update_item(item)
+        self.video_layout(True)
+
+    def leave_video(self):
+        if self.video.mode != 'inline':
+            self.video.switch('inline')
+        if self.video.get_visible():
+            self.video_layout(False)
+        self.video.active_id = None
+        self.video.picture.clear()
 
     def activate(self):
         if not self.started:
@@ -645,6 +676,10 @@ class PodcastView(Gtk.Box):
         show, episodes = job.result()
         if episodes:
             episode = dict(episodes[0], provider=key[0], artist=show['title'])
+            if key[0] == APPLE and episode.get('video'):
+                self.video_queues[episode['id']] = episodes
+                if len(self.video_queues) > 6:
+                    del self.video_queues[next(iter(self.video_queues))]
             self.recent[key] = monotonic(), episode
             if len(self.recent) > 60:
                 del self.recent[next(iter(self.recent))]
@@ -718,7 +753,10 @@ class PodcastView(Gtk.Box):
         row.pack_start(art, False, False, 0)
         labels = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, valign=Gtk.Align.CENTER)
         labels.pack_start(caption(item['title'],'podcast-row-title'), False, False, 0)
-        labels.pack_start(caption(item.get('artist',''),'podcast-muted'), False, False, 0)
+        subtitle = item.get('artist','')
+        if item.get('video'):
+            subtitle = text('Video', 'Видео') + ' · ' + subtitle
+        labels.pack_start(caption(subtitle,'podcast-muted'), False, False, 0)
         row.pack_start(labels, True, True, 0)
         duration = int(item.get('duration_ms') or 0)//1000
         if position is not None:
@@ -770,8 +808,12 @@ class PodcastView(Gtk.Box):
 
     def resume(self, item):
         audio = self.host.podcast_audio
+        if item.get('video') and not item.get('audio_only'):
+            self.watch(item, audio.queue if item in audio.queue else [item])
         if audio.enabled and (audio.current or {}).get('id') == item['id']:
-            if audio.paused:
+            if item.get('video') and not item.get('audio_only') and audio.loaded:
+                audio.set_video(True)
+            elif audio.paused:
                 audio.action('transport', action='toggle')
             return
         position = audio.recent.get(item['id'], (item, 0))[1]
@@ -802,10 +844,14 @@ class PodcastView(Gtk.Box):
         body.pack_start(caption(' · '.join(info), 'podcast-card-meta'), False, False, 0)
         tile.add(body)
         tile.connect('clicked', lambda _button: self.activate_item(item))
-        if item['kind'] == 'episode' and item.get('description'):
+        external = self.spotify_link(item)
+        if item['kind'] == 'episode' and (item.get('description') or external):
             actions = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
             actions.pack_start(tile, True, True, 0)
-            actions.pack_end(self.episode_info(item), False, False, 0)
+            if item.get('description'):
+                actions.pack_end(self.episode_info(item), False, False, 0)
+            if external:
+                actions.pack_end(external, False, False, 0)
             self.wall.add(actions)
         else:
             self.wall.add(tile)
@@ -818,6 +864,23 @@ class PodcastView(Gtk.Box):
         self.author.set_max_width_chars(max(12, size//10))
         self.artwork.load(self.show_art, self.open_show.get('image', ''), size, 22,
                           high_quality=True, on_loaded=lambda pix: self.tint(0, pix) if self.open_show else None)
+
+    def spotify_link(self, item):
+        if item.get('provider', self.provider) != 'spotify':
+            return None
+        url = spotify_episode_url(item)
+        if not url:
+            return None
+        def launch(_button):
+            try:
+                Gtk.show_uri_on_window(self.get_toplevel(), url, Gdk.CURRENT_TIME)
+            except GLib.Error:
+                self.status.show()
+                self.note.set_text(text('Could not open Spotify.', 'Не удалось открыть Spotify.'))
+        button = self.info_button(text('Open Spotify ↗', 'В Spotify ↗'), launch)
+        button.set_tooltip_text(text('Watch on Spotify if video is available',
+                                     'Смотреть в Spotify, если доступно видео'))
+        return button
 
     def render_more(self):
         end = min(self.rendered + 30, len(self.results))
@@ -836,6 +899,9 @@ class PodcastView(Gtk.Box):
             play.set_valign(Gtk.Align.CENTER)
             row.pack_start(play, False, False, 0)
             description = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, valign=Gtk.Align.CENTER)
+            if item.get('video'):
+                description.pack_start(caption(text('▶ WATCH VIDEO', '▶ СМОТРЕТЬ ВИДЕО'),
+                                               'podcast-duration'), False, False, 0)
             title = caption(item['title'], 'podcast-title')
             title.set_line_wrap(True)
             title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
@@ -852,9 +918,16 @@ class PodcastView(Gtk.Box):
             button.add(row)
             button.connect('clicked', lambda _button, selected=item: self.activate_item(selected))
             actions.pack_start(button, True, True, 0)
+            external = self.spotify_link(item)
+            if external:
+                actions.pack_end(external, False, False, 0)
+            if item.get('video'):
+                audio = self.info_button(text('Audio only', 'Только звук'),
+                                         lambda _button, value=item: self.activate_item(value, audio_only=True))
+                actions.pack_end(audio, False, False, 0)
             if notes:
                 actions.pack_end(self.episode_info(item), False, False, 0)
-            else:
+            elif not external and not item.get("video"):
                 button.set_margin_end(108)
             self.list.pack_start(actions, False, False, 0)
         self.rendered = end
@@ -868,14 +941,33 @@ class PodcastView(Gtk.Box):
             self.list.pack_start(control, False, False, 0)
         self.list.show_all()
 
-    def activate_item(self, item):
+    def activate_item(self, item, *, audio_only=False, queue=None):
         source = item.get('provider', self.provider)
         if source != self.provider:
             self.select(source, refresh=False)
         if item['kind'] == 'show':
             self.request(self.entry.get_text().strip(), item)
             return
-        episodes = [value for value in self.results if value['kind'] == 'episode']
+        episodes = queue or self.video_queues.get(item['id']) or [
+            value for value in self.results if value['kind'] == 'episode'
+            and value.get('provider', self.provider) == source]
+        if source == APPLE and item.get('video') and not audio_only:
+            self.watch(item, episodes)
+        else:
+            self.leave_video()
+        if source == APPLE and item.get('video'):
+            player = getattr(self.host, 'podcast_audio', None)
+            if audio_only:
+                item = dict(item, audio_only=True, url=item.get('audio_url') or item['url'])
+                episodes = [dict(v, audio_only=True, url=v.get('audio_url') or v['url'])
+                            if v.get('video') else v for v in episodes]
+            if (player and player.enabled and player.loaded and not player.eof and
+                    (player.current or {}).get('id') == item['id']):
+                if player.current['url'] == item['url']:
+                    player.set_video(not audio_only)
+                else:
+                    self.host.play_podcast(source, item, episodes, start=player.position)
+                return
         self.host.play_podcast(self.provider, item, episodes)
 
     def cancel(self):
@@ -888,6 +980,7 @@ class PodcastView(Gtk.Box):
         self.set_busy(False)
 
     def close(self):
+        self.leave_video()
         self.closed = True
         if self.resize_job:
             GLib.source_remove(self.resize_job)

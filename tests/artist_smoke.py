@@ -141,6 +141,10 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         view.set_reference({'id':'SHORT','name':'Solstice'});view.load('artist',view.reference)
         wait(lambda:view.profile is not None and view.profile['id']=='SHORT')
         banner=view.hero_banner
+        field = view.backdrop.artist_field
+        assert not field.get_has_window(), "A native background window obscures the portrait and navigation"
+        overlay = field.get_parent()
+        assert overlay.child_get_property(field, "index") < overlay.child_get_property(view.backdrop, "index") < overlay.child_get_property(stage.layout, "index")
         title=next(child for box in banner.content.get_children() for child in box.get_children()
                    if isinstance(child,Gtk.Label) and child.get_text()=='Solstice')
         assert title.get_style_context().has_class('stage-artist-display')

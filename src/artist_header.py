@@ -1,6 +1,7 @@
 """A cover-tinted artist masthead, composed off the GTK thread and cached."""
 from collections import OrderedDict
 import threading
+import math
 import shutil
 from motion_artwork import MotionRun
 from cover_sources import is_motion_url
@@ -181,7 +182,7 @@ def artist_backdrop(photo,width,height):
         (width,height),Image.Resampling.BICUBIC).convert('RGBA')
 
 
-def compose_stage(pixels,width,height,viewport):
+def compose_stage(pixels,width,height,viewport,layered=False):
     """Render the full bleed layer and the matching crop for the entrance."""
     full,top=viewport
     depth=height+top+113
@@ -219,12 +220,21 @@ def compose_stage(pixels,width,height,viewport):
     bottom=np.clip((ph-1-y)/(.31*ph),0,1)
     fade*=bottom*bottom*(3-2*bottom)
     portrait.putalpha(Image.fromarray((fade*np.asarray(portrait.getchannel('A'))).astype('uint8')))
-    base.alpha_composite(portrait,(left,top))
+    if not layered:base.alpha_composite(portrait,(left,top))
     # Smoothly merge into the active theme below the album row.
     alpha=Image.new('L',(1,depth+148),255)
     for i in range(148):alpha.putpixel((0,depth+i),round(255*(1-i/147)**2))
     base=ImageOps.expand(base,(0,0,0,148),fill=(9,14,18,255))
     base.putalpha(alpha.resize(base.size))
+    if layered:
+        # Keep the original portrait fixed. Only the blurred colour field moves.
+        pad=max(1,min(320,full//10))
+        field=base.resize((full+2*pad,base.height),Image.Resampling.BILINEAR)
+        foreground=Image.new('RGBA',base.size)
+        foreground.alpha_composite(portrait,(left,top))
+        base.alpha_composite(portrait,(left,top))
+        return (base.crop(bounds).tobytes(),atmosphere,(full,base.height,foreground.tobytes()),
+                (pad,field.tobytes('raw','BGRa')))
     return base.crop(bounds).tobytes(),atmosphere,(full,base.height,base.tobytes())
 
 
@@ -240,12 +250,80 @@ class BannerCache:
         with self.lock:self.frames.clear()
 
 
+class ArtistField(Gtk.Box):
+    """Keep the blurred layer resident and transform it at paint time."""
+    # A windowless child follows Gtk.Overlay paint order, including after remap.
+    def __init__(self):
+        super().__init__(valign=Gtk.Align.START)
+        import ctypes as C
+        from cover_pause_paint import bindings
+        self.controls = ()
+        self.c, self.signals, pointer = bindings()
+        self.ptr = pointer(self.__gpointer__, None)
+        self.callback = C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p,C.c_void_p)(self.paint)
+        self.handler = self.signals.g_signal_connect_data(self.ptr,b'draw',self.callback,None,None,0)
+        self.surface = self.source = None
+        self.connect('destroy', self.detach)
+
+    def detach(self, *_):
+        self.signals.g_signal_handler_disconnect(self.ptr,self.handler)
+        self.clear()
+        self.callback = None
+
+    def clear(self):
+        if self.surface:
+            self.c.cairo_surface_destroy(self.surface)
+        self.surface = self.source = None
+        self.hide()
+
+    def mount(self, source, width, height, pad):
+        import ctypes as C
+        if self.source is source:
+            return
+        self.clear()
+        self.width, self.height, self.pad = width, height, pad
+        self.surface = self.c.cairo_image_surface_create(0,width+2*pad,height)
+        pixels = self.c.cairo_image_surface_get_data(self.surface)
+        if not pixels:
+            self.clear()
+            return
+        if len(source) != (width+2*pad)*height*4:
+            self.clear()
+            raise ValueError("Invalid artist backdrop dimensions")
+        C.memmove(pixels,source,len(source))
+        self.c.cairo_surface_mark_dirty(self.surface)
+        self.source = source
+        self.set_size_request(-1,height)
+        self.move_camera(0.,1.)
+
+    def move_camera(self, offset, zoom):
+        self.offset, self.zoom = offset, zoom
+        self.queue_draw()
+
+    def paint(self, widget, cr, data):
+        if not self.surface:
+            return False
+        c = self.c
+        c.cairo_save(cr)
+        c.cairo_translate(cr,self.get_allocated_width()*.5,self.height)
+        c.cairo_scale(cr,self.zoom,self.zoom)
+        c.cairo_set_source_surface(cr,self.surface,-self.width*.5-self.pad-self.offset,-self.height)
+        pattern = c.cairo_get_source(cr)
+        c.cairo_pattern_set_extend(pattern,3)  # PAD
+        c.cairo_pattern_set_filter(pattern,4)  # BILINEAR
+        c.cairo_paint(cr)
+        c.cairo_restore(cr)
+        return True
+
+
 class ArtistBanner(Gtk.Overlay):
     def __init__(self,content,uri,cache,height,stage=False,*,motion_url=None):
         super().__init__()
         self.stage=stage;self.story=None
+        self.materials=[];self.enabled=True;self.failed=self.suspended=False
         self.motion_url=motion_url if is_motion_url(motion_url) else None
         self.motion_run=None;self.motion_frame=None;self.motion_tick=0
+        self.field=None;self.drift_tick=0;self.offset=None
         self.backdrop=None;self.scene=None
         self.adjustment=None;self.scroll_handler=None
         self.uri=uri;self.cache=cache;self.pixels=None;self.key=None;self.closed=False;self.content=content
@@ -256,7 +334,7 @@ class ArtistBanner(Gtk.Overlay):
         self.background=Gtk.Image();self.background.set_halign(Gtk.Align.FILL);self.background.set_valign(Gtk.Align.FILL)
         self.add_overlay(self.background);self.set_overlay_pass_through(self.background,True)
         if stage:
-            shine=Gtk.Box()
+            shine=self.shine=Gtk.Box()
             shine.get_style_context().add_class('artist-light')
             self.add_overlay(shine)
             self.set_overlay_pass_through(shine,True)
@@ -292,7 +370,29 @@ class ArtistBanner(Gtk.Overlay):
             self.motion_run=None
         self.motion_frame=None
 
+    def stop_drift(self):
+        if self.drift_tick:
+            self.remove_tick_callback(self.drift_tick)
+            self.drift_tick=0
+        layer=getattr(self.backdrop,'artist_field',None)
+        if layer and self.field is not None and layer.source is self.field:
+            layer.clear()
+        self.offset=None
+
+    def release_materials(self):
+        for material in self.materials:material.close()
+        self.materials.clear()
+
+    def drift(self,widget,clock):
+        elapsed=(clock.get_frame_time()-self.drift_start)/1_000_000
+        self.offset=self.pad*math.sin(elapsed*math.tau/9)
+        zoom=1+.03*(1-math.cos(elapsed*math.tau/12))
+        self.backdrop.artist_field.move_camera(self.offset,zoom)
+        return True
+
     def detach_scene(self):
+        self.stop_drift()
+        self.release_materials()
         if self.backdrop and self.backdrop.get_pixbuf() in (self.scene,self.motion_frame):
             self.backdrop.hide()
             self.backdrop.clear()
@@ -325,6 +425,31 @@ class ArtistBanner(Gtk.Overlay):
                     self.motion_run=MotionRun(executable,self.motion_url,width,0,True,banner_height=width*9//16)
                     self.motion_tick=self.add_tick_callback(self.advance_motion)
         elif self.motion_run:self.stop_motion()
+        if self.field and fade:
+            layer=self.backdrop.artist_field
+            if not self.materials:
+                from winter_surface_cache import MaterialCache
+                widgets=list(layer.controls)
+                if self.story:widgets.append(self.story)
+                def collect(node):
+                    if isinstance(node,Gtk.Button):widgets.append(node)
+                    elif isinstance(node,Gtk.Box):
+                        for child in node.get_children():collect(child)
+                collect(self.content)
+                self.materials=[MaterialCache(widget,self) for widget in widgets]
+            layer.mount(self.field,self.scene.get_width(),self.scene.get_height(),self.pad)
+            if not self.get_settings().get_property('gtk-enable-animations'):
+                if self.drift_tick:
+                    self.remove_tick_callback(self.drift_tick)
+                    self.drift_tick=0
+                layer.move_camera(0.,1.)
+            elif not self.drift_tick:
+                self.offset=0.
+                self.drift_start=self.get_frame_clock().get_frame_time()
+                self.drift_tick=self.add_tick_callback(self.drift)
+            layer.set_opacity(fade)
+            layer.show()
+        elif self.field:self.stop_drift()
         frame=self.motion_frame or self.scene
         if self.backdrop.get_pixbuf() is not frame:self.backdrop.set_from_pixbuf(frame)
         self.backdrop.set_opacity(fade)
@@ -382,12 +507,14 @@ class ArtistBanner(Gtk.Overlay):
             pos=self.translate_coordinates(window,0,0)
             top=round(pos[1]+self.adjustment.get_value()) if pos else 150
             viewport=(full,max(0,min(300,top)))
-        key=(self.uri if self.pixels else None,width,height,viewport)
+        layered=bool(self.pixels and not self.motion_url and getattr(self.backdrop,'artist_field',None))
+        key=(self.uri if self.pixels else None,width,height,viewport,layered)
         if key==self.key:return
         self.key=key;cached=self.cache.get(key)
         if cached:self.apply(key,cached);return
         pixels=self.pixels or (bytes(4),(1,1),True,4)
-        future=self.cache.pool.submit(compose_stage if viewport else compose,pixels,width,height,viewport or True)
+        if viewport:future=self.cache.pool.submit(compose_stage,pixels,width,height,viewport,layered)
+        else:future=self.cache.pool.submit(compose,pixels,width,height,True)
         def done(result):
             try:data=result.result()
             except Exception:return
@@ -397,7 +524,14 @@ class ArtistBanner(Gtk.Overlay):
     def apply(self,key,data):
         if not self.closed and self.key==key:
             if self.backdrop:
-                data,ambient,(w,h,raw)=data
+                self.stop_drift()
+                self.field=None
+                data,ambient,(w,h,raw),*layers=data
+                # The moving field replaces the full-width animated CSS glow.
+                if self.stage:self.shine.set_visible(not layers)
+                if not layers:self.release_materials()
+                if layers:
+                    self.pad,self.field=layers[0]
                 self.atmosphere=ambient if self.pixels or not self.uri else None
                 self.scene=GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(raw),GdkPixbuf.Colorspace.RGB,True,8,w,h,w*4)
                 self.background.set_opacity(0.)
@@ -409,6 +543,6 @@ class ArtistBanner(Gtk.Overlay):
 
     def close(self,*_args):
         if self.scroll_handler:self.adjustment.disconnect(self.scroll_handler)
-        self.detach_scene();self.scene=None
+        self.detach_scene();self.scene=None;self.field=None
         self.closed=True;self.pixels=None;self.atmosphere=None;self.source_image.destroy()
         if self.height_idle:GLib.source_remove(self.height_idle);self.height_idle=0

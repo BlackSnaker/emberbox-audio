@@ -59,15 +59,18 @@ class YouTubeAudio:
         parsed = video_url(str(item.get('url', '')))
         return parsed[0] if parsed else ''
 
+    def display_options(self):
+        return dict(vid='no', vo='null', input_vo_keyboard=False, osc=False)
+
     def _ensure_player(self):
         if self.mpv:
             return True
         try:
             import mpv
             self.mpv = mpv.MPV(
-                config=False, idle=True, keep_open=True, vid='no', vo='null',
+                config=False, idle=True, keep_open=True, **self.display_options(),
                 audio_display='no', force_window=False, input_default_bindings=False,
-                input_vo_keyboard=False, osc=False, terminal=False, osd_level=0,
+                terminal=False, osd_level=0,
                 ao='pulse', volume=100, volume_max=100, mute=False,
                 audio_client_name=self.client_name,
                 demuxer_max_bytes=16*1024*1024,demuxer_max_back_bytes=1024*1024,
