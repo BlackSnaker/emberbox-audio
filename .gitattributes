@@ -3,3 +3,4 @@ src/fairplay_native/*.patch -whitespace
 
 # Keep high-resolution demos on GitHub, outside the Linux bundles.
 docs/media/1.0.6 export-ignore
+docs/media/2.0.0 export-ignore
