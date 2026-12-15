@@ -573,7 +573,8 @@ class ArtistView(Gtk.Box):
             height=max(192,min(305,self.height-766))
             if len(str(name))>28:height+=24
             uri=value.get('image') or next((r['image'] for r in self.release_catalog() if r.get('image')), '')
-            banner=ArtistBanner(shell,uri,self.banner_cache,height,True)
+            motion=value.get('motion','') if self.source=='apple-music' else ''
+            banner=ArtistBanner(shell,uri,self.banner_cache,height,True,motion_url=motion)
             if self.backdrop:banner.mount_scene(self.backdrop,self.scroll.get_vadjustment())
             self.hero_banner=banner
             def photo(pixels):

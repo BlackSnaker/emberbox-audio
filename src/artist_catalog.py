@@ -171,6 +171,25 @@ class ReleaseCatalog:
         return [v for v in self.items if not v.get('isCompilation') and not single(v)]
 
 
+def artist_motion(page, artist_id):
+    """Only use the matching artist header, never video from a related release."""
+    from cover_sources import is_motion_url
+    match=re.search(r'<script\b[^>]*\bid=["\']serialized-server-data["\'][^>]*>(.*?)</script>',page,re.S)
+    if not match:return ''
+    try:
+        record=json.loads(match[1])['data'][0]
+        descriptor=record['intent']['contentDescriptor']
+        if descriptor['kind']!='artist' or str(descriptor['identifiers']['storeAdamID'])!=artist_id:return ''
+        header=record['data']['sections'][0]['items'][0]
+        videos=header['wideVideoArtwork']['dictionary']
+        for field in ('motionArtistWide16x9','motionArtistFullscreen16x9'):
+            url=(videos.get(field) or {}).get('video')
+            if is_motion_url(url):return url
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,RecursionError):
+        pass
+    return ''
+
+
 def apple_public_bio(artist):
     artist_id = str(artist.get('id') or '')
     if not re.fullmatch(r'\d{1,20}', artist_id):
@@ -184,6 +203,7 @@ def apple_public_bio(artist):
             if not re.fullmatch(profile_url, response.geturl()):
                 return ''
             page = response.read(2_000_000).decode('utf-8', errors='replace')
+        artist['motion']=artist_motion(page,artist_id)
         match = re.search(
             r'<script\b(?=[^>]*\sid=["\']?schema:music-group(?=["\'\s>]))[^>]*>(.*?)</script\s*>',
             page, re.IGNORECASE | re.DOTALL,
@@ -235,6 +255,8 @@ class ArtistRepository:
         params['offset']=offset
         result = sanitize(player.request(method,**params))
         artist = result.get('artist')
-        if source == 'apple-music' and category == 'artist' and artist and not artist['bio']:
-            artist['bio'] = apple_public_bio(artist)
+        if source == 'apple-music' and category == 'artist' and artist:
+            artist.pop('motion',None)
+            bio=apple_public_bio(artist)
+            if not artist['bio']:artist['bio']=bio
         return result

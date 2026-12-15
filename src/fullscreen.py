@@ -18,7 +18,8 @@ from lyrics import LyricsClient, YANDEX_SOURCE, active_line, yandex_recording
 from cover_sources import AppleMotion, apple_page
 from motion_artwork import MotionCover
 from motion_surface import MotionSurface
-from music_library import MusicService, snapshot
+from music_library import MusicService, snapshot, youtube_item
+from listening_queue import track
 from yandex_panel import wave_description,playlist_wave_context
 from listening_library import LibraryView,QueueView,CSS as LIBRARY_CSS
 from quality_badge import QualityBadge,CSS as QUALITY_CSS
@@ -39,7 +40,7 @@ from cover_change import CoverChange
 from cover_pause import CoverPause
 from favorite_button import FavoriteButton,CSS as FAVORITE_CSS
 from mashup_view import MashupView,CSS as MASHUP_CSS
-from header_glass import GlassNavigation,CSS as GLASS_CSS
+from header_glass import GlassNavigation,SearchLensIntro,CSS as GLASS_CSS
 
 
 CSS = b'''
@@ -292,6 +293,47 @@ class FullscreenPlayer:
             b=Gtk.ToggleButton(label=name);b.get_style_context().add_class('stage-tab');b.set_has_tooltip(False)
             b.connect('clicked',lambda _b,k=key:self.show_page(k) if not self.nav_sync else None)
             navigation.pack_start(b,False,False,0);self.page_tabs[key]=b
+        self.track_search=Gtk.Button.new_from_icon_name('system-search-symbolic',Gtk.IconSize.MENU)
+        self.track_search.set_always_show_image(True)
+        self.track_search.get_style_context().add_class('stage-tab')
+        search_name=text('Search tracks','Поиск треков')
+        self.track_search.set_tooltip_text(search_name)
+        self.track_search.get_accessible().set_name(search_name)
+        self.track_search.connect('clicked',self.show_search_lens)
+        self.search_lens=Gtk.Popover.new(self.track_search)
+        self.search_lens.set_position(Gtk.PositionType.BOTTOM)
+        self.search_lens.get_style_context().add_class('ember-search-lens')
+        self.search_bar=Gtk.Box(spacing=6)
+        self.search_input=Gtk.SearchEntry(max_length=200, width_chars=1)
+        self.search_hint=Gtk.Label(label=text("Track, artist or album","Трек, исполнитель или альбом"),xalign=0,margin_start=36,ellipsize=Pango.EllipsizeMode.END)
+        self.search_hint.set_no_show_all(True)
+        self.search_input.connect('changed',self.search_edited)
+        self.search_input.get_accessible().set_name(search_name)
+        self.search_input.connect('activate',self.submit_search)
+        self.search_input.connect('stop-search',lambda *_:self.search_lens.popdown())
+        field=Gtk.Overlay()
+        field.add(self.search_input)
+        field.add_overlay(self.search_hint)
+        field.set_overlay_pass_through(self.search_hint,True)
+        self.search_bar.pack_start(field,True,True,0)
+        go=Gtk.Button(label='→',valign=Gtk.Align.CENTER)
+        go.get_accessible().set_name(text('Search','Найти'))
+        go.connect('clicked',self.submit_search)
+        self.search_bar.pack_end(go,False,False,0)
+        panel=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        panel.pack_start(self.search_bar,False,False,0)
+        self.search_results=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        panel.pack_start(self.search_results,False,False,0)
+        panel.get_style_context().add_class('search-shell')
+        self.search_intro=SearchLensIntro(panel)
+        self.search_lens.add(self.search_intro)
+        self.search_intro.show()
+        panel.show_all()
+        self.search_serial=self.search_delay=0
+        self.search_job=self.search_process=None
+        self.search_matches=[]
+        self.search_lens.connect('unmap',self.stop_search_lens)
+        navigation.pack_start(self.track_search,False,False,0)
         self.glass_navigation=GlassNavigation(navigation)
         self.navigation_row=Gtk.Box()
         self.glass_navigation.set_halign(Gtk.Align.CENTER)
@@ -831,6 +873,171 @@ class FullscreenPlayer:
         self.library_view.sync_tabs()
         self.show_page('library')
 
+    def clear_search_results(self):
+        self.search_serial+=1
+        if self.search_delay:
+            GLib.source_remove(self.search_delay)
+            self.search_delay=0
+        if self.search_job:
+            self.search_job.cancel()
+            self.search_job=None
+        if self.search_process:
+            self.search_process.close()
+            self.search_process=None
+        self.search_matches=[]
+        for child in self.search_results.get_children():
+            child.destroy()
+
+    def stop_search_lens(self, *_):
+        self.clear_search_results()
+        self.search_intro.finish()
+
+    def show_search_lens(self, *_):
+        self.stop_search_lens()
+        width=min(510, max(320, self.window.get_allocated_width()//3))
+        self.search_hint.set_visible(not self.search_input.get_text())
+        self.search_bar.set_size_request(width,-1)
+        self.search_intro.start()
+        self.search_lens.show()
+        self.search_input.grab_focus()
+        self.search_input.select_region(0,-1)
+        self.search_edited(self.search_input, opening=True)
+
+    def search_edited(self, entry, opening=False):
+        if not opening:self.search_intro.invalidate()
+        self.search_hint.set_visible(not entry.get_text())
+        self.clear_search_results()
+        if entry.get_text().strip() and self.search_lens.get_visible():
+            delay=390 if self.search_intro.tick else 260
+            self.search_delay=GLib.timeout_add(delay,self.run_search)
+
+    def submit_search(self, *_):
+        if self.search_matches:
+            self.play_search_result(self.search_matches[0])
+        elif self.search_input.get_text().strip():
+            self.clear_search_results()
+            self.run_search()
+        else:
+            self.search_input.grab_focus()
+
+    def run_search(self):
+        self.search_intro.finish()
+        self.search_delay=0
+        term=self.search_input.get_text().strip()
+        source=self.host.source
+        serial=self.search_serial
+        self.search_source=source
+        notice=Gtk.Label(label=text('Searching…','Ищу треки…'),margin=10)
+        self.search_results.pack_start(notice,False,False,0)
+        notice.show()
+        def deliver(items,error=None):
+            if self.closed or serial!=self.search_serial:return False
+            if source!=self.host.source:
+                self.search_lens.popdown()
+                return False
+            seen=set()
+            limit=min(5,max(2,(self.window.get_allocated_height()-240)//74))
+            for item in items or []:
+                if source=='vk-music':
+                    if item.get('kind')!='song' or term.casefold() not in (item['title']+' '+item.get('artist','')).casefold():continue
+                    key=item['id']
+                else:
+                    if not track(item,source) or item.get('kind')=='episode':continue
+                    key=item['uri']
+                if key in seen:continue
+                seen.add(key)
+                self.search_matches.append(item)
+                if len(seen)>=limit:break
+            if not self.search_matches:
+                notice.set_text(text('Search unavailable. Try again','Поиск недоступен. Попробуй ещё раз') if error else
+                                text('No tracks found','Треки не найдены'))
+                return False
+            notice.destroy()
+            for index,item in enumerate(self.search_matches):
+                self.add_search_result(item,index)
+            return False
+        if source=='vk-music':
+            self.host.vk_catalog.scan_collection(deliver)
+        elif source in ('youtube','soundcloud'):
+            from youtube_search import Search
+            if source=='youtube':
+                self.search_process=Search(lambda items,error:deliver([youtube_item(i) for i in items or []],error))
+            else:
+                from soundcloud import search_command, search_items
+                self.search_process=Search(deliver,command=search_command,items=search_items)
+            self.search_process.start(term)
+        else:
+            # Do not cancel the collection's own pending requests.
+            self.search_job=self.music.browse_pool.submit(self.music.repository.load,source,'search',term)
+            def complete(job):
+                if job.cancelled():return
+                try:
+                    data=job.result()
+                    items=data.get('tracks',data.get('items',[]))
+                except Exception:
+                    GLib.idle_add(deliver,[],True)
+                else:
+                    GLib.idle_add(deliver,items)
+            self.search_job.add_done_callback(complete)
+        return False
+
+    def add_search_result(self,item,index):
+        button=Gtk.Button()
+        button.get_style_context().add_class('lens-track')
+        button.get_accessible().set_name(item['title']+' · '+(item.get('artist') or ''))
+        row=Gtk.Box(spacing=12)
+        art=Gtk.Image()
+        self.artwork.load(art,item.get('image') or '',46,12)
+        row.pack_start(art,False,False,0)
+        names=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2,valign=Gtk.Align.CENTER)
+        for field in ('title','artist'):
+            line=Gtk.Label(label=item.get(field) or '',xalign=0,max_width_chars=1,ellipsize=Pango.EllipsizeMode.END)
+            line.get_style_context().add_class('lens-'+field)
+            names.pack_start(line,False,False,0)
+        row.pack_start(names,True,True,0)
+        row.pack_end(Gtk.Label(label='▶'),False,False,5)
+        button.add(row)
+        button.connect('clicked',lambda *_:self.play_search_result(item))
+        reveal=Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,transition_duration=260)
+        reveal.add(button)
+        self.search_results.pack_start(reveal,False,False,3)
+        reveal.show_all()
+        if not self.window.get_settings().get_property('gtk-enable-animations'):
+            reveal.set_reveal_child(True)
+            return
+        button.set_opacity(0)
+        start=None
+        def float_in(widget,clock):
+            nonlocal start
+            now=clock.get_frame_time()
+            if start is None:start=now+index*40000
+            if now<start:return True
+            widget.set_reveal_child(True)
+            t=min(1.,(now-start)/320000)
+            inset=round(14*(1-t)**3+2*math.sin(math.pi*t)**2)
+            button.set_margin_start(inset)
+            button.set_margin_end(inset)
+            button.set_opacity(t*t*(3-2*t))
+            return t<1
+        reveal.add_tick_callback(float_in)
+
+    def play_search_result(self,item):
+        if self.host.source!=self.search_source:
+            self.search_lens.popdown()
+            return
+        self.search_lens.popdown()
+        if self.search_source=='vk-music':
+            self.library_view.play_vk_row(item)
+        else:
+            self.music.play_now(item)
+
+    def open_track_search(self):
+        self.show_page('library')
+        if self.page=='library':
+            self.library_view.select('search')
+            self.library_view.entry.grab_focus()
+            self.library_view.entry.select_region(0,-1)
+
     def open_podcasts(self):
         self.open_tab('podcasts', self.podcasts.entry)
 
@@ -873,6 +1080,7 @@ class FullscreenPlayer:
 
     def dismiss(self):
         if not self.visible:return
+        self.search_lens.popdown()
         self.album_shelf.close_cue(restore_focus=False)
         self.glass_navigation.finish()
         if getattr(self.host,'settings',None):self.host.settings.dismiss_for(self.window)
@@ -957,6 +1165,7 @@ class FullscreenPlayer:
 
     def close(self):
         if self.closed:return
+        self.stop_search_lens()
         self.hide();self.closed=True
         self.credits.close()
         if self.theme_unsubscribe:self.theme_unsubscribe()
@@ -1013,6 +1222,8 @@ class FullscreenPlayer:
         self.header.set_margin_end(header_inset)
         nav_height=max(1,self.glass_navigation.get_preferred_height()[1]-self.glass_navigation.get_margin_top()-self.glass_navigation.get_margin_bottom())
         inline=width>=1280
+        nav_style=self.track_search.get_parent().get_style_context()
+        (nav_style.add_class if 1280<=width<1500 else nav_style.remove_class)("compact-search-nav")
         self.wordmark.set_size_request(min(360 if inline else 400,max(180,width-2*margin-380)),-1)
         self.edition_label.set_max_width_chars(72)
         self.edition_label.set_size_request(-1,self.edition_label.create_pango_layout('AgЙ\nAgЙ' if inline else 'AgЙ').get_pixel_size()[1])
@@ -1259,6 +1470,9 @@ class FullscreenPlayer:
         if showroom and showroom.get_visible():
             return showroom.handle_key(event)
         key=Gdk.keyval_name(event.keyval)
+        if self.search_lens.get_mapped():
+            if key=='Escape':self.search_lens.popdown();return True
+            return False
         reader=self.podcasts.reader if self.page=='podcasts' else None
         if reader and reader.get_mapped():
             if key=='Escape':reader.popdown();return True
@@ -1279,7 +1493,7 @@ class FullscreenPlayer:
         if key=='Left' and event.state&Gdk.ModifierType.MOD1_MASK and self.page=='artist':self.artist_view.back();return True
         if event.state&Gdk.ModifierType.CONTROL_MASK and key.lower()=='f':
             if self.page=='podcasts':self.podcasts.entry.grab_focus();return True
-            self.show_page('library');self.library_view.select('search');self.library_view.entry.grab_focus();return True
+            self.open_track_search();return True
         if isinstance(self.window.get_focus(),(Gtk.Entry,Gtk.TextView)):return False
         focus=self.window.get_focus()
         local_keys=getattr(focus,'ember_key_handler',None)

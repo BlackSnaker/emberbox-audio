@@ -68,10 +68,11 @@ class FrameQueue:
 
 
 class MotionRun:
-    def __init__(self, executable, url, size, radius, playing, rounded=True):
+    def __init__(self, executable, url, size, radius, playing, rounded=True, *, banner_height=None):
         self.stop_event=threading.Event();self.lock=threading.Lock()
         self.process=None;self.finished=False;self.size=size
-        self.queue=FrameQueue(max(4,min(24,FRAME_MEMORY//(size*size*4))))
+        self.height=banner_height or size
+        self.queue=FrameQueue(max(4,min(24,FRAME_MEMORY//(size*self.height*4))))
         self.queue.set_playing(playing)
         self.thread=threading.Thread(target=self._decode,args=(executable,url,size,radius,rounded),
                                      name='ember-motion-decode',daemon=True)
@@ -82,11 +83,12 @@ class MotionRun:
 
     def _decode(self,executable,url,size,radius,rounded):
         process=None
+        height=self.height
         try:
             if urlsplit(url).path.endswith('.m3u8'):
                 try:
                     with urllib.request.urlopen(url,timeout=6) as response:raw=response.read(256_001)
-                    if len(raw)<=256_000:url=motion_rendition(raw.decode('utf-8'),url,max(640,size))
+                    if len(raw)<=256_000:url=motion_rendition(raw.decode('utf-8'),url,max(640,height))
                 except (OSError,ValueError):pass
             if self.stop_event.is_set():return
             # Local files are used only by isolated fixtures; set_source still
@@ -97,18 +99,30 @@ class MotionRun:
             command=[executable,'-nostdin','-loglevel','error','-threads','2','-filter_threads','1',
                      '-protocol_whitelist','file','-stream_loop','-1','-i',url,
                      '-map','0:v:0','-an','-sn','-dn',
-                     '-vf',f'scale={size}:{size}:force_original_aspect_ratio=decrease,'
-                           f'pad={size}:{size}:(ow-iw)/2:(oh-ih)/2:color=0x20271d,'
+                     '-vf',f'scale={size}:{height}:force_original_aspect_ratio=decrease,'
+                           f'pad={size}:{height}:(ow-iw)/2:(oh-ih)/2:color=0x20271d,'
                            'framerate=fps=60:interp_start=0:interp_end=255:scene=8.2,format=rgba',
                      '-threads','2','-f','rawvideo','pipe:1']
             process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                                      stdin=subprocess.DEVNULL,bufsize=0)
             self.process_changed(process)
             if self.stop_event.is_set():return
-            mask=Image.new('L',(size*2,size*2))
-            ImageDraw.Draw(mask).rounded_rectangle((0,0,size*2-1,size*2-1),radius*2,fill=255)
-            mask=mask.resize((size,size),Image.Resampling.LANCZOS)
-            count=size*size*4;index=0
+            if height!=size:
+                # Feather the sides under the text columns and fade before the track list.
+                from PIL import ImageChops
+                def fade(x):
+                    x=max(0.,min(1.,x))
+                    return round(255*x*x*(3-2*x))
+                sides=Image.new('L',(size,1))
+                sides.putdata([fade(min(x,size-1-x)/(.31*size)) for x in range(size)])
+                bottom=Image.new('L',(1,height))
+                bottom.putdata([fade((height-1-y)/(.32*height)) for y in range(height)])
+                mask=ImageChops.multiply(sides.resize((size,height)),bottom.resize((size,height)))
+            elif rounded:
+                mask=Image.new('L',(size*2,size*2))
+                ImageDraw.Draw(mask).rounded_rectangle((0,0,size*2-1,size*2-1),radius*2,fill=255)
+                mask=mask.resize((size,size),Image.Resampling.LANCZOS)
+            count=size*height*4;index=0
             while not self.stop_event.is_set():
                 data=bytearray()
                 while len(data)<count and not self.stop_event.is_set():
@@ -118,11 +132,11 @@ class MotionRun:
                 if len(data)!=count or self.stop_event.is_set():break
                 raw=bytes(data)
                 if rounded:
-                    image=Image.frombytes('RGBA',(size,size),raw);image.putalpha(mask);raw=image.tobytes()
+                    image=Image.frombytes('RGBA',(size,height),raw);image.putalpha(mask);raw=image.tobytes()
                 # GI marshals bytes directly; passing bytearray here would
                 # iterate millions of Python integers while holding the GIL.
                 pixels=GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(raw),
-                    GdkPixbuf.Colorspace.RGB,True,8,size,size,size*4)
+                    GdkPixbuf.Colorspace.RGB,True,8,size,height,size*4)
                 pixels._motion_rounded=rounded
                 if not self.queue.put(index,pixels):break
                 index+=1

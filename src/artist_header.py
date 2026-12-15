@@ -1,6 +1,9 @@
 """A cover-tinted artist masthead, composed off the GTK thread and cached."""
 from collections import OrderedDict
 import threading
+import shutil
+from motion_artwork import MotionRun
+from cover_sources import is_motion_url
 from functools import lru_cache
 from profile_art import ASSETS
 import numpy as np
@@ -238,9 +241,11 @@ class BannerCache:
 
 
 class ArtistBanner(Gtk.Overlay):
-    def __init__(self,content,uri,cache,height,stage=False):
+    def __init__(self,content,uri,cache,height,stage=False,*,motion_url=None):
         super().__init__()
         self.stage=stage;self.story=None
+        self.motion_url=motion_url if is_motion_url(motion_url) else None
+        self.motion_run=None;self.motion_frame=None;self.motion_tick=0
         self.backdrop=None;self.scene=None
         self.adjustment=None;self.scroll_handler=None
         self.uri=uri;self.cache=cache;self.pixels=None;self.key=None;self.closed=False;self.content=content
@@ -278,15 +283,50 @@ class ArtistBanner(Gtk.Overlay):
         self.connect('map',self.sync_scene)
         self.connect('unmap',lambda *_:self.detach_scene())
 
+    def stop_motion(self):
+        if self.motion_tick:
+            self.remove_tick_callback(self.motion_tick)
+            self.motion_tick=0
+        if self.motion_run:
+            self.motion_run.close()
+            self.motion_run=None
+        self.motion_frame=None
+
     def detach_scene(self):
-        if self.backdrop and self.backdrop.get_pixbuf() is self.scene:
+        if self.backdrop and self.backdrop.get_pixbuf() in (self.scene,self.motion_frame):
             self.backdrop.hide()
             self.backdrop.clear()
+        self.stop_motion()
+
+    def advance_motion(self,*_):
+        run=self.motion_run
+        frame=run.take_frame()
+        if frame is not None:
+            self.motion_frame=frame
+            self.backdrop.set_from_pixbuf(frame)
+        elif run.finished:
+            self.motion_tick=0
+            self.motion_url=None
+            self.stop_motion()
+            self.sync_scene()
+            return False
+        return True
 
     def sync_scene(self,*_):
         if self.closed or not self.get_mapped() or not self.scene:return
-        if self.backdrop.get_pixbuf() is not self.scene:self.backdrop.set_from_pixbuf(self.scene)
         fade=max(0.,1-self.adjustment.get_value()/max(1,self.minimum_height*.75))
+        if self.motion_url and fade and self.get_settings().get_property('gtk-enable-animations'):
+            full,top=self.key[3]
+            width=min(1024,full,(self.key[2]+top+113)*16//9)//32*32
+            if self.motion_run and self.motion_run.size!=width:self.stop_motion()
+            if not self.motion_run and width:
+                executable=shutil.which('ffmpeg')
+                if executable:
+                    self.motion_run=MotionRun(executable,self.motion_url,width,0,True,banner_height=width*9//16)
+                    self.motion_tick=self.add_tick_callback(self.advance_motion)
+        elif self.motion_run:self.stop_motion()
+        frame=self.motion_frame or self.scene
+        if self.backdrop.get_pixbuf() is not frame:self.backdrop.set_from_pixbuf(frame)
         self.backdrop.set_opacity(fade)
         self.backdrop.set_visible(fade>0)
 

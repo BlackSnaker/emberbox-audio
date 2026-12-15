@@ -1,4 +1,5 @@
 """Source identity and prose boundaries for the fullscreen artist journal."""
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,19 @@ from artist_catalog import ArtistRepository,artist_ref,album_ref,plain,sanitize,
 
 
 class Artists(unittest.TestCase):
+    def test_motion_belongs_to_the_requested_artist_header(self):
+        from artist_catalog import artist_motion
+        url='https://mvod.itunes.apple.com/artwork/master.m3u8'
+        header={'wideVideoArtwork':{'dictionary':{'motionArtistWide16x9':{'video':url}}}}
+        descriptor={'kind':'artist','identifiers':{'storeAdamID':'551695'}}
+        record={'intent':{'contentDescriptor':descriptor},'data':{'sections':[{'items':[header]}]}}
+        page='<script id="serialized-server-data">'+json.dumps({'data':[record]})+'</script>'
+        self.assertEqual(artist_motion(page,'551695'),url)
+        self.assertFalse(artist_motion(page,'123'))
+        self.assertFalse(artist_motion(page.replace('mvod.itunes.apple.com','invalid.example'),'551695'))
+        self.assertFalse(artist_motion(page.replace('wideVideoArtwork','videoArtwork'),'551695'))
+        self.assertFalse(artist_motion(page[:90],'551695'))
+
     def test_album_click_captures_source_recording_and_rejects_status_text(self):
         host=SimpleNamespace(source='apple-music',apple_mode='native',length=180000000,
             album=MagicMock(),artist=MagicMock(),apple_web=SimpleNamespace(state={

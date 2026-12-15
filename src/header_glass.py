@@ -11,6 +11,41 @@ from room_snapshot import snapshot
 from cover_pause_paint import bindings,gradient,ease
 
 CSS=b'''
+popover.ember-search-lens { background: transparent; border: 0; box-shadow: none; padding: 0; }
+popover.ember-search-lens .search-shell {
+  border-radius: 34px; padding: 5px 8px; border: 1px solid rgba(255,235,195,.48);
+  background-color: rgba(18,21,22,.95);
+  background-image: linear-gradient(115deg,rgba(251,187,94,.20),transparent 40%,rgba(158,207,220,.12)),
+                    linear-gradient(to bottom,rgba(255,248,230,.18),transparent 32%,transparent 80%,rgba(255,245,225,.09));
+  box-shadow: inset 0 1px 3px rgba(255,244,215,.3), 0 8px 18px rgba(0,0,0,.32);
+}
+popover.ember-search-lens entry {
+  background: transparent; border: none; box-shadow: none; color: #fff3da;
+  font-size: 16px; padding: 8px 9px; min-width: 0; caret-color: #ffcb71;
+}
+popover.ember-search-lens overlay label { color: #d7cebe; font-size: 15px; }
+popover.ember-search-lens entry image { color: #f5cd89; }
+popover.ember-search-lens button {
+  background: linear-gradient(to bottom,#ffe3a2,#d69b44); color: #281906;
+  border-radius: 24px; min-width: 38px; min-height: 38px; padding: 0;
+  border: 1px solid #e8bf7b; font-size: 22px; box-shadow: inset 0 1px #fff3cc;
+}
+popover.ember-search-lens button:hover { background: #ffe4a8; }
+popover.ember-search-lens label { color: #eadcc5; }
+popover.ember-search-lens button.lens-track {
+  padding: 6px 10px; border-radius: 22px; color: #ffda92; font-size: 15px;
+  background: linear-gradient(125deg,rgba(255,235,194,.13),rgba(70,84,89,.09) 60%,rgba(189,224,237,.11));
+  border: 1px solid rgba(255,244,221,.19);
+  box-shadow: inset 0 1px 2px rgba(255,252,239,.23), inset 0 -1px 2px rgba(165,228,255,.09);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+popover.ember-search-lens button.lens-track:hover, popover.ember-search-lens button.lens-track:focus {
+  background-color: rgba(235,174,79,.16); border-color: rgba(255,214,158,.62);
+}
+popover.ember-search-lens button.lens-track label.lens-title { color: #fff3da; font-weight: bold; font-size: 15px; }
+popover.ember-search-lens button.lens-track label.lens-artist { color: #d3c4ac; font-size: 12px; }
+popover.ember-search-lens button:not(.lens-track) label { color: #281906; }
+
 .ember-stage .stage-header-glass .stage-top-nav {
  background-color: rgba(15,22,22,.13);
  background-image: linear-gradient(115deg,rgba(241,190,216,.035),rgba(255,244,219,0) 31%,rgba(175,229,236,.012) 76%,rgba(221,197,245,.035)),
@@ -73,6 +108,7 @@ CSS=b'''
 }
 .ember-stage .stage-header-glass button:disabled { color: #8e8d81; }
 .ember-stage .small-screen .stage-header-glass .stage-top-nav button.stage-tab { padding: 6px 8px; font-size: 10px; }
+.ember-stage .stage-header-glass .stage-top-nav.compact-search-nav button.stage-tab { padding: 6px 4px; font-size: 10px; min-width: 22px; }
 .ember-stage .short-screen .stage-header-glass .stage-top-nav button.stage-tab { min-height: 0; padding: 5px 8px; }
 .ember-stage .stage-header-glass .stage-top-nav.glass-flight button.stage-tab {
  background-color: transparent; background-image: none; border-color: transparent;
@@ -238,4 +274,82 @@ class GlassNavigation(Gtk.Overlay):
         if self.closed:return
         self.closed=True;self.finish()
         self.get_settings().disconnect(self.motion_signal)
+        self.g.g_signal_handler_disconnect(self.ptr,self.handler)
+
+class SearchLensIntro(Gtk.Box):
+    """Animate a single cached panel without reallocating the popover or entry."""
+    def __init__(self, panel):
+        super().__init__()
+        self.add(panel)
+        self.panel=panel
+        self.tick=0
+        self.surface=None
+        self.c,self.g,pointer=bindings()
+        from room_snapshot import bindings as snapshot_bindings
+        self.propagate=snapshot_bindings()[1].gtk_container_propagate_draw
+        self.propagate.argtypes=[C.c_void_p]*3
+        self.propagate.restype=None
+        self.ptr=pointer(self.__gpointer__,None)
+        self.child_ptr=pointer(panel.__gpointer__,None)
+        self.callback=C.CFUNCTYPE(C.c_int,C.c_void_p,C.c_void_p,C.c_void_p)(self.draw_frame)
+        self.handler=self.g.g_signal_connect_data(self.ptr,b'draw',self.callback,None,None,0)
+        self.connect('unmap',self.finish)
+        self.connect('destroy',self.close)
+
+    def start(self):
+        self.finish()
+        if self.get_settings().get_property('gtk-enable-animations'):
+            self.started=None
+            self.phase=0.
+            self.tick=self.add_tick_callback(self.advance)
+
+    def advance(self, widget, clock):
+        if not self.surface:return True
+        now=clock.get_frame_time()
+        if self.started is None:self.started=now
+        self.phase=min(1.,(now-self.started)/350000)
+        if self.phase>=1:
+            self.tick=0
+            self.finish()
+            return False
+        self.queue_draw()
+        return True
+
+    def draw_frame(self, widget, cr, data):
+        if not self.tick:return False
+        w,h=self.get_allocated_width(),self.get_allocated_height()
+        c=self.c
+        if not self.surface:
+            self.surface=c.cairo_image_surface_create(0,w,h)
+            ctx=c.cairo_create(self.surface)
+            try:self.propagate(self.ptr,self.child_ptr,ctx)
+            finally:c.cairo_destroy(ctx)
+        t=self.phase
+        stretch=ease(t/.79)
+        pulse=math.sin(math.pi*t)**2
+        sx=.55+.45*stretch
+        sy=.68+.32*ease(t/.45)-.085*pulse
+        c.cairo_save(cr)
+        c.cairo_translate(cr,w*(1-sx)*.5,h*(1-sy)*.38)
+        c.cairo_scale(cr,sx,sy)
+        c.cairo_set_source_surface(cr,self.surface,0,0)
+        c.cairo_pattern_set_filter(c.cairo_get_source(cr),4)
+        c.cairo_paint_with_alpha(cr,.14+.86*ease(t/.55))
+        c.cairo_restore(cr)
+        return True
+
+    def finish(self,*_):
+        if self.tick:
+            self.remove_tick_callback(self.tick)
+            self.tick=0
+        self.invalidate()
+
+    def invalidate(self):
+        if self.surface:
+            self.c.cairo_surface_destroy(self.surface)
+            self.surface=None
+            self.queue_draw()
+
+    def close(self,*_):
+        self.finish()
         self.g.g_signal_handler_disconnect(self.ptr,self.handler)

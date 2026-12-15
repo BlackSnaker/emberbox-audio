@@ -2,73 +2,35 @@
   <img src="assets/icon.svg" width="72" alt="Emberbox Audio icon">
   <h1>Emberbox Audio</h1>
   <p><strong>Your music, a little warmer.</strong></p>
-  <p>Linux · GTK 3 · PipeWire · MIT · 1.0</p>
+  <p>Linux · GTK 3 · PipeWire · MIT · 2.0</p>
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-## In development · December 14, 2026 · From the shelf to the airwaves
+## Ember 2.0 · When the covers come alive
 
-Pick a record by its spine. The sleeve turns towards you, settles on the stand and reveals a sliver of vinyl. When you’re ready for a change of voice, take a look at the new Podcasts tab.
+David Bowie looks into the camera from behind a clapperboard. Five seconds later, Mötley Crüe take over the frame. Welcome to artist pages in Ember 2.0.
 
-[![Ember’s listening room with Quiet Hours on the stand above a backlit record shelf](docs/media/preview/vinyl-en.png)](docs/media/preview/vinyl-en.png)
+[![David Bowie · Ember 2.0](docs/media/2.0.0/bowie.webp)](docs/media/2.0.0/live-covers.mp4)
 
-**A little more light on the sleeve.** Click the artwork to inspect the jacket or play the album from start to finish. The glass panel on the right lets you browse physical editions and add a record to your wishlist.
+[**▶ Watch the screen recording · 10 seconds · silent**](docs/media/2.0.0/live-covers.mp4)
 
-[![Two featured shows, latest episodes and listening progress in Ember](docs/media/preview/podcasts-en.png)](docs/media/preview/podcasts-en.png)
+**Live artwork in Apple Music.** Open an artist page and, where available, a wide video plays behind the glass. The video is silent, so your music keeps playing. Leave the page and the video stops. Artists without a video keep their portrait.
 
-**What sounds good today?** Click a cover to browse the show or hit ▶ to start an episode. See something else you like? Tap **+** beside a new episode to put it aside for later.
+**From a song to a record.** Listen shows the next three tracks beside the cover. Click the artist’s name for popular songs and albums. Open a record, unfold the liner notes and play it all the way through.
 
-**Pick up where you left off.** Resume up to three unfinished Apple Podcasts episodes. The Listen screen now shows the podcast artwork and upcoming episodes. Listening progress and the Later list stay with you until you close the app.
+**Got a song in mind?** Use the magnifier next to Karaoke. Type a title or artist and tracks appear below the search field with their covers. Click one to play it right there.
 
-*Available on the [development branch](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x). Screenshots use Ember’s demo collection.*
+| ![Ember Room](docs/media/preview/vinyl-en.png) | ![Ember Podcasts](docs/media/preview/podcasts-en.png) |
+|:---:|:---:|
+| Room | Podcasts |
 
-## In development · December 14, 2026 · What plays next?
+**Vinyl under lamplight.** Pick a spine in the Room. The sleeve turns to face you on its stand. Inspect the artwork or play the whole record.
 
-There’s a minute left in the song and you already know what you want to hear next. Now you can peek at the queue and play your pick with a single click, right from the Listen screen.
+**Back on air.** Find recent episodes in Podcasts and pick up three unfinished episodes in Apple Podcasts. Switching from music to a podcast now clears the previous album cover.
 
-[![Ember’s new Listen screen with Afterglow artwork and the next three songs](docs/media/preview/listen-en.png)](docs/media/preview/listen-en.png)
+**Small touches.** Picks and theme previews have new artwork. The glass bubble stretches gently between tabs and the nine amber lights move more smoothly.
 
-**Light in time with the music.** In the Classic theme, the colours of the cover spill softly into the background. A glint along the top edge responds to the music, echoing the nine amber lights on the console below.
-
-**Three songs under glass.** On a large screen, the next three songs appear beside the artwork, complete with covers and running times. Smaller windows show fewer songs and keep **Full queue** within reach. Want to sing along? Open **Lyrics** just below the album name.
-
-*Available on `develop/0.x`. The screenshot shows a demo queue from Ember Sessions.*
-
-## In development · December 14, 2026 · Behind the cover
-
-On the cover of *Afterglow*, the sun slips behind a mountain ridge. Open the album in Ember and that amber light spills across the header.
-
-[![Afterglow in Ember with larger artwork and a glass panel for liner notes](docs/media/preview/album-room-en.png)](docs/media/preview/album-room-en.png)
-
-**Take a closer look.** On a Full HD display, each side of the cover has grown from 264 to 367 pixels. The artwork stays in full view, with its colours carrying across the page behind the title.
-
-**Open the booklet.** When liner notes are available, the first three lines appear under glass beside the album title. Choose **Read more** for the full story and an optional Russian translation. On small screens, **About this album** keeps the notes one click away and leaves room for the music.
-
-*Available on `develop/0.x`. The screenshot shows a demo album by Emberbox Sessions.*
-
-## In development · December 14, 2026 · Inside the artist room
-
-Sometimes it starts with one song. You put on *Wicked Games*, open The Weeknd’s page, and find yourself picking an album to play from start to finish.
-
-[![Ember’s artist room featuring The Weeknd](docs/media/preview/artist-room.png)](docs/media/preview/artist-room.png)
-
-**Each artist sets the mood.** A portrait takes centre stage, its colours spilling into the background. On the right, a warm glint catches the edge of a glass panel holding the opening lines of the artist’s story. Choose **Read more** for the full biography.
-
-**From a song to an album.** Popular tracks sit on the left, album covers on the right. Queue a song with one click or open a full release. Further down, shorter sections share a row so singles and collaborations are easier to spot.
-
-*Preview build with sample data. Available on `develop/0.x`.*
-
-## In development · December 14, 2026 · Music at sunset
-
-Open Picks and watch the light shift over the water. Your daily mix is waiting behind **For you**. Right next to it, you can build your own playlist from a track list or a few words about your mood.
-
-[![The new Picks view in Ember with sample playlists](docs/media/preview/picks.png)](docs/media/preview/picks.png)
-
-**Remember the cover?** Browse six playlists across on a wide screen. If you remember the title instead, switch to a list. Your playlists stay in the same order.
-
-**Choose your light.** New artwork previews all eight themes in Settings, from moonlit pines in Nocturne to the warm table lamp in Velvet Jazz. The nine amber lights respond more smoothly to music, and the glass bubble gently stretches as you switch tabs.
-
-These changes are being tested on `develop/0.x`. [Stable release 1.0.6](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v1.0.6)
+[**Get Ember 2.0 for Linux →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.0.0)
 
 <a id="ember-1-0-6"></a>
 

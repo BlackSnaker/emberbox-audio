@@ -227,6 +227,28 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
     try:
         stage.open();f.wait_transition(stage)
         assert not calls,'The default cover must not start collection requests'
+        # A late reply must not replace the new query or navigate away.
+        with patch.object(service,'play_now') as quick_play:
+            stage.track_search.clicked()
+            block[0]=True
+            stage.search_input.set_text('Afterglow')
+            wait(entered.is_set)
+            stage.search_input.set_text('Night Drive')
+            block[0]=False
+            release.set()
+            wait(lambda:len(stage.search_matches)==4)
+            assert calls[-1][2]=='Night Drive' and stage.page=='playing'
+            stage.search_results.get_children()[2].get_child().clicked()
+            wait(lambda:not stage.search_lens.get_mapped())
+            quick_play.assert_called_once_with(tracks[2])
+            assert stage.page=='playing'
+            stage.track_search.clicked()
+            stage.search_input.set_text('Cancelled')
+            stage.search_lens.popdown()
+            wait(lambda:not stage.search_lens.get_mapped())
+            assert not stage.search_matches
+            stage.search_input.set_text('')
+            entered.clear();release.clear()
         failure.add('home')
         stage.page_tabs['library'].clicked();view=stage.library_view
         wait(lambda:view.active and not view.busy)

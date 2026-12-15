@@ -2,6 +2,20 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## 2.0.0 — 2026-12-15 · When the covers come alive
+
+**Live artwork in Apple Music.** Open an artist page and, where available, a wide video plays behind the glass. Your music keeps the soundtrack. Leave the page and the video stops. Artists without a video keep their portrait.
+
+**From a song to a record.** Listen shows the next three tracks beside the cover. Click the artist’s name for popular songs and albums. Open a record, unfold the liner notes and play it all the way through.
+
+**Got a song in mind?** Use the magnifier next to Karaoke. Type a title or artist and tracks appear below the search field with their covers. Click one to play it right there.
+
+**Vinyl under lamplight.** Pick a spine in the Room. The sleeve turns to face you on its stand. Inspect the artwork or play the whole record.
+
+**Back on air.** Find recent episodes in Podcasts and pick up three unfinished episodes in Apple Podcasts. Switching from music to a podcast now clears the previous album cover.
+
+**Small touches.** Picks and theme previews have new artwork. The glass bubble stretches gently between tabs and the nine amber lights move more smoothly.
+
 ## 1.0.6 — 2026-12-13 · What shall we play?
 
 - **DJ follows corrections.** Ask for a genre, artist, recording or saved playlist. Clarify what you meant without repeating the name. Saved playlists keep their sequence and repeated tracks.
