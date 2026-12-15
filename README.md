@@ -6,6 +6,30 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## In development · Light behind the helmets and video on the air
+
+![Parallax on the Daft Punk artist page in Ember](docs/media/preview/daft-punk.gif)
+
+[▶ Full Daft Punk page · 9 seconds · silent](docs/media/preview/daft-punk.mp4)
+
+**Watch the light behind Daft Punk’s helmets.** It drifts from side to side as the camera eases in and out. The portrait stays still. That’s how Ember brings a photo to life when an artist has no video cover. An artist’s own motion artwork still takes precedence.
+
+*Recorded in Ember. In the app, the animation follows the display clock. Our Full HD test page ran at 60 frames per second.*
+
+### Video podcasts · From the studio to Ember
+
+![This Week in Tech playing alongside the episode list in Ember](docs/media/preview/video-podcast.png)
+
+When the host holds something up to the camera, go full screen. Want to browse your collection during the conversation? Switch to the mini player. When you step away from the screen, choose **Audio only** to keep listening from the same spot.
+
+Search the episode list right beside the player. To try it, open **Podcasts → Apple Podcasts**, select English and look for **This Week in Tech (Video)**.
+
+The built-in player works when the publisher includes a direct video link in the RSS feed. Spotify episodes currently open in Spotify.
+
+[Explore the development branch →](https://github.com/BlackSnaker/emberbox-audio/tree/develop/0.x)
+
+---
+
 ## Ember 2.0 · When the covers come alive
 
 David Bowie looks into the camera from behind a clapperboard. Five seconds later, Mötley Crüe take over the frame. Welcome to artist pages in Ember 2.0.
