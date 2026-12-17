@@ -2,6 +2,10 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## [2.1.0-rc.4](docs/releases/2.1.0-rc.4.md) · 2026-12-17
+
+Resizing the playlist header now preserves the track list and its rows.
+
 ## [2.1.0-rc.3](docs/releases/2.1.0-rc.3.md) · 2026-12-17
 
 Cover-tinted playlist headers, animated artist selection, artist page preloading and a collapsible biography.

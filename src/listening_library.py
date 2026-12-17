@@ -695,6 +695,16 @@ class LibraryView(Gtk.Box):
         card.add(layer)
         return card
 
+    def load_heading_cover(self):
+        wide=self.playlist_layout()
+        size=(96 if self.dense else 144) if wide else (48 if self.dense else 68)
+        if wide:self.playlist_color()
+        def loaded(pixels):
+            fit_art(self.hero_image,size,pixels)
+            if wide:self.playlist_color(pixels)
+        self.artwork.load(self.hero_image,self.selected.get('image',''),size,round(size*.12),
+                          on_loaded=loaded,high_quality=wide)
+
     def playlist_color(self,pixels=None):
         # Sample a tiny copy once per cover. Keep the centre dark for the title.
         rgb=(225,148,86)
@@ -749,7 +759,7 @@ class LibraryView(Gtk.Box):
         if not wide:
             self.context.reorder_child(self.add_all_button,-1)
             self.context.reorder_child(self.play_all_button,-1)
-        if wide:names.set_valign(Gtk.Align.CENTER)
+        if self.selected:names.set_valign(Gtk.Align.CENTER if wide else Gtk.Align.FILL)
         for line in (self.title,self.subtitle):
             line.set_ellipsize(Pango.EllipsizeMode.END if wide else Pango.EllipsizeMode.NONE)
             line.set_lines(1 if wide else -1)
@@ -938,14 +948,7 @@ class LibraryView(Gtk.Box):
         vk=self.source=='vk-music'
         clear(self.content);self.song_buttons=[];self.album_buttons=[];self.track_table=None;self.playback_key=None
         if self.selected:
-            wide=self.playlist_layout()
-            size=(96 if self.dense else 144) if wide else (48 if self.dense else 68)
-            if wide:self.playlist_color()
-            def loaded(pixels):
-                fit_art(self.hero_image,size,pixels)
-                if wide:self.playlist_color(pixels)
-            self.artwork.load(self.hero_image,self.selected.get('image',''),size,round(size*.12),
-                              on_loaded=loaded,high_quality=wide)
+            self.load_heading_cover()
             self.hero_image.show()
             self.title.set_text(self.selected['title'])
             seconds=sum(int(v.get('duration_ms') or 0) for v in self.songs())//1000
@@ -1054,11 +1057,14 @@ class LibraryView(Gtk.Box):
             context=self.get_style_context()
             context.add_class('library-dense') if dense else context.remove_class('library-dense')
             self.set_spacing(7 if dense else 13);self.context.set_spacing(5 if dense else 9)
-            if not was_wide and not self.playlist_layout():self.layout_playlist()
             self.source_badge.set_visible(not dense)
-            fit_art(self.hero_image,48 if dense else 68)
+        # Only the masthead changes at these breakpoints. Keep the live rows,
+        # their focus and the scroll adjustment intact.
+        if changed_density or was_wide!=self.playlist_layout() or sleeves_changed:
+            self.layout_playlist()
+            if self.selected and (changed_density or was_wide!=self.playlist_layout()):
+                self.load_heading_cover()
         if self.active and not self.editor and (
-                (sleeves_changed or was_wide!=self.playlist_layout() or (changed_density and was_wide)) or
                 ((changed_density or changed_feature_width) and self.daily_mix_button) or
                 (self.album_buttons and self.rendered_card_size!=self.card_size)):
             self.render()

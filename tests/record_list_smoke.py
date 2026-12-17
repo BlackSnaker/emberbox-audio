@@ -129,6 +129,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         for width,height in ((1920,1080),(1280,720),(1024,600)):
             stage.window.unfullscreen();stage.window.resize(width,height);settle(.3)
             assert stage.window.get_size()==(width,height),'A long title widened the window'
+            assert view.track_table is table and tuple(table.rows)==old_rows, "Resizing rebuilt the playlist"
             row=table.rows[0]
             assert row.album.get_visible()==(view.list_width>=1120)
             for widget in (row.play_button,row.artist_button,row.duration,row.action_buttons[0],view.entry):
