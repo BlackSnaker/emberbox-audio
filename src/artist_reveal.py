@@ -90,7 +90,7 @@ def pixbuf(frame):
 
 
 class ArtistReveal(Gtk.Overlay):
-    DURATION=1.05
+    DURATION=.52
 
     def __init__(self,live,completed):
         super().__init__();self.live=live;self.completed=completed
@@ -143,7 +143,9 @@ class ArtistReveal(Gtk.Overlay):
         self.live.set_no_show_all(True);self.live.hide()
         return True
 
-    def begin(self,banner):
+    def begin(self,banner,quick=False):
+        self.quick=quick
+        self.measured=False
         self.banner=banner;self.wait_started=GLib.get_monotonic_time()
         # Measure once while hidden. This also starts the off-thread photo job.
         self.live.show();self.live.get_preferred_size();self.live.size_allocate(self.allocation());self.live.hide()
@@ -152,10 +154,25 @@ class ArtistReveal(Gtk.Overlay):
     def ready(self):
         if self.closed or not self.preparing:return False
         elapsed=(GLib.get_monotonic_time()-self.wait_started)/1e6
-        if elapsed<.048:return True
-        if self.banner.uri and not self.banner.atmosphere and elapsed<.65:return True
+        if elapsed<(.016 if self.quick else .048):return True
+        # Finalize the width before waiting for a full-size portrait.
+        if not self.measured:
+            self.measured=True
+            self.live.show()
+            self.live.get_preferred_size()
+            self.live.size_allocate(self.allocation())
+            self.live.hide()
+        missing=not self.banner.atmosphere or not self.banner.background.get_pixbuf()
+        if self.banner.uri and missing and elapsed<(.075 if self.quick else .65):return True
         if not self.get_settings().get_property('gtk-enable-animations'):
             self.finish(notify=True);return False
+        # If the artwork is still decoding, dissolve the previous frame
+        # over live content so the portrait can appear as soon as it arrives.
+        if self.quick and (not self.driver or missing):
+            self.live.show()
+            self.wait=0;self.preparing=False;self.active=True;self.started=None
+            self.tick=self.add_tick_callback(self.dissolve)
+            return False
         self.live.show();allocation=self.allocation()
         try:
             self.live.get_preferred_size();self.live.size_allocate(allocation)
@@ -167,9 +184,12 @@ class ArtistReveal(Gtk.Overlay):
             # Wait for its replacement job rather than stretching that older
             # portrait texture to the new viewport on the very first entrance.
             current=not self.pixels or (self.pixels.get_width(),self.pixels.get_height())==self.hero[2:]
-            if (not current or banner.height_idle) and elapsed<.85:
+            if (not current or banner.height_idle) and elapsed<(.12 if self.quick else .85):
                 self.live.hide();return True
-            if not current:self.pixels=None
+            if not current:
+                self.wait=0;self.preparing=False;self.active=True;self.started=None
+                self.tick=self.add_tick_callback(self.dissolve)
+                return False
             self.ambient=banner.atmosphere or (1,1,bytes((27,34,27,255)))
             if self.ambient[:2]!=self.hero[2:]:self.ambient=(1,1,bytes((27,34,27,255)))
             if banner.pixels:
@@ -194,10 +214,19 @@ class ArtistReveal(Gtk.Overlay):
         if self.driver:self.area.queue_render()
         return False
 
+    def dissolve(self,_widget,clock):
+        now=clock.get_frame_time()
+        if self.started is None:self.started=now
+        t=min(1.,(now-self.started)/280000)
+        if t>=1 or not self.get_settings().get_property('gtk-enable-animations'):
+            self.tick=0;self.finish(notify=True);return False
+        self.hold.set_opacity((1-t)**3*(1+3*t))
+        return True
+
     def advance(self,_widget,clock):
         now=clock.get_frame_time()
         if self.started is None:self.started=now
-        self.progress=min(1.,max(0.,(now-self.started)/1e6/(self.DURATION if self.driver else .32)))
+        self.progress=min(1.,max(0.,(now-self.started)/1e6/((.38 if self.quick else self.DURATION) if self.driver else .26)))
         if not self.get_settings().get_property('gtk-enable-animations') or self.progress>=1.:
             self.tick=0;self.finish(notify=True);return False
         if self.driver:

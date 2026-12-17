@@ -6,6 +6,22 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
+## Ember 2.1 RC 3 · After Sunset
+
+![Ember · After Sunset](docs/media/preview/after-sunset.png)
+
+**Eight tracks, 26 minutes, one ride home.** Open After Sunset and the cool moonlight from its cover spills across the glass. A vinyl record peeks out from behind the sleeves. That’s our demo playlist in Ember 2.1 RC 3.
+
+**Every playlist has its own light.** Ember picks a tint from the cover. On wider screens, up to three distinct sleeves from the playlist fan out alongside it. Play the set, queue it or tune your EmberFlow transitions right below the title.
+
+**Whose voice caught your ear?** Click the names on a collaboration and watch the portraits appear one by one. Hover over a portrait and Ember starts loading the artist page while you decide.
+
+**A story in glass.** Click “About the artist” to unfold the biography. Close it with × to bring the portrait back into focus. Your tracks and albums stay in place.
+
+[**Get the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.3)
+
+---
+
 ## Ember 2.1 RC 2 · Daft Punk in neon
 
 ![Daft Punk on YouTube in Ember](docs/media/preview/youtube-daft-punk.png)

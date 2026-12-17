@@ -1,6 +1,6 @@
 """Fullscreen collection and queue pages, rendered from typed music metadata."""
 from datetime import datetime
-from profile_art import ProfileLightArt
+from profile_art import ProfileArt,ProfileLightArt
 from gi.repository import Gdk,GLib,Gtk,Pango,GdkPixbuf
 from source_picker import text
 from discovery_panel import clear
@@ -97,6 +97,32 @@ CSS=b'''
 .library-dense .record-list row.record-row { padding-top: 6px; padding-bottom: 6px; }
 '''
 CSS+=RECORD_CSS+FLOW_CSS+SHELF_CSS
+CSS+=b'''
+.ember-stage .playlist-banner {
+ padding: 14px 20px; border-radius: 25px; border: 1px solid rgba(255,235,201,.24);
+ border-top-color: rgba(255,242,219,.45); background-color: rgba(12,15,19,.78);
+ box-shadow: inset 0 2px 6px rgba(255,246,209,.10), inset 0 -3px 8px rgba(161,208,240,.06);
+}
+.ember-stage .playlist-banner .stage-library-title { font-size: 40px; letter-spacing: -1px; }
+.ember-stage .playlist-banner .stage-library-note { font-size: 14px; color: #ded6c9; }
+.ember-stage .playlist-banner button.stage-quiet, .ember-stage .playlist-page button.record-action {
+ border-radius: 24px; border: 1px solid rgba(235,240,240,.17);
+ background-image: linear-gradient(155deg,rgba(248,250,255,.09),rgba(17,21,24,.25));
+ box-shadow: inset 0 1px 2px rgba(255,250,235,.10);
+}
+.ember-stage .playlist-banner button.stage-quiet:hover, .ember-stage .playlist-page button.record-action:hover {
+ border-color: rgba(255,227,183,.55); background-color: rgba(255,236,205,.1);
+}
+.ember-stage .playlist-page .record-panel { background-color: rgba(10,14,18,.38); border-color: rgba(247,238,218,.12); }
+.ember-stage .playlist-page .record-list row.record-row { padding-top: 5px; padding-bottom: 5px; }
+.ember-stage .playlist-page .record-heading { color: #c9b796; letter-spacing: 1.6px; }
+.ember-stage .playlist-page .record-list row.record-row:hover {
+ background-color: rgba(245,226,194,.08); border-color: rgba(255,247,226,.13);
+}
+.ember-stage .library-dense .playlist-banner { padding: 7px 12px; }
+.ember-stage .library-dense .playlist-banner .stage-library-title { font-size: 24px; }
+.ember-stage .library-dense .playlist-banner .stage-library-note { font-size: 12px; }
+'''
 
 
 def label(value,style,width=0):
@@ -151,6 +177,29 @@ def fit_art(image,size,pixels=None):
     if original and (image.get_pixbuf() is not original or original.get_width()!=size):
         image.set_from_pixbuf(original.scale_simple(size,size,GdkPixbuf.InterpType.BILINEAR))
     image.set_size_request(size,size)
+
+
+class PlaylistSleeves(ProfileArt):
+    """Reuse the profile's vinyl illustration on the transparent playlist header."""
+    def allocated(self,_widget,allocation):
+        # No background raster needed here.
+        pass
+
+    def paint(self,cr):
+        self.paint_sleeves(cr,self.get_allocated_width()*.9,self.get_allocated_height())
+
+    def populate(self,artwork,items):
+        urls=list(dict.fromkeys(item['image'] for item in items if item.get('image')))[:3]
+        if urls==getattr(self,'urls',None):return
+        for image in getattr(self,'images',[]):image.destroy()
+        self.urls=urls
+        self.images=[]
+        self.covers=[None]*3
+        self.queue_draw()
+        for index,url in enumerate(urls):
+            image=Gtk.Image()
+            self.images.append(image)
+            artwork.load(image,url,144,2,on_loaded=lambda pixels,i=index:self.set_cover(i,pixels))
 
 
 def queue_greeting():
@@ -294,11 +343,17 @@ class LibraryView(Gtk.Box):
         self.editor=None;self.card_size=160;self.request=0;self.song_buttons=[];self.album_buttons=[]
         self.track_table=None;self.playback_key=None;self.list_width=1000;self.dense=False
         hero=self.hero=Gtk.Box(spacing=24);names=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=5)
+        self.playlist_light=Gtk.CssProvider()
+        hero.get_style_context().add_provider(self.playlist_light,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION+1)
         self.hero_image=Gtk.Image();self.hero_image.set_no_show_all(True);hero.pack_start(self.hero_image,False,False,0)
         self.title=label(text('A little more discovery.','Ещё немного открытий.'),'stage-library-title',35)
         self.subtitle=label('','stage-library-note',65)
         names.pack_start(self.title,False,False,0);names.pack_start(self.subtitle,False,False,0)
         hero.pack_start(names,True,True,0)
+        self.sleeves=PlaylistSleeves()
+        self.sleeves.set_no_show_all(True)
+        self.sleeves.set_hexpand(False)
+        hero.pack_end(self.sleeves,False,False,0)
         self.entry=Gtk.SearchEntry();self.entry.set_width_chars(34);self.entry.set_max_length(200)
         self.entry.get_style_context().add_class('stage-search');self.entry.set_valign(Gtk.Align.CENTER)
         self.entry.set_placeholder_text(text('Song, artist or album','Трек, исполнитель, альбом'))
@@ -640,6 +695,65 @@ class LibraryView(Gtk.Box):
         card.add(layer)
         return card
 
+    def playlist_color(self,pixels=None):
+        # Sample a tiny copy once per cover. Keep the centre dark for the title.
+        rgb=(225,148,86)
+        if pixels:
+            mini=pixels.scale_simple(5,5,GdkPixbuf.InterpType.BILINEAR)
+            data=mini.get_pixels()
+            colors=[data[i:i+3] for y in range(5) for x in range(5)
+                    for i in [y*mini.get_rowstride()+x*mini.get_n_channels()]]
+            color=max(colors,key=lambda c:max(c)-min(c)+max(c)*.25)
+            if max(color)-min(color)>15:
+                rgb=tuple(round(235*v/max(color)) for v in color)
+        tint=','.join(map(str,rgb))
+        self.playlist_light.load_from_data(f"""
+        .playlist-banner {{ background-image:
+          radial-gradient(ellipse at 6% 20%,rgba({tint},.44),transparent 42%),
+          radial-gradient(ellipse at 96% 120%,rgba({tint},.32),transparent 44%),
+          linear-gradient(155deg,rgba(255,249,230,.055),transparent 58%,rgba(180,218,250,.08)); }}
+        """.encode())
+
+    def playlist_layout(self):
+        return self.is_playlist() and self.list_width>=1050 and self.source!='vk-music'
+
+    def layout_playlist(self):
+        wide=self.playlist_layout()
+        names=self.title.get_parent()
+        for widget,style in ((self.hero,'playlist-banner'),(self,'playlist-page')):
+            ctx=widget.get_style_context()
+            if wide:ctx.add_class(style)
+            else:ctx.remove_class(style)
+        illustrate=wide and self.list_width>=1350
+        self.sleeves.set_visible(illustrate)
+        if illustrate:
+            self.sleeves.set_size_request(310 if self.dense else 465,-1)
+            self.sleeves.populate(self.artwork,self.items)
+        parent=names if wide else self.filters if self.dense else self
+        if self.context.get_parent()!=parent:
+            self.context.get_parent().remove(self.context)
+            if parent is self.filters:parent.pack_end(self.context,False,False,4)
+            else:
+                parent.pack_start(self.context,False,False,0)
+                parent.reorder_child(self.context,2)
+        search=self.filters if wide else self.hero
+        if self.entry.get_parent()!=search:
+            self.entry.get_parent().remove(self.entry)
+            search.pack_end(self.entry,False,False,0)
+        if self.filters.get_parent()==self:self.reorder_child(self.filters,0 if wide else 1)
+        self.context.set_halign(Gtk.Align.START if wide else Gtk.Align.FILL)
+        self.context.set_margin_top(5 if wide and not self.dense else 0)
+        for i,b in enumerate((self.play_all_button,self.add_all_button)):
+            self.context.set_child_packing(b,False,False,0,Gtk.PackType.START if wide else Gtk.PackType.END)
+            if wide:self.context.reorder_child(b,i)
+        if not wide:
+            self.context.reorder_child(self.add_all_button,-1)
+            self.context.reorder_child(self.play_all_button,-1)
+        if wide:names.set_valign(Gtk.Align.CENTER)
+        for line in (self.title,self.subtitle):
+            line.set_ellipsize(Pango.EllipsizeMode.END if wide else Pango.EllipsizeMode.NONE)
+            line.set_lines(1 if wide else -1)
+
     def layout_heading(self,picks):
         inline=picks and self.list_width>=1100
         self.title.get_parent().set_valign(Gtk.Align.CENTER if inline else Gtk.Align.FILL)
@@ -816,6 +930,7 @@ class LibraryView(Gtk.Box):
         self.hero.show();self.filters.show()
         picks=self.open_daily_mix and self.category=='home' and not self.selected and self.source not in ('vk-music','local')
         self.layout_heading(picks)
+        self.layout_playlist()
         if self.smart_import_button:
             self.smart_import_button.set_visible(self.import_available() and not self.selected and not picks)
         if self.category=='favorites':self.render_favorites();return
@@ -823,8 +938,15 @@ class LibraryView(Gtk.Box):
         vk=self.source=='vk-music'
         clear(self.content);self.song_buttons=[];self.album_buttons=[];self.track_table=None;self.playback_key=None
         if self.selected:
-            self.artwork.load(self.hero_image,self.selected.get('image',''),68,10,
-                              on_loaded=lambda pixels:fit_art(self.hero_image,48 if self.dense else 68,pixels));self.hero_image.show()
+            wide=self.playlist_layout()
+            size=(96 if self.dense else 144) if wide else (48 if self.dense else 68)
+            if wide:self.playlist_color()
+            def loaded(pixels):
+                fit_art(self.hero_image,size,pixels)
+                if wide:self.playlist_color(pixels)
+            self.artwork.load(self.hero_image,self.selected.get('image',''),size,round(size*.12),
+                              on_loaded=loaded,high_quality=wide)
+            self.hero_image.show()
             self.title.set_text(self.selected['title'])
             seconds=sum(int(v.get('duration_ms') or 0) for v in self.songs())//1000
             hours,minutes=divmod(seconds//60,60)
@@ -918,6 +1040,8 @@ class LibraryView(Gtk.Box):
         self.track_table.set_state(state if self.service.host.source==self.source else {},pending)
 
     def resize(self,width,height=1080):
+        was_wide=self.playlist_layout()
+        sleeves_changed=was_wide and (width>=1350)!=(self.list_width>=1350)
         changed_feature_width=any((width>=n)!=(self.list_width>=n) for n in (690,1050,1100))
         feature_height=138 if height<740 else max(158,min(222,height-780))
         changed_feature_width |= feature_height!=self.feature_height
@@ -930,12 +1054,11 @@ class LibraryView(Gtk.Box):
             context=self.get_style_context()
             context.add_class('library-dense') if dense else context.remove_class('library-dense')
             self.set_spacing(7 if dense else 13);self.context.set_spacing(5 if dense else 9)
-            self.context.get_parent().remove(self.context)
-            if dense:self.filters.pack_end(self.context,False,False,4)
-            else:self.pack_start(self.context,False,False,0);self.reorder_child(self.context,2)
+            if not was_wide and not self.playlist_layout():self.layout_playlist()
             self.source_badge.set_visible(not dense)
             fit_art(self.hero_image,48 if dense else 68)
         if self.active and not self.editor and (
+                (sleeves_changed or was_wide!=self.playlist_layout() or (changed_density and was_wide)) or
                 ((changed_density or changed_feature_width) and self.daily_mix_button) or
                 (self.album_buttons and self.rendered_card_size!=self.card_size)):
             self.render()

@@ -508,7 +508,7 @@ class ArtistBanner(Gtk.Overlay):
             top=round(pos[1]+self.adjustment.get_value()) if pos else 150
             viewport=(full,max(0,min(300,top)))
         layered=bool(self.pixels and not self.motion_url and getattr(self.backdrop,'artist_field',None))
-        key=(self.uri if self.pixels else None,width,height,viewport,layered)
+        key=((self.uri,self.pixels[1]) if self.pixels else None,width,height,viewport,layered)
         if key==self.key:return
         self.key=key;cached=self.cache.get(key)
         if cached:self.apply(key,cached);return

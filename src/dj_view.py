@@ -223,7 +223,11 @@ class BubbleEntrance:
     duration=.78
     stagger=.106
 
-    def __init__(self,box):
+    def __init__(self,box,*,portraits=False):
+        self.portraits=portraits
+        if portraits:
+            self.duration=.52
+            self.stagger=.048
         self.box=box
         self.tick=self.handler=0
         self.draw_callback=None
@@ -244,7 +248,7 @@ class BubbleEntrance:
         c.cairo_surface_set_device_scale.restype=None
         self.delays={row:min(i,5)*self.stagger for i,row in enumerate(rows)}
         self.start_time=None
-        self.elapsed=0.
+        self.elapsed=-1. if self.portraits else 0.
         self.draw_callback=C.CFUNCTYPE(C.c_int,p,p,p)(self.draw)
         self.handler=signals.g_signal_connect_data(pointer(self.box.__gpointer__,None),
                                                   b'draw',self.draw_callback,None,None,0)
@@ -273,6 +277,12 @@ class BubbleEntrance:
 
     def advance(self,widget,clock):
         now=clock.get_frame_time()/1e6
+        # Allocate the grid and rasterize visible portraits before starting
+        # the timed part. A slow first layout must not skip the first frames.
+        if self.portraits and self.elapsed<0:
+            self.elapsed=0.
+            widget.queue_draw()
+            return True
         if self.start_time is None:self.start_time=now
         self.elapsed=now-self.start_time
         if not self.motion() or self.elapsed>=self.duration+max(self.delays.values()):
@@ -289,8 +299,11 @@ class BubbleEntrance:
         # Render the GTK text and artwork at native density once per entrance.
         # A late thumbnail or a new current track invalidates just its row.
         scale=row.get_scale_factor()
-        key=(w,h,scale,row.thumbnail.get_pixbuf(),row.equalizer.get_visible(),
-             row.get_style_context().has_class('dj-current'))
+        if self.portraits:
+            key=(w,h,scale,row.portrait.get_pixbuf() if row.portrait else None,row.get_state_flags())
+        else:
+            key=(w,h,scale,row.thumbnail.get_pixbuf(),row.equalizer.get_visible(),
+                 row.get_style_context().has_class('dj-current'))
         previous,surface=self.layers.get(row,(None,None))
         if key==previous:return surface
         if surface:c.cairo_surface_destroy(surface)
@@ -312,13 +325,20 @@ class BubbleEntrance:
         c.cairo_clip_extents(cr,x1,y1,x2,y2)
         for row in self.box.get_children():
             bounds=row.get_allocation()
-            if bounds.y+bounds.height<=y1.value or bounds.y>=y2.value:continue
+            if not self.portraits and (bounds.y+bounds.height<=y1.value or bounds.y>=y2.value):continue
+            if self.portraits:
+                x,y=row.translate_coordinates(self.box,0,0)
+                if (y+bounds.height<=y1.value or y>=y2.value or
+                        x+bounds.width<=x1.value or x>=x2.value):continue
             widget=pointer(row.__gpointer__,None)
             t=(self.elapsed-self.delays[row])/self.duration if row in self.delays else 1.
             if t>=1:
                 self.paint_child(parent,widget,cr)
                 continue
-            if t<=0:continue
+            if t<=0:
+                if self.portraits:
+                    self.layer(c,row,parent,widget,x,y,bounds.width,bounds.height)
+                continue
             w,h=row.get_allocated_width(),row.get_allocated_height()
             x,y=row.translate_coordinates(self.box,0,0)
             rise=(1-t)**3
@@ -326,14 +346,17 @@ class BubbleEntrance:
             alpha=min(1.,t*2.35)
             c.cairo_save(cr)
             try:
-                c.cairo_translate(cr,x+w/2,y+h/2+h*.32*rise)
-                c.cairo_scale(cr,swell,swell)
+                lift=min(16,h*.07) if self.portraits else h*.32
+                ripple=.035*sin(2*pi*t)*(1-t)**2 if self.portraits else 0.
+                c.cairo_translate(cr,x+w/2,y+h/2+lift*rise)
+                c.cairo_scale(cr,swell+ripple,swell-ripple)
                 c.cairo_translate(cr,-w/2,-h/2)
-                self.film(c,cr,w,h,t,alpha)
+                if not self.portraits:self.film(c,cr,w,h,t,alpha)
                 surface=self.layer(c,row,parent,widget,x,y,w,h)
                 c.cairo_set_source_surface(cr,surface,0,0)
                 c.cairo_pattern_set_filter(c.cairo_get_source(cr),4)
                 c.cairo_paint_with_alpha(cr,alpha*alpha*(3-2*alpha))
+                if self.portraits:self.film(c,cr,w,h,t,alpha)
             finally:
                 c.cairo_restore(cr)
         return True
@@ -343,20 +366,21 @@ class BubbleEntrance:
         scale=self.box.get_scale_factor()
         key=(w,h,scale)
         radius=min(28,h*.43)
-        if key not in self.glass:
-            surface=c.cairo_image_surface_create(0,w*scale,h*scale)
-            self.glass[key]=surface
-            c.cairo_surface_set_device_scale(surface,scale,scale)
-            ctx=c.cairo_create(surface)
-            try:
-                rounded(c,ctx,1,1,w-2,h-2,radius)
-                gradient(c,ctx,c.cairo_pattern_create_linear(0,0,0,h),
-                         (0,0xffdb9c,.26),(.33,0xe8c2ac,.08),
-                         (.72,0x927ac1,.05),(1,0xffab5d,.17))
-                c.cairo_fill(ctx)
-            finally:c.cairo_destroy(ctx)
-        c.cairo_set_source_surface(cr,self.glass[key],0,0)
-        c.cairo_paint_with_alpha(cr,light)
+        if not self.portraits:
+            if key not in self.glass:
+                surface=c.cairo_image_surface_create(0,w*scale,h*scale)
+                self.glass[key]=surface
+                c.cairo_surface_set_device_scale(surface,scale,scale)
+                ctx=c.cairo_create(surface)
+                try:
+                    rounded(c,ctx,1,1,w-2,h-2,radius)
+                    gradient(c,ctx,c.cairo_pattern_create_linear(0,0,0,h),
+                             (0,0xffdb9c,.26),(.33,0xe8c2ac,.08),
+                             (.72,0x927ac1,.05),(1,0xffab5d,.17))
+                    c.cairo_fill(ctx)
+                finally:c.cairo_destroy(ctx)
+            c.cairo_set_source_surface(cr,self.glass[key],0,0)
+            c.cairo_paint_with_alpha(cr,light)
         rounded(c,cr,1,1,w-2,h-2,radius)
         highlight=.09+.82*t
         gradient(c,cr,c.cairo_pattern_create_linear(0,0,w,h*1.6),

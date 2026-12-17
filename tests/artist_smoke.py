@@ -163,11 +163,17 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         fx,fy,fw,fh=rectangle(feature,stage.window);sx,sy,sw,sh=rectangle(story,stage.window)
         assert sy+sh<=fy+1 and view.hero_banner.story is story,'A lone release belongs below the complete artist masthead'
         assert visible_in_scroll(story,view,stage)
+        assert view.story_button.get_mapped() and not view.reader.get_mapped()
+        view.story_button.clicked();f.settle(.6)
+        assert view.reader.get_mapped() and rectangle(feature,stage.window)[1]==fy
         assert any('Original demonstration biography.' in value for value in f.labels(story))
+        view.story_close.clicked();f.settle(.45)
+        assert view.story_button.get_mapped() and not view.reader.get_mapped()
         shot(stage,'artist-sparse')
         view.set_reference({'id':'A','name':profile['name']});view.load('artist',view.reference)
         wait(lambda:view.profile is not None and view.profile['id']=='A')
-        assert 'about' not in view.filters and view.reader is view.overview_panels['story']
+        assert 'about' not in view.filters and view.story_button.get_mapped()
+        view.story_button.clicked();f.settle(.65)
         tracks_x,tracks_y,tracks_w,_=rectangle(view.overview_panels['songs'],stage.window)
         reader_x,reader_y,_,_=rectangle(view.reader,stage.window)
         assert reader_x>tracks_x+tracks_w and reader_y<tracks_y
@@ -230,7 +236,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             wait(lambda:view.hero_banner.get_allocated_width()>1)
             banner=view.hero_banner
             bx,by,bw,bh=rectangle(banner,stage.window);cx,cy,cw,ch=rectangle(banner.content,stage.window)
-            rx,_,rw,_=rectangle(view.reader,stage.window)
+            rx,_,rw,_=rectangle(banner.story,stage.window)
             assert abs((rx+rw)-(bx+bw))<=2,('The artist card must meet the masthead’s right edge',(width,height),(bx,bw),(rx,rw))
             if width>=1600:
                 assert .30<=rw/bw<=.33,('The biography should use about a third of a wide overview',(width,height),(bw,rw))
@@ -250,7 +256,21 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
             if width==1024:shot(stage,'artist-1024')
         view.back_button.clicked();f.settle(.2);assert stage.page=='playing'
         stage.open_artist({'artist':'Collaboration'});wait(lambda:len(view.choice_buttons)==2)
+        # Even with a blocked catalogue, the selected artist appears immediately.
+        view.cache.clear();view.clear_choice()
+        block[0]=True;entered.clear();release.clear()
+        view.choice_buttons[0][0].clicked()
+        wait(entered.is_set)
+        assert view.busy and view.stage_layout and view.hero_banner.uri=='fixture:artist'
+        release.set();block[0]=False
+        wait(lambda:view.profile and not view.entrance.busy)
+        view.back_button.clicked();f.settle(.2)
+        stage.open_artist({'artist':'Collaboration'});wait(lambda:len(view.choice_buttons)==2)
+        before_choice=len(calls)
+        view.prepare_choice(view.choice_buttons[1][1])
+        wait(lambda:view.choice_future and view.choice_future[2].done())
         view.choice_buttons[1][0].clicked();wait(lambda:view.profile is not None)
+        assert len([c for c in calls[before_choice:] if c[1]=='artist' and c[2].get('id')=='B'])==1
         assert view.profile['id']=='B'
         # A late reply cannot replace a new source's page.
         block[0]=True;entered.clear();release.clear();view.refresh();wait(entered.is_set)

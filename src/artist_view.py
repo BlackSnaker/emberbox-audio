@@ -1,5 +1,6 @@
 """An in-room artist journal: portrait, discography, release notes and tracks."""
 import time
+from concurrent.futures import ThreadPoolExecutor
 from gi.repository import Gtk,Pango,GdkPixbuf,GLib
 from source_picker import text
 from listening_library import label,button,scroll,duration,prime_on_hover
@@ -14,12 +15,56 @@ from artist_reveal import ArtistReveal
 from album_header import AlbumHeader,CSS as ALBUM_CSS
 from album_opening import AlbumOpening
 from track_list import RecordList,RecordRow
-from editorial_reader import EditorialReader,CSS as EDITORIAL_CSS
+from editorial_reader import animations,EditorialReader,CSS as EDITORIAL_CSS
 from editorial_reader import biography_preview,prose as editorial_prose
 from editorial_translation import EditorialTranslator
 from editorial_motion import ReaderFocus
 
 CSS=b'''
+.ember-stage .artist-stage .story-shell,
+.ember-stage .artist-stage button.story-bubble {
+ border-radius: 30px; padding: 9px 16px; min-height: 23px;
+ color: #ffebc4; font-weight: 600; font-size: 14px;
+ background-color: rgba(15,21,24,.65);
+ background-image: radial-gradient(ellipse at 22% 0%,rgba(255,230,190,.25),transparent 58%),
+ linear-gradient(145deg,rgba(255,249,230,.12),transparent 47%,rgba(169,220,239,.12));
+ border: 1px solid rgba(255,232,189,.35); border-top-color: rgba(255,244,213,.62);
+ box-shadow: inset 0 2px 4px rgba(255,250,227,.17), inset 0 -2px 5px rgba(168,222,249,.12);
+ transition: 200ms ease-out;
+}
+.ember-stage .artist-stage button.story-bubble:hover,
+.ember-stage .artist-stage button.story-bubble:focus {
+ border-color: rgba(214,236,245,.62); color: #f5f9fa;
+}
+.ember-stage .artist-stage button.story-close {
+ padding: 0; min-height: 28px; min-width: 28px; border-radius: 18px;
+ color: #ffe9be; background: rgba(255,240,210,.08); border: 1px solid rgba(255,235,195,.24);
+}
+.ember-stage .artist-stage button.story-close:hover { background: rgba(255,215,146,.24); }
+.ember-stage .artist-stage .story-scroll, .ember-stage .artist-stage .story-scroll viewport {
+ background: transparent; border: none; box-shadow: none;
+}
+.ember-stage button.artist-pick {
+ padding: 5px; border-radius: 30px; border: 1px solid rgba(255,230,188,.32);
+ background-image: linear-gradient(145deg,rgba(255,238,206,.24),rgba(22,20,22,.58) 43%,rgba(255,213,146,.12));
+ box-shadow: inset 0 1px 2px rgba(255,248,213,.38), 0 8px 18px rgba(0,0,0,.24);
+ transition: 240ms ease-out;
+}
+.ember-stage button.artist-pick:hover, .ember-stage button.artist-pick:focus {
+ border-color: #ffda98; box-shadow: inset 0 1px 5px #ffe2af, 0 4px 20px rgba(246,175,82,.27);
+}
+.ember-stage .pick-initials { font-size: 64px; color: #efc786; border-radius: 24px;
+ background-image: linear-gradient(145deg,#624335,#211b25 72%); }
+.ember-stage .pick-caption { border-radius: 24px; padding: 16px;
+ background-image: linear-gradient(to bottom,transparent 36%,rgba(11,10,14,.32) 58%,rgba(10,9,13,.96) 100%); }
+.ember-stage .pick-name { color: #fff6e3; font-size: 28px; font-weight: 800; text-shadow: 0 1px 5px #171311; }
+.ember-stage .pick-small { font-size: 19px; }
+.ember-stage .pick-action { color: #ffda9f; font-size: 13px; font-weight: 600; }
+.ember-stage .pick-arrow { color: #ffe4ab; font-size: 21px; border-radius: 25px;
+ border: 1px solid rgba(255,235,194,.5); background-color: rgba(36,28,21,.58);
+ box-shadow: inset 0 2px 4px rgba(255,240,201,.24); transition: 220ms ease-out; }
+.ember-stage button.artist-pick:hover .pick-arrow, .ember-stage button.artist-pick:focus .pick-arrow {
+ background-color: #efbf72; color: #251b13; }
 .ember-stage button.yt-tile { background: transparent; padding: 3px; border: 0; border-radius: 17px; box-shadow: none; }
 .ember-stage button.yt-tile:hover, .ember-stage button.yt-tile:focus { background: rgba(253,204,130,.12); }
 .ember-stage .yt-time, .ember-stage button.yt-queue {
@@ -152,10 +197,12 @@ class ArtistView(Gtk.Box):
         self.reference={};self.profile=None;self.release=None;self.release_ref=None
         self.direct_release=False
         self.section='overview';self.items=[];self.sections=[];self.choices=[];self.next_offset=None
+        self.choice_timer=0;self.choice_future=None;self.choice_photo=None;self.choice_preview=None
+        self.choice_pool=ThreadPoolExecutor(max_workers=1,thread_name_prefix="artist-preview")
         self.cache={};self.card_size=164;self.portrait_size=184;self.busy=False;self.syncing=False
         self.backdrop=None
         self.banner_cache=BannerCache(artwork.pool)
-        self.translator=EditorialTranslator();self.reader=None
+        self.translator=EditorialTranslator();self.reader=None;self.story_open=False
         self.intro_pending=False;self.render_queued=False
         self.saved_section='overview';self.note='';self.size=None
         self.catalog=ReleaseCatalog();self.card_page=0;self.card_page_size=48
@@ -191,9 +238,23 @@ class ArtistView(Gtk.Box):
         self.unsubscribe=service.subscribe(self.changed)
         self.show_all();self.accounts_button.hide();self.filter_bar.hide()
 
+    def cancel_choice(self):
+        if self.choice_timer:
+            GLib.source_remove(self.choice_timer)
+            self.choice_timer=0
+
+    def clear_choice(self):
+        self.cancel_choice()
+        if self.choice_future:
+            self.choice_future[2].cancel()
+            self.choice_future=None
+        self.choice_photo=self.choice_preview=None
+
     def set_reference(self,ref):
+        self.clear_choice()
         self.cancel_intro()
         self.intro_pending=True
+        self.story_open=False
         self.request+=1;self.reference=dict(ref);self.source=self.service.host.source
         self.profile=self.release=self.release_ref=None;self.items=[];self.sections=[];self.choices=[]
         self.direct_release=False
@@ -219,6 +280,7 @@ class ArtistView(Gtk.Box):
         else:self.load('artist',self.reference)
 
     def deactivate(self):
+        self.clear_choice()
         self.cancel_intro()
         self.reader_focus.stop()
         self.active=False;self.request+=1;self.busy=False;self.spinner.stop();self.service.cancel_browse()
@@ -261,8 +323,42 @@ class ArtistView(Gtk.Box):
             self.request+=1;self.service.cancel_browse();self.busy=False;self.spinner.stop();self.render()
         else:self.load('artist-section',dict(self.reference,section=section))
 
-    def choose(self,ref):
-        self.set_reference({'id':str(ref['id']),'name':str(ref.get('name') or '')});self.load('artist',self.reference)
+    @staticmethod
+    def choice_ref(value):
+        return {'id':str(value['id']),'name':str(value.get('name') or '')}
+
+    def prepare_choice(self,value):
+        self.cancel_choice()
+        generation=self.request
+        ref=self.choice_ref(value)
+        def prepare():
+            self.choice_timer=0
+            if (self.closed or not self.active or self.busy or generation!=self.request
+                    or self.source!=self.service.host.source or not self.choices):
+                return False
+            if self.choice_future and self.choice_future[:2]==(self.source,ref):
+                return False
+            if self.choice_future:self.choice_future[2].cancel()
+            cached=self.cache.get(self.cache_key(self.source,"artist",ref,0))
+            if cached and time.monotonic()-cached[0]<900:return False
+            future=self.choice_pool.submit(self.service.repository.load,
+                                                   self.source,'artist','',ref,0)
+            self.choice_future=(self.source,ref,future)
+            return False
+        self.choice_timer=GLib.timeout_add(160,prepare)
+
+    def choose(self,ref,portrait=None):
+        target=self.choice_ref(ref)
+        pending=None
+        if self.choice_future and self.choice_future[:2]==(self.service.host.source,target):
+            pending=self.choice_future[2]
+            if pending.cancel():pending=None
+            self.choice_future=None
+        self.set_reference(target)
+        self.choice_preview=dict(ref)
+        if portrait is not None and portrait.get_visible():
+            self.choice_photo=(ref.get('image'),portrait.get_pixbuf())
+        self.load('artist',self.reference,pending=pending)
 
     def open_release(self,value):
         self.cancel_intro()
@@ -323,15 +419,18 @@ class ArtistView(Gtk.Box):
         self.service.load('artist-section',done,collection=ref,offset=offset)
         return False
 
-    def load(self,category,ref,append=False,refresh=False):
+    @staticmethod
+    def cache_key(source,category,reference,offset):
+        ident=str(reference.get('id') or '')
+        lookup=() if category=='release' and ident else tuple(str(reference.get(field) or '')
+            for field in ('songId','songUri','songKind','name','url'))
+        return source,category,ident,lookup,reference.get('section',''),reference.get('storefront',''),offset
+
+    def load(self,category,ref,append=False,refresh=False,pending=None):
         if self.closed or not self.active:return
         self.request+=1;generation=self.request;source=self.source
         offset=self.next_offset or 0 if append else 0
-        def cache_key(reference):
-            ident=str(reference.get('id') or '')
-            lookup=() if category=='release' and ident else tuple(str(reference.get(field) or '')
-                for field in ('songId','songUri','songKind','name','url'))
-            return source,category,ident,lookup,reference.get('section',''),reference.get('storefront',''),offset
+        def cache_key(reference):return self.cache_key(source,category,reference,offset)
         key=cache_key(ref)
         self.accounts_button.hide()
         def done(result,error,save=True):
@@ -381,11 +480,28 @@ class ArtistView(Gtk.Box):
         if not refresh and cached and time.monotonic()-cached[0]<900:
             self.service.cancel_browse()
             done(cached[1],None,save=False);return
+        if pending is not None and pending.done():
+            try:result=pending.result()
+            except Exception:pending=None
+            else:
+                done(result,None)
+                return
         self.busy=True;self.spinner.start()
         self.notice.set_text(text('Opening this release…','Открываю альбом…') if category=='release' else
                             text('Opening a little more of their world…','Открываю музыкальный мир артиста…'))
-        self.render()
-        self.service.load(category,done,collection=ref,offset=offset)
+        if pending is not None:
+            def deliver():
+                if self.closed or not self.active or generation!=self.request or source!=self.service.host.source:
+                    return False
+                try:result=pending.result()
+                except Exception:
+                    self.service.load(category,done,collection=ref,offset=offset)
+                else:done(result,None)
+                return False
+            if pending.done():deliver()
+            else:pending.add_done_callback(lambda _:GLib.idle_add(deliver))
+        else:self.service.load(category,done,collection=ref,offset=offset)
+        if self.busy and generation==self.request:self.render()
 
     def songs(self):
         use_loaded_tracks = self.release_ref or (self.source=='soundcloud' and self.section=='tracks')
@@ -591,7 +707,11 @@ class ArtistView(Gtk.Box):
             def photo(pixels):
                 if not banner.closed and pixels:banner.set_photo(pixels)
             if uri:
-                self.artwork.load(banner.source_image,uri,1000,0,high_quality=True,keep_aspect=True,on_loaded=photo)
+                if self.choice_photo and self.choice_photo[0]==uri:
+                    photo(self.choice_photo[1])
+                    if self.profile:self.choice_photo=None
+                if self.profile or not self.choice_photo:
+                    self.artwork.load(banner.source_image,uri,1000,0,high_quality=True,keep_aspect=True,on_loaded=photo)
             self.content.pack_start(banner,False,False,0)
 
     def section_items(self,key):
@@ -640,9 +760,89 @@ class ArtistView(Gtk.Box):
         banner=self.hero_banner
         self.reader=EditorialReader(plain(self.profile.get('bio')),self.profile.get('name',''),
                                     NAMES[self.source],self.translator,embedded=True)
-        banner.story=self.reader
-        banner.add_overlay(self.reader)
-        self.overview_panels['story']=self.reader
+        reader=self.reader
+        # Keep the text at its final width. Only the empty glass shell stretches.
+        story=banner.story=Gtk.Overlay()
+        banner.add_overlay(story)
+        self.overview_panels['story']=story
+        stack=Gtk.Stack(homogeneous=True)
+        story.add(stack)
+        shell=Gtk.Box()
+        shell.get_style_context().add_class('story-shell')
+        story.add_overlay(shell)
+        story.set_overlay_pass_through(shell,True)
+        shell.set_opacity(0)
+        progress=float(self.story_open)
+        tick=0
+
+        def smooth(t):
+            t=min(1.,max(0.,t))
+            return t*t*(3.-2.*t)
+
+        def position(_story,_shell,area):
+            w,h=story.get_allocated_width(),story.get_allocated_height()
+            size=bubble.get_preferred_size()[1]
+            bw,bh=size.width,size.height
+            area.width=round(bw+(w-bw)*smooth((progress-.10)/.62))
+            area.height=round(bh+(h-bh)*smooth((progress-.15)/.61))
+            area.x=w-area.width
+            area.y=(h-area.height)//2
+            return True
+
+        story.connect('get-child-position',position)
+
+        def reveal(opened):
+            nonlocal tick
+            self.story_open=opened
+            if tick:story.remove_tick_callback(tick)
+            start=progress
+            target=float(opened)
+            clock=story.get_frame_clock()
+            began=clock.get_frame_time() if clock else 0
+            duration=(440000 if opened else 380000)*abs(target-start)
+
+            def frame(widget,clock):
+                nonlocal progress,tick
+                t=min(1.,max(0.,(clock.get_frame_time()-began)/duration)) if clock and duration else 1.
+                progress=start+(target-start)*t
+                show=progress>=.5
+                name='reader' if show else 'bubble'
+                if stack.get_visible_child_name()!=name:
+                    stack.set_visible_child_name(name)
+                    (close if show else bubble).grab_focus()
+                alpha=smooth((progress-.69)/.31) if show else smooth(1.-progress/.20)
+                stack.set_opacity(alpha)
+                shell.set_opacity(1.-alpha)
+                widget.queue_allocate()
+                if t>=1:
+                    tick=0
+                    return False
+                return True
+
+            if clock and animations() and duration:
+                tick=story.add_tick_callback(frame)
+            else:frame(story,None)
+
+        caption=text('About the artist','Об артисте')
+        bubble=self.story_button=button(caption+'   ＋',lambda:reveal(True),'story-bubble',caption)
+        bubble.set_halign(Gtk.Align.END)
+        bubble.set_valign(Gtk.Align.CENTER)
+        stack.add_named(bubble,'bubble')
+        close=self.story_close=button('×',lambda:reveal(False),'story-close',
+                                      text('Hide biography','Свернуть биографию'))
+        close.set_valign(Gtk.Align.CENTER)
+        reader.heading.pack_end(close,False,False,0)
+        panel=Gtk.ScrolledWindow()
+        panel.get_style_context().add_class('story-scroll')
+        panel.set_policy(Gtk.PolicyType.NEVER,Gtk.PolicyType.AUTOMATIC)
+        panel.set_propagate_natural_height(True)
+        panel.set_max_content_height(banner.minimum_height)
+        panel.add(reader)
+        stack.add_named(panel,'reader')
+        # The shell already fades in the text, avoid a second nested fade.
+        reader.connect('map',lambda *_:reader.entrance.set_transition_duration(0))
+        story.show_all()
+        stack.set_visible_child_name('reader' if self.story_open else 'bubble')
 
     def youtube_shelf(self):
         tracks=self.songs()
@@ -767,10 +967,11 @@ class ArtistView(Gtk.Box):
             self.render_queued=True;return
         style=self.get_style_context()
         style.remove_class('artist-glass-room') if self.release_ref else style.add_class('artist-glass-room')
+        preview=self.choice_preview if self.busy and not self.profile and not self.release_ref else None
         animate=False
-        if self.intro_pending and self.profile and not self.release_ref:
+        if self.intro_pending and (self.profile or preview) and not self.release_ref:
             self.intro_pending=False;animate=self.entrance.hold_loading()
-        self.stage_layout=bool(self.profile and not self.release_ref)
+        self.stage_layout=bool((self.profile or preview) and not self.release_ref)
         if self.stage_layout:style.add_class('artist-stage')
         else:style.remove_class('artist-stage')
         if self.filter_bar.get_parent() is self.content:
@@ -778,6 +979,8 @@ class ArtistView(Gtk.Box):
             self.toolbar.pack_start(self.filter_bar,False,False,0)
         self.album_opening.finish();clear(self.content);clear(self.filter_bar);self.filter_bar.hide()
         self.reader_focus.stop()
+        if self.reader is not None and not self.reader.closed:self.reader.destroy()
+        self.story_button=self.story_close=None
         self.reader=None
         self.release_hero=self.release_tracks=None;self.notes_revealer=None;self.playback_key=None
         self.content.set_spacing((6 if self.height<680 else 12) if self.release_ref else 18)
@@ -827,11 +1030,10 @@ class ArtistView(Gtk.Box):
                 elif self.items and self.section=='tracks':self.track_rows(self.items)
                 elif self.items:self.paged_cards(self.items)
                 elif not self.busy:self.empty()
+        elif preview:
+            self.hero(preview)
         elif self.choices:
-            self.content.pack_start(label(text('Whose world shall we open?','Чей мир откроем?'),'stage-library-title'),False,False,0)
-            self.content.pack_start(paragraph(text('Choose an artist. Collaborations and namesakes stay separate.',
-                'Выбери исполнителя. Участники совместного трека и тёзки показаны отдельно.')),False,False,0)
-            self.cards(self.choices,choices=True)
+            self.artist_choices()
         else:
             self.content.pack_start(label(self.reference.get('name') or text('Artist','Артист'),'stage-artist-name',40),False,False,0)
             self.content.pack_start(paragraph(text('Gathering the portrait, releases and stories…','Собираю портрет, релизы и истории…') if self.busy else
@@ -850,7 +1052,7 @@ class ArtistView(Gtk.Box):
             self.release_tracks.header.set_no_show_all(self.height<680)
             self.release_tracks.header.set_visible(self.height>=680)
         self.update_playback()
-        if animate:self.entrance.begin(self.hero_banner)
+        if animate:self.entrance.begin(self.hero_banner,quick=bool(self.choice_preview))
         if self.album_intro_pending and self.release_ref and not self.busy and not playlist:
             self.album_intro_pending=False;self.album_opening.begin(self.release_hero,self.release_tracks)
 
@@ -878,18 +1080,83 @@ class ArtistView(Gtk.Box):
             'В этом разделе источник не передал релизы. Загляни в другую главу.')
         self.content.pack_start(paragraph(message,'stage-artist-empty'),False,False,18)
 
-    def cards(self,values,choices=False,container=None,edge=None,columns=None):
+    def artist_choices(self):
+        count=len(self.choices)
+        columns=min(count,6,max(2,self.list_width//278))
+        if count>columns and count%columns==1 and columns>3:
+            columns-=1
+        edge=min((self.list_width-48)//columns-36, max(184,round(self.height*.46)),
+                 490 if count<=2 else 360 if count<=4 else 260)
+        heading=label(text('Whose world shall we open?','Чей мир откроем?'),'stage-library-title')
+        heading.set_halign(Gtk.Align.CENTER)
+        self.content.pack_start(heading,False,False,0)
+        grid=Gtk.Grid(column_spacing=22,row_spacing=20,column_homogeneous=True,
+                      halign=Gtk.Align.CENTER,margin_top=4,margin_bottom=20)
+        self.content.pack_start(grid,False,False,0)
+        for i,value in enumerate(self.choices):
+            name=str(value.get('name') or text('Artist','Артист'))
+            b=Gtk.Button()
+            b.get_style_context().add_class('artist-pick')
+            b.get_accessible().set_name(name)
+            b.portrait=None
+            b.connect('clicked',lambda btn,v=value:self.choose(v,btn.portrait))
+            b.connect('enter-notify-event',lambda _,event,v=value:self.prepare_choice(v))
+            b.connect('leave-notify-event',lambda *_:self.cancel_choice())
+            face=Gtk.Overlay()
+            b.add(face)
+            initials=''.join(word[0] for word in name.split()[:2]).upper()
+            fallback=label(initials,'pick-initials')
+            fallback.set_xalign(.5)
+            fallback.set_size_request(edge,edge)
+            face.add(fallback)
+            if value.get('image'):
+                portrait=b.portrait=Gtk.Image()
+                portrait.set_no_show_all(True)
+                face.add_overlay(portrait)
+                face.set_overlay_pass_through(portrait,True)
+                self.artwork.load(portrait,value['image'],edge,24,high_quality=True,
+                                  on_loaded=lambda pixels,img=portrait:img.show())
+            shade=Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            shade.get_style_context().add_class('pick-caption')
+            face.add_overlay(shade)
+            face.set_overlay_pass_through(shade,True)
+            row=Gtk.Box(spacing=8)
+            shade.pack_end(row,False,False,0)
+            info=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=4)
+            row.pack_start(info,True,True,0)
+            title=label(name,'pick-name')
+            title.set_line_wrap(True);title.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);title.set_lines(2)
+            if edge<330:title.get_style_context().add_class('pick-small')
+            title.set_ellipsize(Pango.EllipsizeMode.END)
+            info.pack_start(title,False,False,0)
+            hint=label(value.get('subtitle') or text('Open artist','Открыть артиста'),'pick-action')
+            hint.set_ellipsize(Pango.EllipsizeMode.END)
+            info.pack_start(hint,False,False,0)
+            arrow=label('→','pick-arrow')
+            arrow.set_xalign(.5)
+            arrow.set_valign(Gtk.Align.CENTER)
+            side=38 if edge>=260 else 30
+            arrow.set_size_request(side,side)
+            row.pack_end(arrow,False,False,0)
+            grid.attach(b,i%columns,i//columns,1,1)
+            self.choice_buttons.append((b,value))
+        from dj_view import BubbleEntrance
+        entrance=BubbleEntrance(grid,portraits=True)
+        cards=[button for button,_ in self.choice_buttons[:12]]
+        grid.connect('map',lambda *_:entrance.start(cards))
+
+    def cards(self,values,container=None,edge=None,columns=None):
         if columns:
             flow=Gtk.Grid(column_spacing=16,row_spacing=14,column_homogeneous=True)
         else:
             flow=Gtk.FlowBox();flow.set_selection_mode(Gtk.SelectionMode.NONE);flow.set_homogeneous(True)
             flow.set_min_children_per_line(1);flow.set_max_children_per_line(min(8,max(1,len(values))));flow.set_column_spacing(14);flow.set_row_spacing(14)
         for index,value in enumerate(values):
-            title=str(value.get('name') if choices else value.get('title') or '')
-            b=button('',lambda v=value:self.choose(v) if choices else self.open_release(v),'stage-album',title)
+            title=str(value.get('title') or '')
+            b=button('',lambda v=value:self.open_release(v),'stage-album',title)
             box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
             image=Gtk.Image();image.set_halign(Gtk.Align.CENTER)
-            self.artwork.load(image,value.get('image',''),edge or self.card_size,24 if choices else 12,high_quality=True)
+            self.artwork.load(image,value.get('image',''),edge or self.card_size,12,high_quality=True)
             if edge:
                 box.set_halign(Gtk.Align.CENTER)
                 box.set_size_request(edge,-1)
@@ -897,17 +1164,17 @@ class ArtistView(Gtk.Box):
             title_label=label(title,'stage-card-title',22);title_label.set_line_wrap(True);title_label.set_lines(2)
             if edge:title_label.set_ellipsize(Pango.EllipsizeMode.END)
             box.pack_start(title_label,False,False,0)
-            meta=str(value.get('releaseDate') or '')[:4] or value.get('subtitle') or text('Open artist' if choices else 'Explore the release','Открыть артиста' if choices else 'Открыть релиз')
+            meta=str(value.get('releaseDate') or '')[:4] or value.get('subtitle') or text('Explore the release','Открыть релиз')
             if value.get('isSingle'):meta+='  ·  '+text('SINGLE','СИНГЛ')
             elif value.get('isCompilation'):meta+='  ·  '+text('COMPILATION','СБОРНИК')
-            box.pack_start(label(meta,'stage-card-subtitle' if choices else 'stage-release-type',24),False,False,0)
+            box.pack_start(label(meta,'stage-release-type',24),False,False,0)
             b.remove(b.get_child());b.add(box)
             if columns:
                 title_label.set_max_width_chars(1)
                 box.get_children()[-1].set_max_width_chars(1)
                 flow.attach(b,index%columns,index//columns,1,1)
             else:flow.add(b)
-            (self.choice_buttons if choices else self.album_buttons).append((b,value))
+            self.album_buttons.append((b,value))
         (container if container is not None else self.content).pack_start(flow,False,False,0)
 
     def track_rows(self,values,container=None,compact=False):
@@ -956,4 +1223,5 @@ class ArtistView(Gtk.Box):
         if self.active:self.render()
 
     def close(self):
+        self.choice_pool.shutdown(wait=False,cancel_futures=True)
         self.deactivate();self.closed=True;self.entrance.close();self.unsubscribe();self.cache.clear();self.banner_cache.clear();self.translator.close()
