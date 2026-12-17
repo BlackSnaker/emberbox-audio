@@ -256,7 +256,9 @@ class MusicService:
     def _youtube_results(self,items,error):
         value=self.youtube_done
         if value and not self.closed and value[:2]==(self.browse_generation,self.host.source):
-            value[2]({'items':[youtube_item(i) for i in items]},RuntimeError(error) if error else None)
+            results=[youtube_item(i) for i in items]
+            value[2]({'items':results},RuntimeError(error) if error else None)
+            if results and not error:self.prime(results[0])
 
     def _soundcloud_results(self,items,error):
         value=self.soundcloud_done
@@ -357,6 +359,17 @@ class MusicService:
     def prime(self,item):
         self.cancel_prime()
         h=self.host
+        if h.source=='youtube' and not self.closed and not self.loading and item and not item.get('live'):
+            value=track(item,h.source)
+            generation=self.play_generation
+            def prepare_youtube():
+                self.prime_timer=0
+                if not self.closed and h.source=='youtube' and generation==self.play_generation:
+                    h.youtube.prime(value)
+                return False
+            if value and h.youtube_mode=='native':
+                self.prime_timer=GLib.timeout_add(220,prepare_youtube)
+            return
         if self.closed or self.loading or self.album_listening or h.source!='apple-music' or h.apple_mode!='native':return
         value=track(item,h.source)
         if not value:return
@@ -538,7 +551,11 @@ class MusicService:
             self.loading=False;self.changed();return
         if source=='youtube':
             video=dict(item,channel=item['artist'],duration=item['duration_ms']/1000)
-            self.host.play_youtube(video,[video],managed=True);self.loading=False;self.changed();return
+            self.host.play_youtube(video,[video],managed=True)
+            pending=self.book.upcoming(source)
+            if pending and hasattr(self.host,'youtube'):
+                self.host.youtube.next_item=pending[0][1]
+            self.loading=False;self.changed();return
         options={'web_fallback':web_fallback,'position':position} if web_fallback or position else {}
         future=self.play_pool.submit(self.repository.play,item,alive,**options);self.play_future=future
         def complete(result):

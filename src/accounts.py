@@ -8,6 +8,7 @@ import apple_setup
 import yandex_web
 import spotify_web
 from desktop_launch import launch
+from youtube_account import YouTubeAccount
 from source_picker import text
 
 
@@ -29,9 +30,10 @@ def spotify_command():
 
 class Accounts:
     def __init__(self, apple, changed, open_spotify, open_picks, choose_source, yandex=None, spotify=None,
-                 *, soundcloud=None, soundcloud_ready=None):
+                 *, youtube_updated=lambda enabled:None, soundcloud=None, soundcloud_ready=None):
         self.apple,self.yandex,self.changed = apple,yandex,changed
         self.spotify_web=spotify
+        self.youtube=YouTubeAccount(changed,youtube_updated)
         self.soundcloud=soundcloud
         self.soundcloud_ready=soundcloud_ready
         self.soundcloud_error=False
@@ -83,6 +85,7 @@ class Accounts:
         return next((s for s in self.sessions if s.name.startswith('org.mpris.MediaPlayer2.spotify')),None)
 
     def state(self,source):
+        if source=='youtube':return self.youtube.state()
         if source=='soundcloud':
             ready=bool(self.soundcloud_ready and self.soundcloud_ready())
             return {'ready':ready,'busy':False,'details':False,
@@ -144,6 +147,7 @@ class Accounts:
     def connect(self,source):
         if self.closed:
             return
+        if source=='youtube':return self.youtube.connect()
         if source=='soundcloud':
             self.soundcloud_error=not (self.soundcloud and self.soundcloud())
             self.changed()
@@ -200,4 +204,5 @@ class Accounts:
 
     def close(self):
         self.closed = True
+        self.youtube.close()
         self.pool.shutdown(wait=False,cancel_futures=True)

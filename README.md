@@ -6,7 +6,21 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-## In development · Light behind the helmets and video on the air
+## Ember 2.1 RC 1 · Daft Punk in neon
+
+![Daft Punk on YouTube in Ember](docs/media/preview/youtube-daft-punk.png)
+
+**Human After All or a Robot Rock remix?** Play Daft Punk from YouTube in Ember and click the duo’s name. The red neon sign lights up above a shelf of videos, studio recordings and remixes. Click a cover to listen or tap **+** to queue it for later.
+
+**Ember gets a head start.** The player prepares the first search result and the next track in your queue. Hover over another cover to prepare that track instead. Clicking twice keeps the existing request alive. A cold start can still take several seconds.
+
+**Sign in once, listen in Ember.** Choose YouTube under Accounts & sign-in, sign in with Google and close the Firefox window. Sign-in is optional. Playback uses yt-dlp with a dedicated Firefox profile. YouTube may ask you to sign in again or restrict your account.
+
+[**Get the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.1)
+
+---
+
+## Also in this release · Light behind the helmets and video on the air
 
 ![Parallax on the Daft Punk artist page in Ember](docs/media/preview/daft-punk.gif)
 
@@ -547,7 +561,7 @@ Large original covers replace enlarged thumbnails. Supported Apple Music catalog
 
 **Settings → Player → Accounts & sign-in** brings Spotify, Apple Music and Yandex Music together: launch official sign-in, see connection status and return to your music. First launch opens this panel automatically. Apple Music includes background component checks and setup without terminal commands. [Connect your music →](docs/ACCOUNTS.md)
 
-## YouTube, without an account
+## YouTube in Ember
 
 Select **YouTube · Search & play**, search by title or paste a YouTube/YouTube Music link. Audio plays inside the widget with cover art, a queue, seeking and the same reactive tubes. Existing browser sessions can also be selected. [Setup and details →](docs/YOUTUBE.md)
 

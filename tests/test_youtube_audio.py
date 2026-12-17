@@ -31,6 +31,84 @@ class YouTubeAudioTests(unittest.TestCase):
     def tearDown(self):
         self.audio.close();self.state.stop();self.folder.cleanup()
 
+    def test_prepared_track_stays_silent_until_promoted(self):
+        audio=self.audio
+        audio.set_enabled(True)
+        audio.play(A,[A,B])
+        audio._loaded()
+        old=audio.mpv
+        standby=FakeMPV()
+        with patch.object(audio,'_make_player',return_value=standby):
+            audio.prime(B)
+        audio._dispatch(standby,None,'property','media-title','Real title')
+        audio._dispatch(standby,None,'loaded')
+        self.assertEqual(audio.current['title'],'First')
+        self.assertEqual(len(standby.calls),1)
+        self.assertIn('pause=yes',standby.calls[0][-1])
+        audio.play(B)
+        audio._dispatch(old,None,'error')
+        self.assertEqual(audio.current['title'],'Real title')
+        self.assertEqual(standby.calls[1:], [('set','pause','no')])
+        self.assertTrue(audio.loaded)
+
+    def test_transient_error_retries_once_and_preserves_title(self):
+        audio=self.audio
+        audio.set_enabled(True)
+        audio.play(A)
+        audio._on_property('media-title','watch?v='+A['id'])
+        audio._stream_error()
+        self.assertTrue(audio.loading)
+        audio._stream_error()
+        self.assertTrue(audio.failed)
+        self.assertEqual(len(audio.mpv.calls),2)
+        self.assertEqual(audio.current['title'],A['title'])
+
+    def test_unavailable_stream_does_not_retry(self):
+        audio=self.audio
+        audio.set_enabled(True)
+        audio.play(A)
+        audio._dispatch(audio.mpv,audio.open_request,'unavailable')
+        audio._stream_error()
+        self.assertTrue(audio.failed)
+        self.assertEqual(len(audio.mpv.calls),1)
+        audio.play(B)
+        self.assertFalse(audio.unavailable)
+
+    def test_auth_failure_does_not_retry(self):
+        audio=self.audio
+        audio.set_enabled(True)
+        audio.play(A)
+        audio._dispatch(audio.mpv,audio.open_request,'login')
+        audio._stream_error()
+        self.assertTrue(audio.failed)
+        self.assertEqual(len(audio.mpv.calls),1)
+
+    def test_double_click_and_replay_reuse_open_stream(self):
+        audio=self.audio
+        audio.set_enabled(True)
+        audio.play(A)
+        request=audio.open_request
+        audio.play(A,[A,B])
+        self.assertEqual(audio.open_request,request)
+        self.assertEqual(audio.next_item,B)
+        audio._loaded()
+        audio.play(A)
+        self.assertEqual(sum(call[0]=='loadfile' for call in audio.mpv.calls),1)
+        self.assertIn(('seek',0.,'absolute+exact'),audio.mpv.calls)
+
+    def test_click_during_preparation_keeps_pending_load(self):
+        audio=self.audio
+        audio.set_enabled(True)
+        standby=FakeMPV()
+        with patch.object(audio,'_make_player',return_value=standby):
+            audio.prime(B)
+        audio.play(B)
+        self.assertIs(audio.mpv,standby)
+        self.assertTrue(audio.loading)
+        audio._dispatch(standby,None,'loaded')
+        self.assertTrue(audio.loaded)
+        self.assertEqual(sum(call[0]=='loadfile' for call in standby.calls),1)
+
     def test_links_music_subdomain_and_host_validation(self):
         self.assertEqual(video_url('https://music.youtube.com/watch?v=jNQXAC9IVRw'),(A['url'],0))
         self.assertEqual(video_url('https://youtu.be/jNQXAC9IVRw?t=1m2s'),(A['url'],62))

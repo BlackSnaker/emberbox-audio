@@ -37,6 +37,8 @@ class AccountPanel(Gtk.ScrolledWindow):
         self.content.pack_start(heading,False,False,2)
         for source,title in (('spotify','Spotify'),('apple-music','Apple Music'),*([('yandex-music',text('Yandex Music','Яндекс Музыка'))] if accounts.yandex else [])):
             self._card(source,title)
+        if hasattr(accounts,'youtube'):
+            self._card('youtube','YouTube')
         if accounts.soundcloud:
             self._card('soundcloud','SoundCloud')
         self.content.pack_start(label(text('Sign-in opens in the service’s own window. Return here when you’re done.',
@@ -75,6 +77,11 @@ class AccountPanel(Gtk.ScrolledWindow):
             details.pack_start(picks,False,False,0)
             details.pack_start(label(text('May restart Spotify once to enable your collections.',
                 'Для подключения подборок Spotify может один раз перезапуститься.'),'caption'),False,False,0)
+        elif source=='youtube':
+            forget = Gtk.Button(label=text('Delete Ember’s YouTube session','Удалить сеанс YouTube в Ember'))
+            forget.get_style_context().add_class('filter-chip')
+            forget.connect('clicked',lambda *_:self.accounts.youtube.disconnect())
+            details.pack_start(forget,False,False,0)
         elif source!='soundcloud':
             for key,caption in (('runtime',text('Choose playback engine…','Выбрать движок…')),
                                 ('module',text('Choose Widevine folder…','Выбрать папку Widevine…'))):
@@ -120,7 +127,7 @@ class AccountPanel(Gtk.ScrolledWindow):
             card['listen'].set_visible(state['ready'])
             card['spinner'].set_visible(state['busy'])
             card['spinner'].start() if state['busy'] else card['spinner'].stop()
-            if state['details'] or (source=='spotify' and not getattr(self.accounts,'spotify_web',None) and state['ready']):
+            if state['details'] or (source=='youtube' and state['ready']) or (source=='spotify' and not getattr(self.accounts,'spotify_web',None) and state['ready']):
                 for child in card['details'].get_children():
                     child.show_all()
                 card['details'].show()

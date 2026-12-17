@@ -46,7 +46,10 @@ def track(value,source):
         result['url']=public_url(result['url'])
         if not result['url']:return None
         result['artistUrl']=profile_url(str(value.get('artistUrl') or ''),result['url'])
-    if source=='youtube':result['url']='https://www.youtube.com/watch?v='+result['id']
+    if source=='youtube':
+        result['url']='https://www.youtube.com/watch?v='+result['id']
+        if re.fullmatch(r'UC[A-Za-z0-9_-]{22}',str(value.get('channel_id') or '')):
+            result['channel_id']=value['channel_id']
     try:result['duration_ms']=max(0,min(86400000,int(value.get('duration_ms') or 0)))
     except (ValueError,TypeError,OverflowError):result['duration_ms']=0
     result['entry']=str(value.get('entry') or uuid.uuid4().hex)[:64]

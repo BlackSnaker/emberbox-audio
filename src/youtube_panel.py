@@ -26,7 +26,8 @@ class YouTubePanel(Gtk.Box):
         self.set_margin_bottom(17)
         heading = label(service, 'drawer-heading')
         self.pack_start(heading,False,False,0)
-        self.caption = label(text('Music without an account', 'Музыка без аккаунта'), 'caption')
+        self.caption = label(text('Music without an account', 'Музыка без аккаунта') if soundcloud else
+                             text('YouTube · search and playback', 'YouTube · поиск и воспроизведение'), 'caption')
         self.pack_start(self.caption,False,False,0)
         row = Gtk.Box(spacing=7)
         self.entry = Gtk.Entry()
@@ -102,6 +103,8 @@ class YouTubePanel(Gtk.Box):
                                       'Не удалось выполнить поиск. Проверь соединение и повтори.'))
             return
         self.results=results
+        if results and not self.soundcloud and getattr(self,'service',None):
+            self.service.prime(dict(results[0],uri='youtube:'+results[0]['id']))
         self.notice.set_text('' if results else text('Nothing found. Try another query.','Ничего не найдено. Попробуй другой запрос.'))
         self.render(results)
 
@@ -128,6 +131,9 @@ class YouTubePanel(Gtk.Box):
             row.pack_end(label(f'{duration//60}:{duration%60:02d}' if duration else 'LIVE' if item.get('live') else '',
                                'track-duration'),False,False,0)
             button.add(row)
+            if getattr(self,'service',None) and not self.soundcloud and not item.get('live'):
+                from listening_library import prime_on_hover
+                prime_on_hover(button,self.service,dict(item,uri='youtube:'+item['id']))
             button.connect('clicked',lambda _b,selected=item,queue=list(items):self.play_track(selected,queue,0))
             self.content.pack_start(button,False,False,0)
             self.buttons.append((button,item['id']))

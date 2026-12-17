@@ -1,6 +1,7 @@
 """YouTube URLs and cancellable public search, shared with Emberbox Video."""
 
 import json
+import os
 import re
 import subprocess
 import shutil
@@ -12,6 +13,10 @@ from gi.repository import GLib
 
 
 def yt_dlp_executable():
+    # Optional app-local install; leave the distro executable untouched.
+    runtime = Path.home() / '.local/share/emberbox-audio/youtube-runtime/bin/yt-dlp'
+    if runtime.is_file() and os.access(runtime, os.X_OK):
+        return str(runtime)
     # pipx installs the current CLI here; systemd may not inherit the shell PATH.
     found = shutil.which('yt-dlp')
     local = Path.home() / '.local/bin/yt-dlp'
@@ -91,6 +96,7 @@ class Search:
                 continue
             yield {'id': video, 'url': f'https://www.youtube.com/watch?v={video}',
                             'title': item.get('title') or 'Видео YouTube',
+                            'channel_id': item.get('channel_id') or '',
                             'channel': item.get('channel') or item.get('uploader') or '',
                             'duration': item.get('duration') or 0,
                             'live': item.get('live_status') == 'is_live'}

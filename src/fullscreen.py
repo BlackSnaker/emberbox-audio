@@ -804,7 +804,15 @@ class FullscreenPlayer:
         self.artist_view.set_reference(artist_ref(self.host,item))
         self.show_page('artist',force=True)
 
+    def youtube_login_needed(self):
+        h=self.host
+        return (h.source=='youtube' and h.youtube_mode=='native' and
+                h.youtube.failed and h.youtube.login_required and not h.podcast_audio.enabled)
+
     def open_album(self):
+        if self.youtube_login_needed():
+            self.host.accounts.connect('youtube')
+            return
         ref=album_ref(self.host)
         if not ref:return
         source=self.host.source
@@ -961,6 +969,7 @@ class FullscreenPlayer:
                                 text('No tracks found','Треки не найдены'))
                 return False
             notice.destroy()
+            if source=='youtube':self.music.prime(self.search_matches[0])
             for index,item in enumerate(self.search_matches):
                 self.add_search_result(item,index)
             return False
@@ -1006,6 +1015,9 @@ class FullscreenPlayer:
         row.pack_end(Gtk.Label(label='▶'),False,False,5)
         button.add(row)
         button.connect('clicked',lambda *_:self.play_search_result(item))
+        if self.host.source=='youtube':
+            from listening_library import prime_on_hover
+            prime_on_hover(button,self.music,item)
         reveal=Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,transition_duration=260)
         reveal.add(button)
         self.search_results.pack_start(reveal,False,False,3)
@@ -1237,8 +1249,8 @@ class FullscreenPlayer:
         self.edition_label.set_size_request(-1,self.edition_label.create_pango_layout('AgЙ\nAgЙ' if inline else 'AgЙ').get_pixel_size()[1])
         self.navigation_row.set_size_request(1,nav_height)
         self.navigation_row.set_visible(not inline)
-        self.glass_navigation.set_valign(Gtk.Align.CENTER if inline else Gtk.Align.START)
-        self.glass_navigation.set_margin_top(0 if inline else self.toolbar.get_preferred_height()[1]+self.header_layout.get_spacing())
+        self.glass_navigation.set_valign(Gtk.Align.CENTER if inline else Gtk.Align.END)
+        self.glass_navigation.set_margin_top(0)
         self.library_view.resize(width-2*margin,height);self.queue_view.resize(width-2*margin,height)
         if self.transfer_view:self.transfer_view.resize(width-2*margin,height)
         self.layout.set_margin_start(margin);self.layout.set_margin_end(margin)
@@ -1561,8 +1573,9 @@ class FullscreenPlayer:
         accessible_name=text('Open artist: ','Открыть артиста: ')+artist
         if self.artist_button.get_accessible().get_name()!=accessible_name:
             self.artist_button.get_accessible().set_name(accessible_name)
-        self.album_button.set_sensitive(album_ref(h) is not None)
-        self.album_button.get_accessible().set_name(text('Open album: ','Открыть альбом: ')+album)
+        login=self.youtube_login_needed()
+        self.album_button.set_sensitive(login or album_ref(h) is not None)
+        self.album_button.get_accessible().set_name(album if login else text('Open album: ','Открыть альбом: ')+album)
         credits_visible=self.credits.button.get_visible()
         self.credits.button.set_visible(bool(h.length>0 and title and not episode))
         self.lyrics_button.set_sensitive(not episode)

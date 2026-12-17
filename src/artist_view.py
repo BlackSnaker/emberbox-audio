@@ -20,6 +20,15 @@ from editorial_translation import EditorialTranslator
 from editorial_motion import ReaderFocus
 
 CSS=b'''
+.ember-stage button.yt-tile { background: transparent; padding: 3px; border: 0; border-radius: 17px; box-shadow: none; }
+.ember-stage button.yt-tile:hover, .ember-stage button.yt-tile:focus { background: rgba(253,204,130,.12); }
+.ember-stage .yt-time, .ember-stage button.yt-queue {
+ background: rgba(12,13,16,.82); border: 1px solid rgba(255,235,203,.36);
+ box-shadow: inset 0 1px 3px rgba(255,249,230,.22); color: #fff0d6;
+ margin: 10px; padding: 4px 10px; border-radius: 18px; font-size: 13px;
+}
+.ember-stage button.yt-queue { margin: 13px; padding: 0; min-width: 32px; min-height: 32px; font-size: 19px; }
+.ember-stage button.yt-queue:hover { background: #e9bd73; color: #201707; }
 .ember-stage .album-story-glass button.album-notes-button { padding: 2px; min-height: 24px; color: #efbd78; }
 .ember-stage .album-medium .album-story-glass .editorial-title {font-size: 23px;}
 .ember-stage .album-medium .album-story-glass .editorial-body {font-size: 13px;}
@@ -340,7 +349,7 @@ class ArtistView(Gtk.Box):
             if category=='artist':
                 self.profile=result.get('artist');self.sections=result.get('sections') or []
                 self.catalog.single_ids.update(v.get('id') for v in self.section_items('singles') if v.get('id'))
-                if self.profile and self.profile.get('id'):
+                if self.profile and self.profile.get('id') and source!='youtube':
                     self.reference={'id':str(self.profile['id']),'name':self.profile.get('name','')}
                     if source=='soundcloud':
                         self.reference.update(url=self.profile.get('url',''),image=self.profile.get('image',''))
@@ -565,7 +574,9 @@ class ArtistView(Gtk.Box):
         self.add_all_button=button('+ '+text('Queue','В очередь'),lambda:self.add(self.songs()))
         self.play_all_button.set_sensitive(bool(songs));self.add_all_button.set_sensitive(bool(songs))
         controls.pack_start(self.play_all_button,False,False,0);controls.pack_start(self.add_all_button,False,False,0)
-        names.pack_start(controls,False,False,3);shell.pack_start(names,True,True,0)
+        if self.source!='youtube' or songs:
+            names.pack_start(controls,False,False,3)
+        shell.pack_start(names,True,True,0)
         if release:
             self.artwork.load(image,value.get('image',''),self.portrait_size,24,high_quality=True)
             self.content.pack_start(shell,False,False,0)
@@ -632,6 +643,45 @@ class ArtistView(Gtk.Box):
         banner.story=self.reader
         banner.add_overlay(self.reader)
         self.overview_panels['story']=self.reader
+
+    def youtube_shelf(self):
+        tracks=self.songs()
+        head=Gtk.Box(spacing=10)
+        head.pack_start(label(text('From the channel','На канале'),'stage-artist-section'),True,True,0)
+        head.pack_end(button(text('Search YouTube','Поиск на YouTube')+'  ›',
+            lambda:self.search(self.profile['name']),'stage-artist-link'),False,False,0)
+        self.content.pack_start(head,False,False,0)
+        grid=Gtk.Grid(column_homogeneous=True,column_spacing=18,row_spacing=18)
+        self.content.pack_start(grid,False,False,0)
+        columns=max(2,min(5,self.list_width//(220 if self.height<800 else 305)))
+        width=max(144,min(440,(self.list_width-18*(columns-1))//columns-8))
+        for index,value in enumerate(tracks):
+            title=value['title']
+            prefix=self.profile['name']+' - '
+            if title.casefold().startswith(prefix.casefold()):
+                title=title[len(prefix):]
+            play=button('',lambda v=value:self.service.play_now(v,context=tracks),'yt-tile',title)
+            prime_on_hover(play,self.service,value)
+            play.remove(play.get_child())
+            card=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=8)
+            play.add(card)
+            art=Gtk.Overlay()
+            image=Gtk.Image()
+            self.artwork.load(image,value['image'],width,14,wide=True)
+            art.add(image)
+            badge=label('▶  '+duration(value) if value.get('duration_ms') else '▶','yt-time')
+            badge.set_halign(Gtk.Align.END);badge.set_valign(Gtk.Align.END)
+            art.add_overlay(badge);art.set_overlay_pass_through(badge,True)
+            card.pack_start(art,False,False,0)
+            caption=label(title,'stage-card-title',50)
+            caption.set_lines(2);caption.set_ellipsize(Pango.EllipsizeMode.END)
+            card.pack_start(caption,False,False,0)
+            tile=Gtk.Overlay();tile.add(play)
+            add=button('+',lambda v=value:self.add([v]),'yt-queue',text('Add to queue: ','В очередь: ')+title)
+            add.set_halign(Gtk.Align.END);add.set_valign(Gtk.Align.START)
+            tile.add_overlay(add)
+            grid.attach(tile,index%columns,index//columns,1,1)
+            self.song_buttons.append((play,add,value))
 
     def overview(self):
         tracks=self.section_items('top-songs')
@@ -751,8 +801,11 @@ class ArtistView(Gtk.Box):
         elif self.profile:
             self.back_button.set_label('‹ '+text('Back','Назад'))
             self.hero(self.profile)
-            self.artist_story()
-            if getattr(self,'search_only',False):
+            if self.source!='youtube' or self.profile.get('bio'):
+                self.artist_story()
+            if self.source=='youtube' and self.songs():
+                self.youtube_shelf()
+            elif getattr(self,'search_only',False):
                 self.content.pack_start(paragraph(self.note),False,False,0)
                 self.content.pack_start(button(text('Search this name','Найти это имя'),lambda:self.search(self.profile.get('name','')),'stage-accent'),False,False,0)
             else:

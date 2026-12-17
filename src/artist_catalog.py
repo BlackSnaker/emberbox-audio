@@ -32,6 +32,15 @@ def plain(value,limit=14000):
 
 def artist_ref(host,item=None):
     """Capture the clicked recording, not mutable host state inside a worker."""
+    if host.source=='youtube':
+        from youtube_artist import reference
+        if item is not None:
+            return reference(item,'')
+        if getattr(host,'youtube_mode','native')=='native':
+            current=getattr(getattr(host,'youtube',None),'current',None) or {}
+        else:
+            current={'url':getattr(getattr(host,'session',None),'metadata',{}).get('xesam:url','')}
+        return reference(current,host.artist.get_text())
     if host.source=='soundcloud':
         from soundcloud import profile_url
         value=item
@@ -224,6 +233,9 @@ class ArtistRepository:
 
     def load(self,source,category,ref,offset=0):
         ref=dict(ref or {});method={'artist':'artist','artist-section':'artistSection','release':'release'}[category]
+        if source=='youtube' and category=='artist':
+            from youtube_artist import load
+            return load(ref)
         if source=='soundcloud':
             from soundcloud_artist import load_artist
             return sanitize(load_artist(category,ref,offset))

@@ -276,6 +276,7 @@ class Widget:
         self.accounts_visible = False
         self.accounts = Accounts(self.apple_web,self.on_accounts_changed,self.open_spotify_login,
                                  self.connect_for_discovery,self.account_source,self.yandex_web,self.spotify_web,
+                                 youtube_updated=self.youtube_session_changed,
                                  soundcloud=self.open_soundcloud_web,soundcloud_ready=lambda:bool(self.soundcloud_web.state.get('title')))
         self.source_picker = SourcePicker(self.select_source, self.launch_apple,self.show_accounts)
         self.fullscreen = None
@@ -589,6 +590,7 @@ class Widget:
         self.drawer.connect('notify::child-revealed', lambda *_args: self.reflow())
 
         self.music=MusicService(self)
+        self.youtube_panel.service=self.music
         if self.source=='local':
             previous=self.music.book.current('local')
             if previous:
@@ -847,6 +849,13 @@ class Widget:
         self.update_source_ui()
         self.open_active_panel()
         self.reflow()
+
+    def youtube_session_changed(self, enabled):
+        audio=self.youtube
+        audio._discard()
+        if (enabled and self.youtube_native() and audio.login_required and audio.failed
+                and audio.current and not self.podcast_audio.enabled):
+            audio.play(audio.current, start=audio.position)
 
     def on_accounts_changed(self):
         if hasattr(self,'account_panel') and not getattr(self,'resources_closed',True):

@@ -11,7 +11,7 @@ from pathlib import Path
 from paths import CACHE_DIR, CONFIG_DIR
 
 from gi.repository import GdkPixbuf, GLib
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw, ImageOps, ImageFilter
 from cover_sources import still_candidates
 
 
@@ -32,14 +32,18 @@ class Artwork:
         return ''
 
     def load(self, widget, url, size, radius=8, preserve=False, on_loaded=None, high_quality=False,
-             keep_aspect=False, *, resolve_url=None):
+             keep_aspect=False, *, resolve_url=None, wide=False):
         existing = widget.get_pixbuf() if preserve else None
-        widget.set_size_request(size, size)
+        height=round(size*9/16) if wide else size
+        widget.set_size_request(size, height)
         token = (url, size, radius) + (('original-v1',) if high_quality else ())
         # Spotify library rows now supply 64px artwork. Separate the corrected
         # source from already cached, enlarged thumbnails at every view size.
         if '/image/ab67616d' in str(url) and still_candidates(url)[0]!=url:
             token+=('spotify-original-v2',)
+        if wide:token+=('wide-v1',)
+        if high_quality and not keep_aspect and str(url).startswith('https://i.ytimg.com/vi/'):
+            token+=('youtube-square-v1',)
         if keep_aspect:token+=('aspect-v1',)
         if resolve_url is not None:token+=('resolved-url-v1',)
         widget._art_token = token
@@ -56,7 +60,8 @@ class Artwork:
         if size not in self.placeholders:
             self.placeholders[size] = GdkPixbuf.Pixbuf.new_from_file_at_scale(
                 str(self.placeholder), size, size, True)
-        widget.set_from_pixbuf(existing.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
+        if wide:widget.clear()
+        else:widget.set_from_pixbuf(existing.scale_simple(size, size, GdkPixbuf.InterpType.BILINEAR)
                                if existing else self.placeholders[size])
         self.pool.submit(self._fetch, widget, token, on_loaded, resolve_url)
 
@@ -111,10 +116,19 @@ class Artwork:
                     source.thumbnail((size,size),Image.Resampling.LANCZOS)
                     image = source
                 else:
-                    image = (ImageOps.pad if 'original-v1' in token else ImageOps.fit)(source, (size, size), Image.Resampling.LANCZOS)
-                    mask = Image.new('L', (size*3, size*3))
-                    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size*3 - 1, size*3 - 1), radius*3, fill=255)
-                    mask = mask.resize((size,size),Image.Resampling.LANCZOS)
+                    height = round(size*9/16) if 'wide-v1' in token else size
+                    if 'youtube-square-v1' in token and source.width>source.height:
+                        if source.width*3==source.height*4:
+                            band=round(source.height/8)
+                            source=source.crop((0,band,source.width,source.height-band))
+                        image=ImageOps.fit(source,(size,size)).filter(ImageFilter.GaussianBlur(size/18))
+                        face=ImageOps.contain(source,(size,size),Image.Resampling.LANCZOS)
+                        image.alpha_composite(face,((size-face.width)//2,(size-face.height)//2))
+                    else:
+                        image = (ImageOps.pad if 'original-v1' in token else ImageOps.fit)(source, (size, height), Image.Resampling.LANCZOS)
+                    mask = Image.new('L', (size*3, height*3))
+                    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size*3 - 1, height*3 - 1), radius*3, fill=255)
+                    mask = mask.resize((size,height),Image.Resampling.LANCZOS)
                     image.putalpha(mask)
                 temp = path.with_suffix(f'.{threading.get_ident()}.next.png')
                 image.save(temp)
