@@ -6,7 +6,7 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-## Ember 2.1 RC 1 · Daft Punk in neon
+## Ember 2.1 RC 2 · Daft Punk in neon
 
 ![Daft Punk on YouTube in Ember](docs/media/preview/youtube-daft-punk.png)
 
@@ -16,7 +16,7 @@
 
 **Sign in once, listen in Ember.** Choose YouTube under Accounts & sign-in, sign in with Google and close the Firefox window. Sign-in is optional. Playback uses yt-dlp with a dedicated Firefox profile. YouTube may ask you to sign in again or restrict your account.
 
-[**Get the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.1)
+[**Get the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.2)
 
 ---
 

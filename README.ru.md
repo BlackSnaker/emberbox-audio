@@ -5,7 +5,7 @@
 
 [English](README.md) · **Русский** · [Системные требования](#системные-требования)
 
-## Ember 2.1 RC 1 · Неон Daft Punk
+## Ember 2.1 RC 2 · Неон Daft Punk
 
 ![Страница Daft Punk в Ember · YouTube](docs/media/preview/youtube-daft-punk.png)
 
@@ -15,7 +15,7 @@
 
 **Один вход для встроенного плеера.** В разделе «Аккаунты и вход» выбери YouTube, войди через Google и закрой окно Firefox. Дальше слушай в Ember. Вход по желанию. Для воспроизведения yt-dlp использует отдельный профиль Firefox. YouTube может запросить повторный вход или ограничить аккаунт.
 
-[**Открыть релиз-кандидат для Linux →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.1)
+[**Открыть релиз-кандидат для Linux →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.2)
 
 ---
 

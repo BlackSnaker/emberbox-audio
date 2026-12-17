@@ -2,7 +2,7 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
-## [2.1.0-rc.1](docs/releases/2.1.0-rc.1.md) · 2026-12-17
+## [2.1.0-rc.2](docs/releases/2.1.0-rc.2.md) · 2026-12-17
 
 YouTube channel pages, optional Firefox sign-in and track preloading. This build also includes video podcasts with a mini player and gentle parallax on artist pages without video artwork.
 

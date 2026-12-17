@@ -465,6 +465,12 @@ def run():
                 host.title.set_text('')
                 host.position, host.playing = 0, False
                 stage.update()
+                if source == 'youtube':
+                    assert not stage.youtube_login_needed()
+                    with patch.object(host, 'youtube', SimpleNamespace(failed=True, login_required=True)):
+                        assert stage.youtube_login_needed()
+                        with patch.object(host, 'podcast_audio', SimpleNamespace(enabled=True), create=True):
+                            assert not stage.youtube_login_needed()
                 host.title.set_text('Next fixture · '+source)
                 host.artist.set_text('Другой исполнитель')
                 host.art_url = 'fixture:'+source

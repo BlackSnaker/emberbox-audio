@@ -806,8 +806,10 @@ class FullscreenPlayer:
 
     def youtube_login_needed(self):
         h=self.host
-        return (h.source=='youtube' and h.youtube_mode=='native' and
-                h.youtube.failed and h.youtube.login_required and not h.podcast_audio.enabled)
+        audio=getattr(h,'youtube',None)
+        return (h.source=='youtube' and getattr(h,'youtube_mode',None)=='native' and
+                getattr(audio,'failed',False) and getattr(audio,'login_required',False) and
+                not getattr(getattr(h,'podcast_audio',None),'enabled',False))
 
     def open_album(self):
         if self.youtube_login_needed():
