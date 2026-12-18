@@ -18,6 +18,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from mirror_pan_gl import MirrorPanGL
+from platforms.gl_area import GLArea
 from mirror_facet_atlas import bake
 
 WIDTH, HEIGHT = 384, 216
@@ -57,9 +58,13 @@ def straight(pixels):
 class Frames:
     def __init__(self):
         self.window = Gtk.Window(title='Ember mirror panorama · isolated fixture')
+        if sys.platform == 'darwin':
+            from platforms.macos import landscape
+            bounds = landscape(self.window.get_display()).get_geometry()
+            self.window.move(bounds.x + 80, bounds.y + 80)
         self.window.set_decorated(False)
         self.window.set_resizable(False)
-        self.area = Gtk.GLArea()
+        self.area = GLArea()
         self.area.set_required_version(3, 2)
         self.area.set_use_es(False)
         self.area.set_has_alpha(True)
@@ -190,6 +195,25 @@ with patch('urllib.request.urlopen', side_effect=AssertionError('Unexpected fixt
     try:
         still = frames.capture(atlas)
         print('Mirror GL renderer:',frames.driver.renderer,flush=True)
+        if sys.platform == 'darwin':
+            # Compare the real mapped BGRA buffer with synchronous RGBA reads.
+            # The first moving frame primes the pipeline. Static phases bypass it.
+            def mapped_pixels():
+                data = frames.area.surface.get_data()
+                bgra = np.frombuffer(data, np.uint8).reshape(HEIGHT, WIDTH, 4)
+                return bgra[::-1, :, [2, 1, 0, 3]].copy()
+
+            frames.area.streaming = True
+            first = frames.capture(atlas, .125)
+            assert np.array_equal(mapped_pixels(), first)
+            second = frames.capture(atlas, .25)
+            assert not np.array_equal(first, second)
+            assert np.array_equal(mapped_pixels(), first)
+            frames.capture(atlas, .375)
+            assert np.array_equal(mapped_pixels(), second)
+            frames.area.streaming = False
+            paused = frames.capture(atlas, .5)
+            assert np.array_equal(mapped_pixels(), paused)
         assert frames.uploads == 1, 'A mirror panorama uploads once when first selected'
         assert np.all(still[..., :3] <= still[..., 3, None] + 1), 'Shader output must remain premultiplied'
         centre = still[HEIGHT // 3:HEIGHT * 2 // 3, WIDTH * 3 // 8:WIDTH * 5 // 8]

@@ -35,6 +35,8 @@ class QuartzArea(Gtk.DrawingArea):
         super().__init__()
         self.set_has_window(False)
         self.dirty = True
+        self.transfer = None
+        self.streaming = self.transfer_failed = False
         self.context = P()
         self.fb, self.rb = U(), U()
         self.size = self.surface = self.error = None
@@ -102,7 +104,8 @@ class QuartzArea(Gtk.DrawingArea):
         self.dirty = True
         self.queue_draw()
 
-    def queue_edges(self, band):
+    def queue_edges(self, band, moving=True):
+        self.streaming = moving
         # The mirror shader's central 26% is fully transparent.
         self.dirty = True
         w, h = self.get_allocated_width(), self.get_allocated_height()
@@ -117,17 +120,32 @@ class QuartzArea(Gtk.DrawingArea):
                 return False
             self.attach_buffers()
             w, h = self.size
-            resized = self.surface is None or (self.surface.get_width(),self.surface.get_height()) != self.size
+            resized = self.surface is None or (self.surface.get_width(), self.surface.get_height()) != self.size
             if self.dirty or resized:
                 self.dirty = False
                 if not self.emit('render', None) or not self.get_visible():
                     return False
-                if resized:
-                    self.surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
-                self.surface.flush()
-                pixels = C.c_ubyte.from_buffer(self.surface.get_data())
-                gl.glReadPixels(0, 0, w, h, 0x80E1, 0x8367, C.byref(pixels))
-                self.surface.mark_dirty()
+                if self.transfer and self.transfer.size != self.size:
+                    self.transfer.close()
+                    self.transfer = self.surface = None
+                if self.streaming and not self.transfer and not self.transfer_failed:
+                    from .transfer import Transfer
+                    self.transfer = Transfer(w, h)
+                if self.transfer:
+                    try:
+                        self.surface = self.transfer.frame(self.streaming)
+                    except RuntimeError as error:
+                        logging.warning('%s. Using synchronous readback.', error)
+                        self.transfer.close()
+                        self.transfer = self.surface = None
+                        self.transfer_failed = True
+                if not self.transfer:
+                    if resized or self.surface is None:
+                        self.surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+                    self.surface.flush()
+                    pixels = C.c_ubyte.from_buffer(self.surface.get_data())
+                    gl.glReadPixels(0, 0, w, h, 0x80E1, 0x8367, C.byref(pixels))
+                    self.surface.mark_dirty()
             cr.save()
             cr.translate(0, self.get_allocated_height())
             cr.scale(self.get_allocated_width()/w, -self.get_allocated_height()/h)
@@ -140,12 +158,19 @@ class QuartzArea(Gtk.DrawingArea):
 
     def _discard(self, *_):
         self.surface = None
+        if self.transfer:
+            self.transfer.pending = None
 
     def _release(self, *_):
         self._discard()
         if self.context:
+            if self.transfer:
+                self.make_current()
+                self.transfer.close()
+                self.transfer = None
             if gl.CGLGetCurrentContext() == self.context.value:
                 gl.CGLSetCurrentContext(None)
             gl.CGLReleaseContext(self.context)
         self.context, self.fb, self.rb = P(), U(), U()
+        self.transfer_failed = False
         self.size = self.error = None

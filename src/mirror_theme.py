@@ -2,6 +2,7 @@
 import ctypes as C
 import weakref
 import math
+import sys
 import time
 from gi.repository import Gtk,Gdk,GLib
 from source_picker import text
@@ -140,6 +141,14 @@ class MirrorSurface:
                 if isinstance(widget,Gtk.Box) and any(widget.get_style_context().has_class(name) for name in
                         ('card','stage-console','stage-art-shell','cover-surface','lamp-well','stage-nav')):
                     self.materials.append(MaterialCache(widget,self))
+                elif self.stage and sys.platform == 'darwin':
+                    # Quartz repaints the controls over both moving margins.
+                    # Retain their expensive CSS shadows, never the live labels.
+                    style=widget.get_style_context()
+                    if (isinstance(widget,Gtk.Box) and style.has_class('listen-next') or
+                        type(widget) in (Gtk.Button,Gtk.ToggleButton) and any(style.has_class(name) for name in
+                            ('stage-tab','stage-quiet','stage-transport','stage-artist-link','stage-album-link'))):
+                        self.materials.append(MaterialCache(widget,self))
                 if isinstance(widget,Gtk.Container):
                     for child in widget.get_children():visit(child)
             visit(self.overlay)
@@ -186,8 +195,15 @@ class MirrorSurface:
             self.phase=(self.phase+dt*speed*PHASES/PERIOD)%PHASES
         self.last=now
         cadence=1/60 if self.facets and self.facets.driver else 1/24 if self.facets else 1/30
-        if self.painted_at is None or now-self.painted_at>=cadence-.001:
-            self.painted_at=now;gain=self.rhythm.timing.gain
+        # Keep the 60 Hz deadline anchored through Quartz frame-clock jitter.
+        # A late tick must not push the next deadline forward by a whole frame.
+        streaming=self.facets and self.facets.driver and hasattr(self.facets.gl,'queue_edges')
+        tolerance=.004 if streaming else .001
+        if self.painted_at is None or now-self.painted_at>=cadence-tolerance:
+            if streaming and self.painted_at is not None and now-self.painted_at<1.5*cadence:
+                self.painted_at+=cadence
+            else:self.painted_at=now
+            gain=self.rhythm.timing.gain
             visual=self.optics.values;palette=self.cover_palette.values
             changed=(self.drawn_age is None or abs(self.age-self.drawn_age)>.0001 or abs(gain-self.drawn_gain)>.0005
                      or self.drawn_optics is None or any(abs(a-b)>.0005 for a,b in zip(visual,self.drawn_optics))

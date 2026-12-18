@@ -21,6 +21,9 @@ def hardware_available():
     The theme worker calls this before handing its material back to GTK.
     """
     if os.environ.get('LIBGL_ALWAYS_SOFTWARE','').lower() in ('1','true','yes'):return False
+    # QuartzArea requests an accelerated CGL format and MirrorPanGL verifies
+    # the renderer. Probing a separate Gtk.GLArea can reject a working CGL path.
+    if sys.platform == 'darwin':return True
     code = r'''import ctypes as C,sys
 from ctypes.util import find_library
 import gi

@@ -32,6 +32,7 @@ window.show_all();settle(.2)
 class Owner:enabled=False;failed=False;suspended=False
 owner=Owner()
 cache=MaterialCache(box,owner)
+button_cache=MaterialCache(button,owner)
 def pixels():
     cairo,gtk,pointer=bindings();a=box.get_allocation();scale=box.get_scale_factor()
     width,height=a.width*scale,a.height*scale
@@ -51,6 +52,12 @@ try:
     builds=cache.builds
     for _ in range(10):pixels()
     assert cache.builds==builds,'Movement must reuse the same material surface'
+    button.set_label('Pause');settle(.1)
+    assert np.any(pixels()!=cached),'Button text must remain live over cached shadows'
+    button.set_state_flags(Gtk.StateFlags.PRELIGHT,False);settle(.3)
+    hovered=pixels();owner.enabled=False
+    assert np.percentile(np.abs(hovered.astype(int)-pixels().astype(int)),99.9)<=2
+    owner.enabled=True;button.unset_state_flags(Gtk.StateFlags.PRELIGHT)
     label.set_text('The next track is still live');settle(.05);changed=pixels()
     assert np.any(changed!=cached),'Children must not be frozen into the material'
     provider.load_from_data(b'.fixture-material { padding: 15px; border-radius: 25px; background: #512d36; border: 1px solid #a97856; }')
@@ -78,4 +85,4 @@ try:
         assert all(v.surface is not None for v in snow.materials),'Resume must prime static materials too'
     finally:snow.close()
     print('PASS GTK-equivalent material pixels, retained cache, live children and suspended cleanup')
-finally:cache.close();window.destroy()
+finally:button_cache.close();cache.close();window.destroy()

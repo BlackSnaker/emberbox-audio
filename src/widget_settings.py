@@ -1,4 +1,5 @@
 """Sectioned desktop settings on a small, tactile liquid-glass surface."""
+import sys
 from functools import lru_cache
 from pathlib import Path
 from PIL import Image, ImageDraw
@@ -98,7 +99,10 @@ class SettingsMenu:
 
     def dismiss_for(self, window):
         for popup in tuple(self.popups_for(window)):
-            popup.dismiss()
+            if sys.platform == 'darwin':
+                popup.popdown()
+            else:
+                popup.dismiss()
 
     def is_open_for(self, window):
         return any(popup.get_mapped() for popup in self.popups_for(window))
@@ -111,6 +115,17 @@ class SettingsMenu:
         try:
             for key, button in self.section_buttons.items():
                 button.set_active(key == name)
+            if sys.platform == 'darwin' and self.stack.get_mapped():
+                # Quartz can invalidate the outgoing scroller between switching
+                # pages and GtkStack taking its first crossfade snapshot.
+                outgoing = self.stack.get_visible_child()
+                if outgoing and outgoing != self.scrolls[name]:
+                    def allocate(stack, _cr):
+                        stack.disconnect(handler)
+                        if outgoing.get_mapped():
+                            outgoing.size_allocate(outgoing.get_allocation())
+                        return False
+                    handler = self.stack.connect('draw', allocate)
             self.stack.set_visible_child_name(name)
             self.navigation.select(self.section_buttons[name])
         finally:

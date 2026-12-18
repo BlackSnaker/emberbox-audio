@@ -17,6 +17,9 @@ export PYTHONPATH="$PWD/src"
 if [[ ${1:-} == --spectrum ]]; then
     exec .venv/bin/python -B tools/macos/spectrum_test.py
 fi
+if [[ ${1:-} == --mirror-benchmark ]]; then
+    exec .venv/bin/python -B -X faulthandler tools/macos/mirror_benchmark.py
+fi
 if [[ ${1:-} == --benchmark ]]; then
     exec .venv/bin/python -B -X faulthandler tools/macos/benchmark.py
 fi

@@ -53,6 +53,7 @@ class MaterialCache:
     def draw(self,_widget,cr,_data):
         owner=self.owner()
         if self.closed or self.failed:return False
+        if self.widget.has_visible_focus():return False
         if not owner or not owner.enabled or owner.failed or owner.suspended:
             self.clear();return False
         width,height=self.widget.get_allocated_width(),self.widget.get_allocated_height()
@@ -73,6 +74,7 @@ class MaterialCache:
     def close(self):
         if self.closed:return
         self.closed=True
-        if self.handler:self.gobject.g_signal_handler_disconnect(self.ptr,self.handler);self.handler=0
+        if self.handler and self.widget.handler_is_connected(self.handler):self.widget.disconnect(self.handler)
+        self.handler=0
         if self.widget.handler_is_connected(self.style_signal):self.widget.disconnect(self.style_signal)
         self.clear()

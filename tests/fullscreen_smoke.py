@@ -126,7 +126,12 @@ class FixtureHost:
         self.window.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
         self.window.set_keep_below(True)
         self.window.set_default_size(320, 180)
-        self.window.move(45, 60)
+        if sys.platform == 'darwin':
+            from platforms.macos import landscape
+            bounds = landscape(self.window.get_display()).get_geometry()
+            self.window.move(bounds.x + 45, bounds.y + 60)
+        else:
+            self.window.move(45, 60)
         self.drawer = Gtk.Revealer()
         self.drawer.set_reveal_child(True)
         self.cover=Gtk.Image.new_from_pixbuf(cover.scale_simple(96,96,GdkPixbuf.InterpType.BILINEAR))

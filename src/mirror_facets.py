@@ -81,7 +81,7 @@ class FacetLayer:
         width,height=self.area.get_allocated_width(),self.area.get_allocated_height()
         band=math.ceil(width*.37);self.damage=band*height*2
         if self.driver:
-            if hasattr(self.gl,'queue_edges'):self.gl.queue_edges(band)
+            if hasattr(self.gl,'queue_edges'):self.gl.queue_edges(band, bool(owner.tick))
             else:self.gl.queue_render()
         else:
             self.fallback.queue_draw_area(0,0,band,height)

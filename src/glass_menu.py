@@ -5,6 +5,7 @@ closing; the menu never reads the desktop, blurs live pixels or starts a timer.
 Sizing follows the monitor, including when its anchor is a tiny Mini widget.
 """
 import os
+import sys
 import weakref
 import gi
 gi.require_version('Gtk', '3.0')
@@ -406,9 +407,20 @@ class GlassPopover(Gtk.Window):
             self.get_style_context().add_class('menu-keyboard')
             backward = event.keyval == Gdk.KEY_ISO_Left_Tab or bool(event.state & Gdk.ModifierType.SHIFT_MASK)
             direction = Gtk.DirectionType.TAB_BACKWARD if backward else Gtk.DirectionType.TAB_FORWARD
+            previous = self.get_focus()
             if not self.child_focus(direction):
                 self.set_focus(None)
                 self.child_focus(direction)
+            if (sys.platform == "darwin" and isinstance(previous, Gtk.Button) and
+                    self.get_focus() is previous and isinstance(previous.get_parent(), Gtk.Box)):
+                # Quartz can report successful traversal while retaining focus
+                # on the very same toggle in an undecorated popup.
+                siblings = previous.get_parent().get_children()
+                index = siblings.index(previous)
+                for target in (siblings[:index][::-1] if backward else siblings[index+1:]):
+                    if target.get_can_focus() and target.get_mapped() and target.is_sensitive():
+                        target.grab_focus()
+                        break
             return True
         return False
 

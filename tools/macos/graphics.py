@@ -63,6 +63,14 @@ def check():
             i = (y*192+96)*4
             assert bytes(data[i:i+4]) == bgra
         assert data[3] == 0
+        reference = bytes(data)
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        for moving in (True, True, True, False):
+            area.queue_edges(36, moving)
+            assert area.do_draw(cr)
+            output.flush()
+            assert area.transfer.size == (192, 192)
+            assert bytes(data) == reference
     finally:
         driver.close()
         window.destroy()
