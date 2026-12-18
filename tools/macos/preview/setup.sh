@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+cd "$(dirname "$0")"
+export PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_UPGRADE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+unset PYTHONHOME PYTHONPATH VIRTUAL_ENV
+apps="${1:-$HOME/Applications}"
+app="$apps/Ember 2.1 Mac Preview 1.app"
+runtime="$app/Contents/Resources/runtime"
+mkdir -p "$apps"
+if [[ -e "$app" || -L "$app" ]]; then
+    echo "Destination already exists: $app"
+    exit 12
+fi
+echo 'STEP 1'
+missing=()
+for package in python@3.14 adwaita-icon-theme gtk+3 gobject-introspection pkgconf librsvg mpv ffmpeg deno; do
+    [[ -d /opt/homebrew/opt/$package ]] || missing+=("$package")
+done
+if (( ${#missing[@]} )); then
+    /opt/homebrew/bin/brew install "${missing[@]}"
+fi
+echo 'STEP 2'
+mkdir "$app"
+# Clean up only the fresh directory reserved by this run.
+trap 'rm -rf -- "$app"' EXIT
+/usr/bin/ditto "Player" "$app"
+cd "$runtime"
+/opt/homebrew/opt/python@3.14/bin/python3.14 -m venv .venv
+echo 'STEP 3'
+.venv/bin/python -m pip install --no-input -c constraints.txt -r requirements-macos.txt
+.venv/bin/python -m pip check
+echo 'STEP 4'
+"$app/Contents/MacOS/Ember" --check
+trap - EXIT
+echo 'STEP 5'

@@ -13,4 +13,4 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>LSUIElement</key><true/>
 </dict></plist>
 PLIST
-MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc -O tools/macos/WebPlayer.swift -o "$app/MacOS/EmberWeb"
+MACOSX_DEPLOYMENT_TARGET=14.0 xcrun swiftc -target "$(uname -m)-apple-macosx14.0" -O tools/macos/WebPlayer.swift -o "$app/MacOS/EmberWeb"
