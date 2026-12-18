@@ -268,7 +268,7 @@ jobs:
       - name: Silent motion artwork
         run: GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/motion_smoke.py
   build-linux-release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.repository == 'BlackSnaker/emberbox-audio'
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-mac-preview.') && github.repository == 'BlackSnaker/emberbox-audio'
     needs: [smoke, installer, quest, quest-android]
     runs-on: ubuntu-24.04
     steps:

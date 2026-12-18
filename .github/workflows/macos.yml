@@ -2,6 +2,7 @@ name: Ember macOS
 on:
   push:
     branches: ['macos/**']
+    tags: ['v*-mac-preview.*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -14,7 +15,13 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: tools/macos/install.sh
+      - name: Install using the Mac preview Python version
+        run: |
+          brew install python@3.14
+          EMBERBOX_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
+          export EMBERBOX_PYTHON
+          export PIP_CONSTRAINT="$PWD/tools/macos/preview/constraints.txt"
+          tools/macos/install.sh
       - run: tools/macos/run.sh --test
       - run: tools/macos/run.sh --spectrum
       - run: tools/macos/run.sh --smoke
