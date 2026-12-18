@@ -34,24 +34,49 @@ class PendingNowPlaying:
 
 
 class PlayerVolume:
-    """Control only Ember's active libmpv instance, never the system mixer."""
+    """Control Ember's active player without changing the system mixer."""
     def __init__(self, changed, current):
         self.changed = changed
         self.current = current
         self.volume = self.gain = 1.0
         self.available = self.muted = False
-        self.target = self.player = None
+        self.target = self.player = self.web = None
+        self.initialized = False
+        self.last_state = None
 
     def refresh(self, target):
         self.target = target
-        player = getattr(self.current(), 'mpv', None)
+        transport = self.current()
+        if getattr(transport, 'source', '') == 'apple-music' and getattr(transport, 'webkit', False):
+            value = transport.state.get('playerVolume')
+            if transport.enabled and isinstance(value, (float, int)) and 0 <= value <= 1:
+                if self.web is not transport:
+                    self.web, self.player, self.available = transport, None, True
+                    if not self.initialized:
+                        self.volume = value
+                    self.initialized = True
+                    self._apply()
+                elif (not transport.state.get('staleVolume') and not transport.volume_busy and transport.pending_volume is None
+                      and not self.muted and self.gain == 1 and self.last_state is not transport.state
+                      and abs(self.volume-value) > .001):
+                    self.volume = value
+                    self.changed(self)
+                self.last_state = transport.state
+                return
+        if self.web is not None:
+            self.web = None
+            self.available = False
+            self.changed(self)
+        player = getattr(transport, 'mpv', None)
         if player is not self.player:
             self.player = player
             self.available = player is not None
             self._apply()
 
     def _apply(self):
-        if self.player is not None:
+        if self.web is not None:
+            self.web.set_player_volume(0. if self.muted else self.volume * self.gain)
+        elif self.player is not None:
             try:
                 self.player.command_async('set', 'volume', str(self.volume * self.gain * 100))
                 self.player.command_async('set', 'mute', 'yes' if self.muted else 'no')
@@ -61,6 +86,7 @@ class PlayerVolume:
         self.changed(self)
 
     def set_volume(self, value):
+        self.initialized = True
         self.volume = max(0., min(1., value))
         self._apply()
 
@@ -76,7 +102,7 @@ class PlayerVolume:
         pass
 
     def close(self):
-        self.player = self.current = self.changed = None
+        self.web = self.player = self.current = self.changed = None
 
 
 def landscape(display):

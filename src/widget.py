@@ -2013,6 +2013,9 @@ class Widget:
         elapsed = min(elapsed, 0.05)
         if self.playing and (not MACOS or not self.sound.muted) and time.monotonic() - self.meter.last_sample < 0.35:
             targets = self.meter.levels
+        elif MACOS and self.playing and self.sound.web is not None:
+            from platforms.macos.lamps import glow
+            targets = glow(self.sound, time.monotonic())
         else:
             targets = (0.0,) * 9
         for index in range(len(self.visual_levels)):

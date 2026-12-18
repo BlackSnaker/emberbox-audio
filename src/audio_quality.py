@@ -40,6 +40,9 @@ def describe(state):
             else text('Stereo','Стерео') if channels==2 else text('Mono','Моно') if channels==1 else f'{channels} '+text('channels','каналов'))
     output_rate=bounded(value.get('outputSampleRate'),8000,768000)
     if known and output_rate and output_rate!=rate:details.append(text('Output','Выход')+': '+f'{output_rate/1000:g} '+text('kHz','кГц'))
+    output_channels=int(bounded(value.get('outputChannels'),1,32))
+    if known and output_channels and output_channels!=channels:
+        details.append(f'mpv → {output_channels} '+text('ch','кан.'))
     if known and bitrate:details.append('≈ '+f'{bitrate/1000:.0f}'+' '+text('kbps','кбит/с'))
     available=state.get('availableFormats')
     available=[FORMATS[k] for k in FORMATS if k in available] if isinstance(available,list) else []
@@ -75,7 +78,7 @@ def describe(state):
         policy=reason
         if spatial.get('recovery')=='restored':
             policy+=' '+text('Standard playback restored.','Восстановлено обычное воспроизведение.')
-    return {'badge':badge,'known':known,'name':name,'details':' · '.join(details),'available':available,'policy':policy}
+    return {'mpvRate':output_rate if value.get('evidence')=='mpv' else 0,'badge':badge,'known':known,'name':name,'details':' · '.join(details),'available':available,'policy':policy}
 
 
 def current(host):

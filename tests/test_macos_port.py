@@ -112,3 +112,29 @@ class DesktopKeys(unittest.TestCase):
         press('Escape')
         press('F11')
         self.assertEqual(stage.dismiss.call_count, 2)
+
+
+class MusicKitVolumeTests(unittest.TestCase):
+    def test_web_volume_mute_duck_and_detach(self):
+        from platforms.macos.lamps import glow
+        web = Mock(source='apple-music', webkit=True, enabled=True, state={'playerVolume': .42})
+        control = PlayerVolume(Mock(), lambda: web)
+        control.refresh('apple-music')
+        self.assertTrue(control.available)
+        self.assertEqual(control.volume, .42)
+        control.set_volume(.6)
+        control.set_ducking(.5)
+        web.set_player_volume.assert_called_with(.3)
+        self.assertNotEqual(glow(control, 1), glow(control, 2))
+        control.toggle_mute()
+        web.set_player_volume.assert_called_with(0.)
+        self.assertFalse(any(glow(control, 2)))
+        control.toggle_mute()
+        web.set_player_volume.assert_called_with(.3)
+        web.enabled = False
+        web.mpv = None
+        control.refresh(None)
+        self.assertFalse(control.available)
+        web.set_player_volume.reset_mock()
+        control.set_volume(.8)
+        web.set_player_volume.assert_not_called()

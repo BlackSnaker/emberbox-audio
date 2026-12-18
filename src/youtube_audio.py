@@ -112,7 +112,7 @@ class YouTubeAudio:
 
         for name in ('time-pos', 'duration', 'pause', 'eof-reached',
                      'paused-for-cache', 'media-title', 'metadata',
-                     'audio-codec-name','audio-params','audio-bitrate'):
+                     'audio-codec-name','audio-params','audio-out-params','audio-bitrate'):
             player.observe_property(name, lambda key, value: emit('property', key, value))
 
         @player.event_callback('file-loaded')
@@ -148,7 +148,7 @@ class YouTubeAudio:
                 self.prepared.ready = True
             elif kind == 'property' and args[0] in (
                     'duration', 'media-title', 'metadata', 'audio-codec-name',
-                    'audio-params', 'audio-bitrate'):
+                    'audio-params','audio-out-params', 'audio-bitrate'):
                 self.prepared.properties[args[0]] = args[1]
         return False
 
@@ -326,13 +326,18 @@ class YouTubeAudio:
     def _on_property(self, name, value):
         if self.closed:
             return False
-        if name in ('audio-codec-name','audio-params','audio-bitrate'):
+        if name in ('audio-codec-name','audio-params','audio-out-params','audio-bitrate'):
             if not (self.loading or self.loaded) or self.failed:return False
             self.quality['evidence']='mpv'
             if name=='audio-codec-name':self.quality['codec']=str(value or '').lower()
             elif name=='audio-params':
                 params=value if isinstance(value,dict) else {}
                 self.quality.update(sampleRate=params.get('samplerate',0),channels=params.get('channel-count',0))
+                if (self.current or {}).get('source')=='local':
+                    self.quality['bitDepth']=self.current.get('bitDepth',0)
+            elif name=='audio-out-params':
+                params=value if isinstance(value,dict) else {}
+                self.quality.update(outputSampleRate=params.get('samplerate',0),outputChannels=params.get('channel-count',0))
             else:self.quality['bitrate']=value or 0
         if name == 'time-pos' and value is not None:
             self.position = max(0., float(value))

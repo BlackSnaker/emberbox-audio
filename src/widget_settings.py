@@ -261,6 +261,24 @@ class SettingsMenu:
 
         audio = self.pages['audio']
         audio.pack_start(label(text('Sound & transitions', 'Звук и переходы'), 'menu-section-title'), False, False, 0)
+        if sys.platform == 'darwin':
+            from local_audio import MATCH_RATE
+            match = Gtk.CheckButton(label=text('Match local sample rate after restart',
+                                                'Частота по файлу после перезапуска'))
+            match.set_active(MATCH_RATE.is_file())
+            def change_rate(button):
+                try:
+                    if button.get_active():
+                        MATCH_RATE.parent.mkdir(parents=True, exist_ok=True)
+                        MATCH_RATE.touch()
+                    else:
+                        MATCH_RATE.unlink(missing_ok=True)
+                except OSError:
+                    button.set_active(MATCH_RATE.is_file())
+            match.connect('toggled', change_rate)
+            audio.pack_start(match, False, False, 0)
+            audio.pack_start(label(text('May change the shared device format if supported.',
+                                        'Может изменить частоту общего аудиовыхода, если устройство позволяет.')), False, False, 0)
         flow = getattr(self, 'flow', None)
         if flow:
             from flow_control import FlowControl

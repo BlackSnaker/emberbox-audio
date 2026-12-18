@@ -20,12 +20,7 @@ from spatial_fairplay import FairPlay
 from spatial_seek import Seeks,SeekCancelled,PcmWriter
 from flow_peaks import PeakBins
 
-resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-# PR_SET_DUMPABLE also prevents system crash handlers from retaining audio.
-import ctypes
-if ctypes.CDLL(None).prctl(4,0,0,0,0)!=0:raise RuntimeError('SPATIAL_DUMP_PROTECTION')
-if ctypes.CDLL(None).prctl(1,15,0,0,0)!=0:raise RuntimeError('SPATIAL_PARENT_PROTECTION')
-if os.getppid()==1:os._exit(1)
+
 
 class PeaksReady(Exception):pass
 
@@ -178,6 +173,14 @@ def decode_pass(args,prepared,runtime,rate,cdm,licensed,license_key,writer,origi
 
 
 def main():
+    if sys.platform!="linux":raise RuntimeError("SPATIAL_WORKER_LINUX_ONLY")
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    if sys.platform=="linux":
+        # PR_SET_DUMPABLE also prevents system crash handlers from retaining audio.
+        import ctypes
+        if ctypes.CDLL(None).prctl(4,0,0,0,0)!=0:raise RuntimeError('SPATIAL_DUMP_PROTECTION')
+        if ctypes.CDLL(None).prctl(1,15,0,0,0)!=0:raise RuntimeError('SPATIAL_PARENT_PROTECTION')
+        if os.getppid()==1:os._exit(1)
     threading.Thread(target=listen,daemon=True).start()
     args=bootstrap.get(timeout=10);runtime=args['runtime'];prepared=args.get('prepared')
     for key in ('host','decoder'):

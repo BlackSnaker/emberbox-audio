@@ -1,5 +1,7 @@
 """Warm frosted-glass quality badge; details open by click, never on hover."""
 import math
+import sys
+import threading
 import random
 from PIL import Image,ImageFilter,ImageDraw
 from gi.repository import Gtk,Gdk,GdkPixbuf,GLib
@@ -111,6 +113,7 @@ class QualityBadge(Gtk.Button):
         self.set_halign(Gtk.Align.START);self.set_valign(Gtk.Align.CENTER)
         self.set_has_tooltip(False);self.set_no_show_all(True)
         self.get_accessible().set_name(text('Audio quality · details','Качество звука · подробнее'))
+        self.output=None;self.reading=False
         self.model=None;self.popover=None;self.panel=None
         self.connect('clicked',self.open_details)
         self.connect('destroy',lambda *_:self.popover.destroy() if self.popover else None)
@@ -132,7 +135,30 @@ class QualityBadge(Gtk.Button):
             if appearance:appearance.decorate_popup(self.popover)
             self.panel=FrostedPanel();self.popover.add(self.panel)
             self.popover.connect('closed',lambda *_:setattr(self.panel,'backdrop',None))
+        self.output=None
         self.populate();self.panel.prepare(self.get_toplevel());self.popover.popup()
+        if sys.platform=='darwin' and not self.reading:
+            self.reading=True
+            self.read_output()
+
+    def read_output(self):
+        if not self.popover or not self.popover.get_visible():
+            self.reading=False
+            return False
+        def read():
+            from platforms.macos.coreaudio import output
+            try:value=output()
+            except (OSError,ValueError,OverflowError):value=('',0)
+            GLib.idle_add(self.show_output,value)
+        threading.Thread(target=read,daemon=True).start()
+        return False
+
+    def show_output(self,value):
+        if self.popover and self.popover.get_visible() and value!=self.output:
+            self.output=value
+            self.populate()
+        GLib.timeout_add(1500,self.read_output)
+        return False
 
     def populate(self):
         box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=9);box.set_border_width(17)
@@ -153,4 +179,10 @@ class QualityBadge(Gtk.Button):
             line(text('AVAILABLE IN THE CATALOGUE','ДОСТУПНО В КАТАЛОГЕ'),'ember-quality-heading')
             line(' · '.join(model['available']),'ember-quality-detail')
             line(text('Available formats may differ from current playback.','Доступные форматы могут отличаться от текущего воспроизведения.'),'ember-quality-note')
+        if self.output:
+            name,rate=self.output
+            line(text('DEFAULT OUTPUT · COREAUDIO','СИСТЕМНЫЙ ВЫХОД · COREAUDIO'),'ember-quality-heading')
+            line((name+' · '+f'{rate/1000:g} '+text('kHz','кГц')) if rate else text('Unavailable','Недоступно'),'ember-quality-detail')
+            if rate and model.get('mpvRate') and rate!=model['mpvRate']:
+                line(text('Player and device rates differ.','Частоты плеера и устройства отличаются.'),'ember-quality-note')
         self.panel.set_content(box)

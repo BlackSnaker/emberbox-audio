@@ -1,5 +1,7 @@
 """Local-only libmpv transport with the same controls as connected sources."""
 import os
+import sys
+from paths import CONFIG_DIR
 from youtube_audio import YouTubeAudio
 from local_library import audio_path
 
@@ -34,6 +36,9 @@ class NativeLibraryAudio(YouTubeAudio):
         if self.current:self.play(self.current,start=self.position)
 
 
+MATCH_RATE = CONFIG_DIR / 'match-local-rate'
+
+
 class LocalAudio(NativeLibraryAudio):
     client_name='Emberbox Local Music'
     source_name='Local music / Локальная музыка'
@@ -44,7 +49,10 @@ class LocalAudio(NativeLibraryAudio):
         self.library=library
 
     def player_options(self):
-        return dict(ytdl=False,load_scripts=False,demuxer_lavf_o='protocol_whitelist=file')
+        options=dict(ytdl=False,load_scripts=False,demuxer_lavf_o='protocol_whitelist=file')
+        if sys.platform=='darwin' and MATCH_RATE.is_file():
+            options['coreaudio_change_physical_format']=True
+        return options
 
     def media_url(self,item):
         return str(audio_path(self.library.get(item['id'])['path']))

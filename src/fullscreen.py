@@ -1882,13 +1882,19 @@ class FullscreenPlayer:
         muted=self.mashups.client.muted if self.mashup_active() else self.host.sound.muted
         active=playing and not muted and time.monotonic()-meter.last_sample<.35
         targets=meter.levels if active else (0.,)*9
+        filament=0.
+        if (sys.platform=='darwin' and not active and playing and not muted
+                and not self.mashup_active() and self.host.sound.web is not None):
+            from platforms.macos.lamps import glow
+            targets=glow(self.host.sound,time.monotonic())
+            filament=sum(targets)/len(targets)
         if self.spread and self.page=='playing' and self.rim.get_settings().get_property('gtk-enable-animations'):
             level=self.rim_light+(max(targets)-self.rim_light)*(1-math.exp(-7*dt))
             if abs(level-self.rim_light)>.001:
                 self.rim_light=level
                 self.rim.set_opacity(min(1.,.32+.68*level))
         if not self.album_shelf.cue_open:
-            self.volume_meter.advance(getattr(meter,'rms_level',0.) if active else 0.,dt)
+            self.volume_meter.advance(getattr(meter,'rms_level',0.) if active else filament,dt)
         for i,(old,target) in enumerate(zip(self.levels,targets)):
             rate=24. if target>old else 11.
             offset=old-target;momentum=self.velocities[i]+rate*offset;decay=math.exp(-rate*dt)

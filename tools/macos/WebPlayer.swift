@@ -139,7 +139,7 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         case "enable":
             enabled = params["enabled"] as? Bool ?? false
             if enabled { reply(id); return }
-        case "status","browse","search","tracks","artist","artistSection","release","transport","play","seek","favorite","credits": break
+        case "volume","status","browse","search","tracks","artist","artistSection","release","transport","play","seek","favorite","credits": break
         default: reply(id,error:"UNSUPPORTED"); return
         }
         guard !failed else { reply(id,error:"LOAD_FAILED"); return }
@@ -154,6 +154,14 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         window.__emberboxPlaybackAllowed = allowed;
         \(script)
         const spotifyPage = expected === 'https://open.spotify.com';
+        if (!spotifyPage && request.method === 'volume') {
+            const music = window.MusicKit?.getInstance?.();
+            const value = request.params.value;
+            if (!music || !Number.isFinite(value) || value < 0 || value > 1)
+                return {emberError:'NOT_READY'};
+            music.volume = value;
+            return {volume:music.volume};
+        }
         if (request.method === 'enable') {
             window.__emberboxPlaybackIntent = {};
             document.querySelectorAll('audio,video').forEach(element => element.pause());
@@ -174,6 +182,10 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
                            'REGION_UNAVAILABLE','TIMEOUT','SIGN_IN_REQUIRED','NOT_READY'];
             const code = error?.errorCode || error?.message;
             return {emberError:known.includes(code) ? code : 'COMMAND_FAILED'};
+        }
+        if (!spotifyPage && request.method === 'status') {
+            const value = window.MusicKit?.getInstance?.()?.volume;
+            if (Number.isFinite(value)) result.playerVolume = value;
         }
         // Background WebKit may defer nonessential resources indefinitely.
         // Confirm both the signed-in widget and a mounted music view.

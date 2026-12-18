@@ -10,12 +10,7 @@ from flow_curves import point as curve_point
 RATE=int(os.environ.get('EMBERBOX_SPATIAL_RATE',RATE))
 if RATE not in (48000,192000):raise RuntimeError('SPATIAL_PCM_FORMAT')
 BLOCK=RATE//50;BUFFER=RATE*4
-resource.setrlimit(resource.RLIMIT_CORE,(0,0))
-# PR_SET_DUMPABLE also prevents system crash handlers from retaining audio.
-import ctypes
-if ctypes.CDLL(None).prctl(4,0,0,0,0)!=0:raise RuntimeError('SPATIAL_DUMP_PROTECTION')
-if ctypes.CDLL(None).prctl(1,15,0,0,0)!=0:raise RuntimeError('SPATIAL_PARENT_PROTECTION')
-if os.getppid()==1:os._exit(1)
+
 
 class Slot:
     def __init__(self,generation,origin,preroll=2):
@@ -225,6 +220,13 @@ def exact(stream,n):
 
 
 def main():
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    if sys.platform=="linux":
+        # PR_SET_DUMPABLE also prevents system crash handlers from retaining audio.
+        import ctypes
+        if ctypes.CDLL(None).prctl(4,0,0,0,0)!=0:raise RuntimeError('SPATIAL_DUMP_PROTECTION')
+        if ctypes.CDLL(None).prctl(1,15,0,0,0)!=0:raise RuntimeError('SPATIAL_PARENT_PROTECTION')
+        if os.getppid()==1:os._exit(1)
     output_lock=threading.Lock()
     def emit(value):
         with output_lock:print(json.dumps(value,separators=(',',':')),flush=True)
@@ -253,7 +255,7 @@ def main():
     import mpv
     player=mixer.player=mpv.MPV(config=False,idle=True,keep_open=True,vid='no',vo='null',audio_display='no',
         force_window=False,input_default_bindings=False,input_vo_keyboard=False,osc=False,
-        terminal=False,osd_level=0,ao='pulse',volume=100,volume_max=100,mute=False,
+        terminal=False,osd_level=0,ao='coreaudio' if sys.platform=='darwin' else 'pulse',volume=100,volume_max=100,mute=False,
         audio_client_name='Emberbox Audio · Apple Music',demuxer='rawaudio',
         demuxer_rawaudio_format='floatle',demuxer_rawaudio_rate=RATE,demuxer_rawaudio_channels='stereo',
         cache=False,demuxer_readahead_secs=.2,demuxer_max_bytes=131072,demuxer_max_back_bytes=0,audio_buffer=.1)

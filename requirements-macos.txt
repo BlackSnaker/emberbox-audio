@@ -5,3 +5,4 @@ python-mpv>=1.0.6
 yt-dlp[default]
 keyring>=25
 certifi
+scipy>=1.12

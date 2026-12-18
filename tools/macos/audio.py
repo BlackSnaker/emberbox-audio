@@ -6,6 +6,7 @@ from pathlib import Path
 from gi.repository import GLib
 from local_library import LocalLibrary
 from local_audio import LocalAudio
+from platforms.macos.coreaudio import output
 
 
 def wait_for(position):
@@ -30,6 +31,10 @@ with tempfile.TemporaryDirectory() as folder:
         wait_for(.4)
         assert audio.mpv.current_ao == 'coreaudio'
         assert audio.quality['codec'] == 'flac' and audio.quality['sampleRate'] == 48000
+        assert audio.quality['bitDepth'] == 16 and audio.quality['outputChannels'] == 2
+        device, rate = output()
+        assert device and rate > 0
+        print('Default output', device, rate)
         audio.seek(2)
         wait_for(1.9)
         audio.toggle()

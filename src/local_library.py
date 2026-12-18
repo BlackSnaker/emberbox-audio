@@ -84,7 +84,7 @@ class LocalLibrary:
         return added,failed
 
     def read_track(self,path):
-        tags={};duration=0.;embedded=False
+        tags={};duration=0.;embedded=False;depth=0
         try:
             result=subprocess.run(['ffprobe','-v','error','-protocol_whitelist','file',
                 '-show_format','-show_streams','-of','json',str(path)],capture_output=True,timeout=12,check=True)
@@ -92,6 +92,10 @@ class LocalLibrary:
             data=json.loads(result.stdout);streams=data.get('streams',[])
             if not any(s.get('codec_type')=='audio' for s in streams):raise ValueError('No audio stream')
             tags={str(k).lower():str(v)[:1000] for k,v in data.get('format',{}).get('tags',{}).items()}
+            audio=[s for s in streams if s.get('codec_type')=='audio']
+            if len(audio)==1 and audio[0].get('codec_name') in ('flac','alac'):
+                raw=str(audio[0].get('bits_per_raw_sample') or audio[0].get('bits_per_sample'))
+                if raw in ('8','16','20','24','32'):depth=int(raw)
             for stream in streams:
                 if stream.get('codec_type')=='audio':
                     tags={**{str(k).lower():str(v)[:1000] for k,v in stream.get('tags',{}).items()},**tags}
@@ -123,7 +127,7 @@ class LocalLibrary:
         artist=tags.get('artist') or tags.get('album_artist') or tags.get('albumartist') or ''
         album_id=identifier(str(path.parent)+'\0'+album)
         return {'source':'local','id':ident,'uri':'local:track:'+ident,'kind':'track','path':str(path),
-                'title':tags.get('title') or path.stem,'artist':artist,'album':album,'album_id':album_id,
+                'bitDepth':depth,'title':tags.get('title') or path.stem,'artist':artist,'album':album,'album_id':album_id,
                 'duration_ms':max(0,int(duration*1000)),'disc':number('disc'),'track':number('track'),
                 'image':image,'original_image':image,'composer':tags.get('composer',''),'playable':True}
 

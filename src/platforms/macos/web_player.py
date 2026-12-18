@@ -23,7 +23,7 @@ class ChildBridge(AppleBridge):
 
     def __init__(self, source, methods, callback):
         self.source = source
-        self.methods = (*methods, 'login')
+        self.methods = (*methods, 'login', 'volume')
         self.on_connection = callback
         self.connection = self.process = None
         self.pending = {}
@@ -80,6 +80,28 @@ class WebPlayer(AppleWeb):
         self.action_error = ''
         self.play_generation = 0
         self.checking_since = None
+        self.pending_volume = None
+        self.volume_busy = False
+        self.volume_revision = 0
+
+    def set_player_volume(self, value):
+        # Serialize writes and coalesce drag events while WebKit is busy.
+        self.volume_revision += 1
+        self.pending_volume = value
+        if not self.volume_busy:
+            self._send_volume()
+
+    def _send_volume(self, completed=None):
+        self.volume_busy = False
+        if completed is not None and not self.closed and completed.exception() is not None:
+            self.poll()
+        if self.closed or self.pending_volume is None or not self.connected:
+            return False
+        value, self.pending_volume = self.pending_volume, None
+        self.volume_busy = True
+        future = self.pool.submit(self.bridge.request, 'volume', value=value)
+        future.add_done_callback(lambda done: GLib.idle_add(self._send_volume, done))
+        return False
 
     def ensure_started(self):
         if self.closed or self.connected:
@@ -110,16 +132,21 @@ class WebPlayer(AppleWeb):
             return True
         self.last_check = now
         self.busy = True
+        revision = self.volume_revision if not self.volume_busy else -1
         self.pool.submit(self.bridge.request, 'status').add_done_callback(
-            lambda future: GLib.idle_add(self._status_done, future))
+            lambda future: GLib.idle_add(self._status_done, future, revision))
         return True
 
-    def _status_done(self, future):
+    def _status_done(self, future, revision=None):
         self.busy = False
         if self.closed:
             return False
         try:
-            self.state = self._seek_state(future.result())
+            state = self._seek_state(future.result())
+            if revision != self.volume_revision and 'playerVolume' in self.state:
+                state['playerVolume'] = self.state['playerVolume']
+                state['staleVolume'] = True
+            self.state = state
             self.error = self.action_error
             if self.source == 'apple-music' and not self.state.get('ready'):
                 self.state['loading'] = True
