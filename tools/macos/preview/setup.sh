@@ -15,7 +15,11 @@ if [[ -e "$app" || -L "$app" ]]; then
 fi
 echo 'STEP 1'
 brew_bin="${EMBER_BREW:-/opt/homebrew/bin/brew}"
-prefix=$("$brew_bin" --prefix) || exit 14
+prefix=$("$brew_bin" --prefix) || prefix=""
+if [[ ! -x "$prefix/bin/brew" && -L "$brew_bin" ]]; then
+    brew_bin=$(/bin/realpath "$brew_bin") || exit 14
+    prefix=$("$brew_bin" --prefix) || exit 14
+fi
 [[ "$prefix" == /* && -x "$prefix/bin/brew" ]] || exit 14
 export PATH="$prefix/bin:$prefix/sbin:$PATH"
 echo "Homebrew: $prefix"
