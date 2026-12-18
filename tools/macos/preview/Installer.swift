@@ -87,11 +87,11 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         details.title = t("Locate Homebrew…","Выбрать Homebrew…")
         details.action = #selector(selectBrew)
         info.stringValue = needsBrew
-          ? t("Homebrew not found. Choose its folder or install it from brew.sh.",
-              "Не удалось найти Homebrew. Если он уже установлен, нажми «Выбрать Homebrew…». Иначе открой brew.sh.")
+          ? t("Ember will download the official Homebrew installer and missing packages. Approve Apple tools and Homebrew in the macOS dialogs.",
+              "Ember скачает официальный установщик Homebrew и нужные пакеты. Подтверди установку инструментов Apple и Homebrew в системных окнах macOS.")
           : t("Ember will be installed in ~/Applications. Missing packages will be downloaded from Homebrew and PyPI. Allow several minutes and keep this window open.",
               "Ember появится в папке ~/Applications. Установщик загрузит недостающие пакеты из Homebrew и PyPI. Это займёт несколько минут. Оставь окно открытым.")
-        button.title = needsBrew ? t("Open brew.sh","Открыть brew.sh") : t("Install Ember","Установить Ember")
+        button.title = needsBrew ? t("Install Homebrew & Ember","Установить Homebrew и Ember") : t("Install Ember","Установить Ember")
     }
 
     func applicationDidBecomeActive(_ notification:Notification) {
@@ -101,7 +101,6 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func showLog() { NSWorkspace.shared.open(log) }
     @objc func run() {
         if installed { NSWorkspace.shared.open(target); NSApp.terminate(nil); return }
-        if needsBrew { NSWorkspace.shared.open(URL(string:"https://brew.sh/")!); return }
         if fm.fileExists(atPath:target.path) {
             NSWorkspace.shared.activateFileViewerSelecting([target])
             info.stringValue = t("This version already exists. Move it aside before reinstalling.", "Эта версия уже есть. Перед переустановкой перемести её из папки Applications.")
@@ -140,7 +139,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     while let end = pending.firstIndex(of:"\n") {
                         let line = String(pending[..<end])
                         pending.removeSubrange(...end)
-                        if line.hasPrefix("STEP "), let n = Int(line.dropFirst(5)), (1...4).contains(n) {
+                        if line.hasPrefix("STEP "), let n = Int(line.dropFirst(5)), (1...7).contains(n) {
                             DispatchQueue.main.async { self.step(n) }
                         }
                     }
@@ -153,13 +152,35 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func step(_ n:Int) {
+        if n == 5 {
+            info.stringValue = t("Confirm Apple Command Line Tools in the system dialog. Waiting for installation…", "Подтверди установку инструментов Apple в системном окне. Ждём окончания установки…")
+            button.title = t("Stop waiting", "Перестать ждать")
+            button.action = #selector(stopWaiting)
+            button.isEnabled = true
+            return
+        }
+        button.action = #selector(run)
+        button.isEnabled = false
+        button.title = t("Installing…", "Установка…")
+        if n == 6 {
+            info.stringValue = t("Downloading and verifying Homebrew (159 MB)…", "Загружаем и проверяем Homebrew (159 МБ)…")
+            return
+        }
+        if n == 7 {
+            info.stringValue = t("Complete Homebrew setup in the macOS Installer and close its window. Ember will continue automatically.", "Установи Homebrew в системном окне macOS и нажми «Закрыть». Ember продолжит автоматически.")
+            return
+        }
         let steps = [t("Checking Homebrew packages","Проверяем пакеты Homebrew"),
                      t("Preparing the app","Готовим приложение"),
                      t("Installing Python packages","Устанавливаем пакеты Python"),
                      t("Checking graphics and audio","Проверяем графику и звук")]
         info.stringValue = "\(n) / 4    " + steps[n-1] + "…"
     }
+    @objc func stopWaiting() {
+        if let task = task, task.isRunning { task.terminate() }
+    }
     func finish(_ status:Int32) {
+        button.action = #selector(run)
         let ok = status == 0
         installed = ok
         task = nil
@@ -167,6 +188,16 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         progress.isHidden = true
         button.isEnabled = true
         button.title = ok ? t("Open Ember","Открыть Ember") : t("Try again","Повторить")
+        if (15...18).contains(status) || status == 9 {
+            let failures = [
+                t("Complete Apple tool installation and retry.", "Заверши установку инструментов Apple и повтори попытку."),
+                t("Could not download Homebrew. Check the network and retry.", "Не удалось скачать Homebrew. Проверь интернет и повтори попытку."),
+                t("Homebrew verification failed. Installation stopped.", "Пакет Homebrew не прошёл проверку. Установка остановлена."),
+                t("Homebrew installation was not completed. Please retry.", "Установка Homebrew не завершена. Повтори попытку.")
+            ]
+            info.stringValue = failures[status == 9 ? 0 : Int(status)-15]
+            return
+        }
         if status == 13 || status == 14 {
             refresh()
             info.stringValue = status == 13

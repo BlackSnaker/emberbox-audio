@@ -5,7 +5,7 @@ RU
 Закрой предыдущую версию Ember. Открой Install Ember и нажми «Установить Ember».
 Нужны интернет, инструменты командной строки Apple и Homebrew для Apple Silicon.
 Если Homebrew уже есть, нажми «Выбрать Homebrew…» и укажи его папку или файл bin/brew.
-Если Homebrew ещё нет, установщик откроет brew.sh. Следуй инструкции сайта и вернись в установщик.
+Если чего-то не хватает, подтверди установку инструментов Apple и Homebrew в системных окнах. Нажми «Закрыть» после установки Homebrew. Ember продолжит автоматически.
 Установка загрузит зависимости из Homebrew и PyPI. Журнал находится в ~/Library/Logs/Ember/install.log.
 После проверки нажми «Открыть Ember». Образ можно извлечь.
 Программа находится в ~/Applications/Ember 2.1 Mac Preview 1.app. Не перемещай её после установки.
@@ -18,7 +18,7 @@ EN
 Quit any previous Ember version. Open Install Ember and click Install Ember.
 Internet, Apple Command Line Tools and native Apple Silicon Homebrew are required.
 Use Locate Homebrew to select its directory or bin/brew if needed.
-If needed, the installer opens brew.sh. Follow the site instructions, then return to the installer.
+Approve Apple tools and Homebrew in the macOS dialogs if prompted. Close the Homebrew installer to resume automatically.
 Dependencies come from Homebrew and PyPI. See ~/Library/Logs/Ember/install.log for details.
 Click Open Ember after the checks pass. You can now eject the disk image.
 Keep the app at ~/Applications/Ember 2.1 Mac Preview 1.app. To uninstall, move it to the Trash.

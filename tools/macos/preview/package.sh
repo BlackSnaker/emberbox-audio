@@ -23,7 +23,7 @@ ditto .venv/EmberWeb.app "$runtime/.venv/EmberWeb.app"
 git archive HEAD src assets tools/macos/{run.sh,check.py,graphics.py,smoke.py,audio.py,spectrum_test.py} LICENSE VERSION requirements{,-macos}.txt | tar -xf - -C "$runtime"
 cp docs/media/preview/ember-mac.png "$res/cover.png"
 cp tools/macos/preview/constraints.txt "$runtime/"
-cp tools/macos/preview/setup.sh "$res/"
+cp tools/macos/preview/{setup,prerequisites}.sh "$res/"
 xcrun swiftc -target arm64-apple-macosx14.0 -O tools/macos/preview/Installer.swift -o "$app/Contents/MacOS/InstallEmber"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -43,7 +43,7 @@ cp tools/macos/preview/Readme.txt "$stage/Read me first.txt"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 cd "$root"
-file=Ember-2.1-Mac-Preview-1-arm64-r2.dmg
+file=Ember-2.1-Mac-Preview-1-arm64-r3.dmg
 hdiutil create -quiet -ov -volname 'Ember for Mac' -fs HFS+ -format UDZO -srcfolder "$stage" "$file"
 hdiutil verify "$file" >/dev/null
 shasum -a 256 "$file" > "$file.sha256"

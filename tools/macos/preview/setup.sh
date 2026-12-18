@@ -13,8 +13,10 @@ if [[ -e "$app" || -L "$app" ]]; then
     echo "Destination already exists: $app"
     exit 12
 fi
-echo 'STEP 1'
+source ./prerequisites.sh
 brew_bin="${EMBER_BREW:-/opt/homebrew/bin/brew}"
+prepare_mac
+echo 'STEP 1'
 prefix=$("$brew_bin" --prefix) || prefix=""
 if [[ ! -x "$prefix/bin/brew" && -L "$brew_bin" ]]; then
     brew_bin=$(/bin/realpath "$brew_bin") || exit 14
@@ -47,4 +49,4 @@ echo 'STEP 3'
 echo 'STEP 4'
 "$app/Contents/MacOS/Ember" --check
 trap - EXIT
-echo 'STEP 5'
+echo 'DONE'
