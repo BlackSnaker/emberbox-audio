@@ -23,6 +23,8 @@ class BridgeUnavailable(RuntimeError):
 
 
 class AppleBridge:
+    request_timeouts = {}
+
     def __init__(self, filename='apple-music.sock', methods=('browse', 'tracks', 'play', 'status'), on_connection=None):
         self.methods = methods
         self.on_connection=on_connection
@@ -116,7 +118,7 @@ class AppleBridge:
                 self.pending.pop(ident, None)
                 raise BridgeUnavailable('Apple Music browser connection was closed.') from error
         try:
-            if not pending['event'].wait(18):
+            if not pending['event'].wait(self.request_timeouts.get(method, 18)):
                 raise BridgeUnavailable('Apple Music did not reply. Keep its signed-in tab open.')
             response = pending['result']
             if response.get('error'):

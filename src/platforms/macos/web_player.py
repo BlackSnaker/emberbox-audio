@@ -17,6 +17,10 @@ HELPER = ROOT / '.venv/EmberWeb.app/Contents/MacOS/EmberWeb'
 class ChildBridge(AppleBridge):
     """Reuse the request protocol without a listening socket or a profile export."""
 
+    # A cold MusicKit queue can take longer than the ordinary IPC deadline.
+    # Status and pause requests remain independent while it starts.
+    request_timeouts = {'play': 45}
+
     def __init__(self, source, methods, callback):
         self.source = source
         self.methods = (*methods, 'login')
@@ -73,6 +77,8 @@ class WebPlayer(AppleWeb):
         self.browse_lock = threading.Lock()
         self.last_check = 0.
         self.signing_in = False
+        self.action_error = ''
+        self.play_generation = 0
         self.checking_since = None
 
     def ensure_started(self):
@@ -114,23 +120,48 @@ class WebPlayer(AppleWeb):
             return False
         try:
             self.state = self._seek_state(future.result())
-            self.error = ''
+            self.error = self.action_error
+            if self.source == 'apple-music' and not self.state.get('ready'):
+                self.state['loading'] = True
             if self.state.get('ready'):
                 self.checking_since = None
             if self.state.get('authorized') and self.state.get('ready'):
                 self.signing_in = False
         except BridgeUnavailable as exc:
             self.state = {}
-            if str(exc) != 'NOT_READY':
+            if str(exc) == 'NOT_READY':
+                self.state = {'loading': True}
+            else:
                 self.error = text('Could not load the player. Open it again.',
                                   'Не удалось загрузить плеер. Открой его снова.')
         self.changed()
         return False
 
+    def _confirm_playback(self, uri, generation):
+        # The website may acknowledge play even while displaying an error dialog.
+        # Read fresh player state, never the optimistic position shown during seek.
+        deadline = time.monotonic() + 15
+        first = None
+        while time.monotonic() < deadline:
+            if self.closed or not self.enabled or generation != self.play_generation:
+                return {'skipped': True}
+            state = self.bridge.request('status')
+            if (state.get('playing') and state.get('id')
+                    and (not uri.startswith(('spotify:track:', 'spotify:episode:')) or state.get('uri') == uri)):
+                position = float(state.get('position') or 0)
+                if first and first[0] == state['id'] and position > first[1] + .25:
+                    return {'playing': True}
+                first = (state['id'], position)
+            time.sleep(.5)
+        raise BridgeUnavailable('START_FAILED')
+
     def request(self, method, **params):
         self.ensure_started()
         if not self.connected:
             raise BridgeUnavailable(self.error)
+        if method in ('play', 'transport', 'enable'):
+            self.play_generation += 1
+        generation = self.play_generation
         if method in ('show','hide','enable','login','status'):
             return self.bridge.request(method, **params)
         if not self.state.get('authorized'):
@@ -139,17 +170,36 @@ class WebPlayer(AppleWeb):
             if method in ('browse','tracks','search','artist','artistSection','release'):
                 with self.browse_lock:
                     return self.bridge.request(method, **params)
-            return self.bridge.request(method, **params)
-        except BridgeUnavailable:
-            raise BridgeUnavailable(text('Open the service in Accounts and retry.',
-                                         'Открой сервис в разделе «Аккаунты» и повтори попытку.')) from None
+            result = self.bridge.request(method, **params)
+            if method == 'play' and not (result.get('skipped') or result.get('paused') or params.get('paused')):
+                return self._confirm_playback(params.get('uri', ''), generation)
+            return result
+        except BridgeUnavailable as exc:
+            messages = {
+                'START_FAILED': text('Playback did not start. Check the player in Accounts.',
+                                     'Воспроизведение не началось. Проверь плеер в «Аккаунтах».'),
+                'PREMIUM_REQUIRED': text('Spotify requires Premium for this action.',
+                                         'Для этого действия Spotify требует Premium.'),
+                'PLAYBACK_RESTRICTED': text('Playback control is restricted by the service.',
+                                            'Сервис ограничил управление воспроизведением.'),
+                'TIMEOUT': text('Player timed out. Check your connection.',
+                                'Плеер долго не отвечает. Проверь соединение.'),
+            }
+            code = 'TIMEOUT' if str(exc).startswith('Apple Music did not reply') else str(exc)
+            raise BridgeUnavailable(messages.get(code, text(
+                'Open the service in Accounts and retry.',
+                'Открой сервис в разделе «Аккаунты» и повтори попытку.'))) from None
 
     def _action_done(self, future):
         if not self.closed:
             try:
                 future.result()
+                self.action_error = ''
+            except BridgeUnavailable as exc:
+                self.action_error = str(exc)
             except Exception:
-                self.error = text('Open the player and retry.', 'Открой плеер и повтори попытку.')
+                self.action_error = text('Open the player and retry.', 'Открой плеер и повтори попытку.')
+            self.error = self.action_error
             self.poll()
             self.changed()
         return False

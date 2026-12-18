@@ -123,7 +123,7 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
             if failed {
                 failed = false
                 main.load(URLRequest(url:home))
-            } else if params["reload"] as? Bool == true, main.url == home {
+            } else if params["reload"] as? Bool == true, main.url?.host == host, main.url?.scheme == "https" {
                 main.reload()
             }
             present(windows[ObjectIdentifier(main)]!)
@@ -144,7 +144,7 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         }
         guard !failed else { reply(id,error:"LOAD_FAILED"); return }
         guard main.url?.scheme == "https", main.url?.host == host, main.url?.port == nil else {
-            if method == "status" { reply(id,["ready":false,"authorized":false]) }
+            if method == "status" { reply(id,["ready":false,"authorized":false,"loading":main.url == nil || main.isLoading]) }
             else { reply(id,error:"NOT_READY") }
             return
         }
@@ -152,12 +152,29 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         let code = """
         if (location.origin !== expected) throw Error('origin');
         window.__emberboxPlaybackAllowed = allowed;
+        \(script)
+        const spotifyPage = expected === 'https://open.spotify.com';
         if (request.method === 'enable') {
-            document.querySelectorAll('audio,video').forEach(element=>element.pause());
+            window.__emberboxPlaybackIntent = {};
+            document.querySelectorAll('audio,video').forEach(element => element.pause());
+            if (!spotifyPage && window.MusicKit?.getInstance?.()?.isPlaying)
+                await emberboxAppleCommand({method:'transport',params:{action:'pause'}});
             return {};
         }
-        \(script)
-        const result = await \(command)(request);
+        if (request.method === 'play' && !allowed) return {skipped:true};
+        if (request.method === 'play' && !spotifyPage) {
+            // Prevent a late queue response from starting after Pause or a source switch.
+            request.params.recoveryDeadline = Date.now() + 40000;
+        }
+        let result;
+        try {
+            result = await \(command)(request);
+        } catch (error) {
+            const known = ['PREMIUM_REQUIRED','PLAYBACK_RESTRICTED','ADAPTER_UNAVAILABLE',
+                           'REGION_UNAVAILABLE','TIMEOUT','SIGN_IN_REQUIRED','NOT_READY'];
+            const code = error?.errorCode || error?.message;
+            return {emberError:known.includes(code) ? code : 'COMMAND_FAILED'};
+        }
         // Background WebKit may defer nonessential resources indefinitely.
         // Confirm both the signed-in widget and a mounted music view.
         if (request.method === 'status' && expected === 'https://open.spotify.com') {
@@ -171,7 +188,11 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
                                  in:nil,in:.page) { result in
             switch result {
             case .success(let value):
-                reply(id,value)
+                if let code = (value as? [String:Any])?["emberError"] as? String {
+                    reply(id, error:code)
+                } else {
+                    reply(id,value)
+                }
             case .failure: reply(id,error:"NOT_READY")
             }
         }

@@ -39,5 +39,8 @@ helper=.venv/EmberWeb.app/Contents/MacOS/EmberWeb
 if [[ ! -x "$helper" || tools/macos/WebPlayer.swift -nt "$helper" ]]; then
     tools/macos/build-web.sh || echo 'WebKit helper unavailable' >&2
 fi
+if [[ ${1:-} == --test-apple-playback ]]; then
+    exec .venv/bin/python -B tools/macos/apple_playback_test.py
+fi
 mkdir -p "$HOME/Library/Logs/Ember"
 exec .venv/bin/python -B -X faulthandler src/widget.py "$@" 2> >(tee -a "$HOME/Library/Logs/Ember/launch.log" >&2)

@@ -6,13 +6,13 @@ import sys
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from accounts import Accounts
 from apple_bridge import BridgeUnavailable
-from platforms.macos.web_player import ChildBridge
+from platforms.macos.web_player import ChildBridge, WebPlayer
 
 
 class WebAccounts(unittest.TestCase):
@@ -88,3 +88,46 @@ class LocalTransport(unittest.TestCase):
         worker.join(1)
         self.assertFalse(bridge.connected)
         self.assertFalse(bridge.pending)
+
+
+class PlaybackTests(unittest.TestCase):
+    def setUp(self):
+        self.player = WebPlayer('apple-music', Mock())
+        self.addCleanup(self.player.close)
+        self.player.enabled = True
+        self.player.bridge.request = Mock()
+
+    @patch('platforms.macos.web_player.time.sleep', return_value=None)
+    def test_requires_progress_on_the_same_track(self, _sleep):
+        request = self.player.bridge.request
+        request.side_effect = [
+            dict(playing=True, id='a', position=1),
+            dict(playing=True, id='b', position=5),
+            dict(playing=True, id='b', position=5),
+            dict(playing=True, id='b', position=6),
+        ]
+        self.assertEqual(self.player._confirm_playback('', 0), {'playing': True})
+        self.assertEqual(request.call_count, 4)
+
+    def test_pause_or_switch_supersedes_confirmation(self):
+        self.player.play_generation = 1
+        self.assertEqual(self.player._confirm_playback('', 0), {'skipped': True})
+        self.player.enabled = False
+        self.assertEqual(self.player._confirm_playback('', 1), {'skipped': True})
+        self.player.bridge.request.assert_not_called()
+
+    @patch('platforms.macos.web_player.time.sleep', return_value=None)
+    @patch('platforms.macos.web_player.time.monotonic', side_effect=[0, 1, 16])
+    def test_frozen_clock_is_not_a_success(self, _clock, _sleep):
+        self.player.bridge.request.return_value = dict(playing=True, id='a', position=0)
+        with self.assertRaisesRegex(BridgeUnavailable, 'START_FAILED'):
+            self.player._confirm_playback('', 0)
+
+    def test_loading_is_not_logout(self):
+        result = Mock()
+        result.result.return_value = dict(ready=False, authorized=False)
+        self.player._status_done(result)
+        self.assertTrue(self.player.state['loading'])
+        result.result.return_value = dict(ready=True, authorized=False)
+        self.player._status_done(result)
+        self.assertFalse(self.player.state.get('loading'))
