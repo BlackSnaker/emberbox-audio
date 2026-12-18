@@ -226,8 +226,13 @@ class Widget:
             Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
         self.apple = AppleBridge()
-        self.apple_web = AppleWeb(self.on_apple_changed)
-        self.spotify_web = SpotifyWeb(self.on_spotify_changed)
+        if MACOS:
+            from platforms.macos.web_player import WebPlayer
+            self.apple_web = WebPlayer('apple-music', self.on_apple_changed)
+            self.spotify_web = WebPlayer('spotify', self.on_spotify_changed)
+        else:
+            self.apple_web = AppleWeb(self.on_apple_changed)
+            self.spotify_web = SpotifyWeb(self.on_spotify_changed)
         self.spotify_was_connected=False
         self.yandex_web = YandexWeb(self.on_yandex_changed)
         self.apple_was_connected = False
@@ -1099,7 +1104,10 @@ class Widget:
         self.monitor.poll()
         if self.youtube_native() and not self.youtube.current:
             self.show_youtube_search()
-        if self.apple_native() and not self.apple_web.state.get('title'):
+        player = self.native_web()
+        if MACOS and getattr(player, 'webkit', False) and not player.state.get('authorized'):
+            self.show_accounts(source)
+        elif self.apple_native() and not self.apple_web.state.get('title'):
             self.show_apple_library()
         self.music.source_changed()
 
@@ -1178,6 +1186,11 @@ class Widget:
 
     def open_active_panel(self):
         panel = self.active_panel()
+        if MACOS and not self.accounts_visible:
+            player = self.native_web()
+            if getattr(player, 'webkit', False) and not player.state.get('authorized'):
+                # The connection callbacks open the library after session restoration.
+                return False
         if panel is not None:
             panel.open()
         return False
@@ -1287,6 +1300,9 @@ class Widget:
             if self.source=='yandex-music':self.render_apple()
 
     def show_apple_library(self):
+        if MACOS and not self.apple_web.state.get('authorized'):
+            self.show_accounts('apple-music')
+            return
         if self.compact:
             self.toggle_compact(None)
         self.expanded = True
@@ -2031,5 +2047,7 @@ if __name__ == '__main__':
         from widget_control import send
         if send('Show'):raise SystemExit(0)
         raise
-    Widget()
+    widget = Widget()
+    if MACOS and '--accounts' in sys.argv:
+        GLib.idle_add(widget.show_accounts)
     Gtk.main()

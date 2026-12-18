@@ -53,6 +53,12 @@ class Accounts:
         self.waiting_since = 0.
 
     def refresh(self):
+        if sys.platform == 'darwin':
+            for player in (self.apple, self.spotify_web):
+                if getattr(player, 'webkit', False):
+                    player.ensure_started()
+                    player.poll()
+            return
         if not self.checking and not self.closed:
             self.checking = True
             future = self.pool.submit(spotify_command)
@@ -74,7 +80,9 @@ class Accounts:
             self.pending['spotify'] = False
         for source,service in (('spotify',self.spotify_web),('apple-music',self.apple),('yandex-music',self.yandex)):
             if not service:continue
-            if self.pending[source] and service.connected and service.state.get('authorized') and (source!='yandex-music' or service.state.get('ready')):
+            needs_player = source == 'yandex-music' or getattr(service, 'webkit', False)
+            if (self.pending[source] and service.connected and service.state.get('authorized')
+                    and (not needs_player or service.state.get('ready'))):
                 self.pending[source] = False
                 service.action('hide')
             elif self.pending[source] and not service.connected and time.monotonic()-self.waiting_since>30:
@@ -85,8 +93,45 @@ class Accounts:
     def spotify_session(self):
         return next((s for s in self.sessions if s.name.startswith('org.mpris.MediaPlayer2.spotify')),None)
 
+    def web_player(self, source):
+        player = {'apple-music': self.apple, 'spotify': self.spotify_web}.get(source)
+        return player if getattr(player, 'webkit', False) else None
+
+    @staticmethod
+    def retry_loading(player):
+        return (player.state.get('loading') and not player.state.get('authorized')
+                and player.checking_since is not None and time.monotonic() - player.checking_since >= 90)
+
     def state(self,source):
-        if sys.platform == 'darwin' and source != 'yandex-music':
+        player = self.web_player(source)
+        if player:
+            ready = bool(player.connected and player.state.get('authorized') and player.state.get('ready'))
+            name = 'Spotify' if source == 'spotify' else 'Apple Music'
+            waiting = not ready and bool(player.state.get('loading'))
+            checking = player.checking_since is not None and time.monotonic()-player.checking_since < 8
+            if self.retry_loading(player):
+                return dict(ready=False, busy=False, details=False,
+                            status=text('Slow connection', 'Долгая загрузка'),
+                            description=text('Reload the player to check your saved session.',
+                                             'Перезагрузи плеер, чтобы проверить сохранённый вход.'),
+                            button=text('Reload ', 'Перезагрузить ') + name)
+            status = (text('Connected', 'Подключён') if ready else
+                      text('Retry', 'Повтори попытку') if player.error else
+                      text('Finish sign-in', 'Заверши вход') if self.pending[source] else
+                      text('Checking…', 'Проверяю…') if checking else
+                      text('Loading…', 'Загрузка…') if waiting else
+                      text('Not connected', 'Не подключён'))
+            description = player.error or (
+                text('Your session is active. Choose Listen to use this player.',
+                     'Сеанс активен. Нажми «Слушать», чтобы выбрать этот плеер.') if ready else
+                text('Waiting for the web player. Open it to check the connection.',
+                     'Жду загрузки плеера. Открой его, чтобы проверить соединение.') if waiting else
+                text('Sign in on the official site in the Ember window.',
+                     'Войди на официальном сайте сервиса в окне Ember.'))
+            return dict(ready=ready, busy=checking and not player.error and not self.pending[source], details=False, status=status,
+                        description=description, button=text('Open ', 'Открыть ') + name if ready or waiting
+                        else text('Sign in to ', 'Войти в ') + name)
+        if sys.platform == 'darwin' and source not in ('yandex-music', 'spotify', 'apple-music'):
             return dict(ready=False, busy=False, details=False, unavailable=True,
                         status=text('macOS preview', 'Предварительная версия для macOS'),
                         description=text('Sign-in is not available in this build.',
@@ -152,7 +197,21 @@ class Accounts:
                 'details':bool(error) and not is_yandex}
 
     def connect(self,source):
-        if sys.platform == 'darwin' and source != 'yandex-music':
+        player = self.web_player(source)
+        if player and not self.closed:
+            player.ensure_started()
+            if player.connected:
+                login = not self.state(source)['ready'] and not player.state.get('loading')
+                self.pending[source] = player.signing_in = login
+                self.waiting_since = time.monotonic()
+                if self.retry_loading(player):
+                    player.checking_since = self.waiting_since
+                    player.action('show', reload=True)
+                else:
+                    player.action('login' if login else 'show')
+            self.changed()
+            return
+        if sys.platform == 'darwin' and source not in ('yandex-music', 'spotify', 'apple-music'):
             return
         if self.closed:
             return

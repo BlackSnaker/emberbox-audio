@@ -23,7 +23,7 @@ class LocalSessions:
 class PendingNowPlaying:
     """Stage 3 placeholder until MediaPlayer is connected."""
     def __init__(self):
-        print('Ember macOS preview: Now Playing, external sessions, Linux web engines '
+        print('Ember macOS preview: Now Playing, external sessions '
               'and streaming spectrum unavailable.', file=sys.stderr)
 
     def publish(self, state):

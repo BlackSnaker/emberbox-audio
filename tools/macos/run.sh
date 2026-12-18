@@ -14,6 +14,9 @@ if [[ -z ${EMBERBOX_LANGUAGE:-} ]]; then
     if [[ $language == *ru-* ]]; then export EMBERBOX_LANGUAGE=ru; fi
 fi
 export PYTHONPATH="$PWD/src"
+if [[ ${1:-} == --test ]]; then
+    exec .venv/bin/python -B -m unittest discover -s tests -p 'test_macos*.py'
+fi
 if [[ ${1:-} == --spectrum ]]; then
     exec .venv/bin/python -B tools/macos/spectrum_test.py
 fi
@@ -31,6 +34,10 @@ if [[ ${1:-} == --smoke ]]; then
 fi
 if [[ ${1:-} == --check ]]; then
     exec .venv/bin/python -B tools/macos/check.py
+fi
+helper=.venv/EmberWeb.app/Contents/MacOS/EmberWeb
+if [[ ! -x "$helper" || tools/macos/WebPlayer.swift -nt "$helper" ]]; then
+    tools/macos/build-web.sh || echo 'WebKit helper unavailable' >&2
 fi
 mkdir -p "$HOME/Library/Logs/Ember"
 exec .venv/bin/python -B -X faulthandler src/widget.py "$@" 2> >(tee -a "$HOME/Library/Logs/Ember/launch.log" >&2)

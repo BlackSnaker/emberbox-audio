@@ -274,7 +274,10 @@ class SettingsMenu:
             audio.pack_start(well, False, False, 0)
         apple = getattr(owner, 'apple_web', None)
         self.scene_button = None
-        if apple and getattr(owner, 'source', '') == 'apple-music' and getattr(owner, 'apple_mode', '') == 'native':
+        if getattr(apple, 'webkit', False) and getattr(owner, 'source', '') == 'apple-music':
+            audio.pack_start(label(text('Apple Music uses web playback on this Mac.',
+                                       'На этом Mac Apple Music использует веб-плеер.')), False, False, 0)
+        elif apple and getattr(owner, 'source', '') == 'apple-music' and getattr(owner, 'apple_mode', '') == 'native':
             state = apple.state.get('spatial', {})
             toggle = Gtk.CheckButton(label=text('Apple · Atmos / Lossless · beta', 'Apple · Atmos / Lossless · бета'))
             toggle.set_active(state.get('enabled') is True)
