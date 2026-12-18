@@ -340,6 +340,8 @@ class FullscreenPlayer:
         self.navigation_row=Gtk.Box()
         self.glass_navigation.set_halign(Gtk.Align.CENTER)
         header.add_overlay(self.glass_navigation)
+        if sys.platform == 'darwin':
+            self.glass_navigation.connect('size-allocate', self.fit_navigation)
         self.navigation_row.set_no_show_all(True)
         self.header_layout.pack_end(self.navigation_row,False,False,0)
         self.lyrics_button=self.button(text('Lyrics','Текст песни'),self.toggle_lyrics,'stage-quiet')
@@ -1238,6 +1240,16 @@ class FullscreenPlayer:
             self.on_size(window,event)
         return False
 
+    def fit_navigation(self, navigation, allocation):
+        # GtkOverlay does not include overlays in its preferred height. Quartz
+        # clips the rounded navigation and its moving lens to the header.
+        height = max(allocation.height, navigation.get_preferred_height()[1]) + 8
+        inline = not self.navigation_row.get_visible()
+        for row, width, minimum in ((self.toolbar, -1, height if inline else -1),
+                                    (self.navigation_row, 1, height)):
+            if row.get_size_request() != (width, minimum):
+                row.set_size_request(width, minimum)
+
     def on_size(self,_window,allocation):
         width,height=allocation.width,allocation.height
         if width<100 or height<100 or self.layout_size==(width,height):return
@@ -1276,6 +1288,9 @@ class FullscreenPlayer:
         self.wordmark.set_size_request(min(360 if inline else 400,max(180,width-2*margin-380)),-1)
         self.edition_label.set_max_width_chars(72)
         self.edition_label.set_size_request(-1,self.edition_label.create_pango_layout('AgЙ\nAgЙ' if inline else 'AgЙ').get_pixel_size()[1])
+        if sys.platform == 'darwin':
+            self.toolbar.set_size_request(-1, nav_height + 8 if inline else -1)
+            nav_height += 8
         self.navigation_row.set_size_request(1,nav_height)
         self.navigation_row.set_visible(not inline)
         self.glass_navigation.set_valign(Gtk.Align.CENTER if inline else Gtk.Align.END)
