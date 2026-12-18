@@ -1,5 +1,6 @@
 """Run inside the same environment as the widget, in a graphical session."""
 import shutil
+import ssl
 import sys
 import gi
 
@@ -20,6 +21,9 @@ def graphics():
 
 if __name__ == '__main__':
     graphics()
+    context = ssl.create_default_context()
+    if not context.get_ca_certs() and not ssl.get_default_verify_paths().capath:
+        raise SystemExit('Missing HTTPS trust store for artwork')
     import mpv
     from keyring.backends.macOS import Keyring
     print('Keychain priority', Keyring.priority)

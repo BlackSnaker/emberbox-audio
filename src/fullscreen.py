@@ -1547,9 +1547,12 @@ class FullscreenPlayer:
             if shelf.cue_open:shelf.close_cue();return True
             if shelf.inspector_open:shelf.close_inspector();return True
         if key in ('Escape','F11'):self.dismiss();return True
-        if self.album_shelf.cue_open and event.state&Gdk.ModifierType.CONTROL_MASK and key.lower()=='f':return True
+        search_mask = Gdk.ModifierType.CONTROL_MASK
+        if sys.platform == 'darwin':
+            search_mask |= Gdk.ModifierType.META_MASK | Gdk.ModifierType.MOD2_MASK
+        if self.album_shelf.cue_open and event.state&search_mask and key.lower()=='f':return True
         if key=='Left' and event.state&Gdk.ModifierType.MOD1_MASK and self.page=='artist':self.artist_view.back();return True
-        if event.state&Gdk.ModifierType.CONTROL_MASK and key.lower()=='f':
+        if event.state&search_mask and key.lower()=='f':
             if self.page=='podcasts':self.podcasts.entry.grab_focus();return True
             self.open_track_search();return True
         if isinstance(self.window.get_focus(),(Gtk.Entry,Gtk.TextView)):return False

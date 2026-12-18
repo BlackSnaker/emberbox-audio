@@ -52,3 +52,63 @@ class LandscapeTests(unittest.TestCase):
         display.get_n_monitors.return_value = 1
         display.get_monitor.side_effect = [portrait]
         self.assertIs(landscape(display), portrait)
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Quartz cover image')
+class CachedArtwork(unittest.TestCase):
+    def test_file_replaces_placeholder_for_pause_and_tint(self):
+        import tempfile
+        import gi
+        gi.require_version('Gtk', '3.0')
+        from gi.repository import GdkPixbuf
+        from platforms.images import CoverImage
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / 'cover.png'
+            Image.new('RGB', (34, 34), (11, 42, 75)).save(target)
+            cover = CoverImage()
+            self.addCleanup(cover.destroy)
+            placeholder = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, False, 8, 34, 34)
+            placeholder.fill(0x000000ff)
+            cover.set_from_pixbuf(placeholder)
+            cover.set_from_file(str(target))
+            self.assertEqual(bytes(cover.get_pixbuf().get_pixels()[:3]), bytes((11, 42, 75)))
+            cover.clear()
+            self.assertIsNone(cover.get_pixbuf())
+
+
+@unittest.skipUnless(sys.platform == 'darwin', 'Quartz shortcuts')
+class DesktopKeys(unittest.TestCase):
+    def test_stage_shortcuts(self):
+        import gi
+        gi.require_version('Gtk', '3.0')
+        gi.require_version('Gdk', '3.0')
+        from gi.repository import Gdk
+        from types import SimpleNamespace
+        from fullscreen import FullscreenPlayer
+        stage = Mock(page='playing', position=30)
+        stage.host.settings = None
+        stage.album_shelf.showroom = None
+        stage.album_shelf.cue_open = False
+        stage.podcasts.video.mode = 'inline'
+        stage.search_lens.get_mapped.return_value = False
+        stage.window.get_focus.return_value = None
+        stage.progress.get_sensitive.return_value = True
+        stage.mashup_active.return_value = False
+        stage.host.length = 100
+        def press(name, state=0):
+            event = SimpleNamespace(keyval=Gdk.keyval_from_name(name), state=state)
+            self.assertTrue(FullscreenPlayer.on_key(stage, None, event))
+        press('f', Gdk.ModifierType.CONTROL_MASK)
+        press('f', Gdk.ModifierType.META_MASK)
+        self.assertEqual(stage.open_track_search.call_count, 2)
+        press('space')
+        stage.action.assert_called_once_with('toggle')
+        press('Right')
+        stage.request_seek.assert_called_with(40)
+        press('Left')
+        stage.request_seek.assert_called_with(20)
+        press('Escape')
+        press('F11')
+        self.assertEqual(stage.dismiss.call_count, 2)

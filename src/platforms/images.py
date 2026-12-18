@@ -3,13 +3,21 @@ import sys
 from gi.repository import Gtk
 
 if sys.platform == 'darwin':
-    from gi.repository import Gdk
+    from gi.repository import Gdk, GdkPixbuf
 
     class CoverImage(Gtk.Image):
         _pixels = None
 
         def density(self):
             return self.get_scale_factor()
+
+        def set_from_file(self, filename):
+            # Gtk.Image loads the file internally without calling our Python
+            # set_from_pixbuf. Keep pause, tint and the visible image in sync.
+            if filename is None:
+                self.clear()
+                return
+            self.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file(filename))
 
         def set_from_pixbuf(self, pixels):
             self._pixels = pixels

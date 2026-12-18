@@ -219,6 +219,8 @@ def stamp(microseconds):
 
 class Widget:
     def __init__(self):
+        if MACOS:
+            Gtk.Settings.get_default().set_property('gtk-icon-theme-name', 'Adwaita')
         provider = Gtk.CssProvider()
         provider.load_from_data(CSS+QUALITY_CSS+FLOW_CSS+NOTICE_CSS+FAVORITE_CSS+WELCOME_CSS+CREDITS_CSS+LOCAL_CSS)
         Gtk.StyleContext.add_provider_for_screen(
@@ -2041,6 +2043,11 @@ class Widget:
 
 if __name__ == '__main__':
     from paths import instance_lock
+    if MACOS:
+        from platforms.macos.desktop import Desktop, send
+        action = next((arg for arg in sys.argv if arg in ('--show', '--hide', '--quit')), '--show')
+        if send(action) or action != '--show':
+            raise SystemExit(0)
     try:_instance = instance_lock()
     except SystemExit:
         if MACOS:raise
@@ -2048,6 +2055,8 @@ if __name__ == '__main__':
         if send('Show'):raise SystemExit(0)
         raise
     widget = Widget()
+    if MACOS:
+        widget.widget_control = Desktop(widget)
     if MACOS and '--accounts' in sys.argv:
         GLib.idle_add(widget.show_accounts)
     Gtk.main()

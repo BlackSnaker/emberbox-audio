@@ -292,7 +292,7 @@ class SettingsMenu:
                                             lambda: self.open_scene(anchor, apple, appearance), 'audio-headphones-symbolic')
                 audio.reorder_child(self.scene_button, 1)
             connect = action('audio', text('Connect Apple Lossless…', 'Подключить Apple Lossless…'),
-                             lambda: apple.connect_lossless(), 'network-connect-symbolic')
+                             lambda: apple.connect_lossless(), 'network-wired-symbolic' if sys.platform == 'darwin' else 'network-connect-symbolic')
             connect.set_sensitive(not getattr(apple, 'lossless_connecting', False))
         else:
             audio.pack_start(label(text('EmberFlow follows the active music source. Apple soundstage controls appear here when native Apple Music is selected.',
@@ -361,7 +361,7 @@ class SettingsMenu:
             row = Gtk.Box(spacing=8)
             badge = theme_badge(index, 24 if not note else 42)
             icon = Gtk.Image.new_from_pixbuf(badge) if badge else Gtk.Image.new_from_icon_name(
-                'preferences-desktop-theme-symbolic', Gtk.IconSize.MENU)
+                'preferences-desktop-appearance-symbolic' if sys.platform == 'darwin' else 'preferences-desktop-theme-symbolic', Gtk.IconSize.MENU)
             icon.get_style_context().add_class('theme-badge')
             icon.set_valign(Gtk.Align.CENTER)
             row.pack_start(icon, False, False, 0)
