@@ -3,7 +3,8 @@ Apple Silicon · macOS 14+ · https://github.com/BlackSnaker/emberbox-audio
 
 RU
 Закрой предыдущую версию Ember. Открой Install Ember и нажми «Установить Ember».
-Нужны интернет, инструменты командной строки Apple и Homebrew в /opt/homebrew.
+Нужны интернет, инструменты командной строки Apple и Homebrew для Apple Silicon.
+Если Homebrew уже есть, нажми «Выбрать Homebrew…» и укажи его папку или файл bin/brew.
 Если Homebrew ещё нет, установщик откроет brew.sh. Следуй инструкции сайта и вернись в установщик.
 Установка загрузит зависимости из Homebrew и PyPI. Журнал находится в ~/Library/Logs/Ember/install.log.
 После проверки нажми «Открыть Ember». Образ можно извлечь.
@@ -15,7 +16,8 @@ RU
 
 EN
 Quit any previous Ember version. Open Install Ember and click Install Ember.
-Internet, Apple Command Line Tools and Homebrew in /opt/homebrew are required.
+Internet, Apple Command Line Tools and native Apple Silicon Homebrew are required.
+Use Locate Homebrew to select its directory or bin/brew if needed.
 If needed, the installer opens brew.sh. Follow the site instructions, then return to the installer.
 Dependencies come from Homebrew and PyPI. See ~/Library/Logs/Ember/install.log for details.
 Click Open Ember after the checks pass. You can now eject the disk image.

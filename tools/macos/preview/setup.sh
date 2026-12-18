@@ -14,12 +14,18 @@ if [[ -e "$app" || -L "$app" ]]; then
     exit 12
 fi
 echo 'STEP 1'
+brew_bin="${EMBER_BREW:-/opt/homebrew/bin/brew}"
+prefix=$("$brew_bin" --prefix) || exit 14
+[[ "$prefix" == /* && -x "$prefix/bin/brew" ]] || exit 14
+export PATH="$prefix/bin:$prefix/sbin:$PATH"
+echo "Homebrew: $prefix"
+if [[ "$prefix" == /usr/local ]] && "$brew_bin" config | grep -q '^Rosetta 2: true'; then exit 13; fi
 missing=()
 for package in python@3.14 adwaita-icon-theme gtk+3 gobject-introspection pkgconf librsvg mpv ffmpeg deno; do
-    [[ -d /opt/homebrew/opt/$package ]] || missing+=("$package")
+    [[ -d "$prefix/opt/$package" ]] || missing+=("$package")
 done
 if (( ${#missing[@]} )); then
-    /opt/homebrew/bin/brew install "${missing[@]}"
+    "$brew_bin" install "${missing[@]}"
 fi
 echo 'STEP 2'
 mkdir "$app"
@@ -27,7 +33,10 @@ mkdir "$app"
 trap 'rm -rf -- "$app"' EXIT
 /usr/bin/ditto "Player" "$app"
 cd "$runtime"
-/opt/homebrew/opt/python@3.14/bin/python3.14 -m venv .venv
+python="$prefix/opt/python@3.14/bin/python3.14"
+[[ $("$python" -c 'import platform; print(platform.machine())') == arm64 ]] || exit 13
+printf '%s\n' "$prefix" > .brew-prefix
+"$python" -m venv .venv
 echo 'STEP 3'
 .venv/bin/python -m pip install --no-input -c constraints.txt -r requirements-macos.txt
 .venv/bin/python -m pip check

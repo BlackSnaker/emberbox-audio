@@ -28,6 +28,10 @@ for name, result, *args in (
     fn.restype, fn.argtypes = result, args
 
 
+class NoAcceleratedFormat(RuntimeError):
+    """CGL returned kCGLBadPixelFormat for the required hardware profile."""
+
+
 class QuartzArea(Gtk.DrawingArea):
     __gsignals__ = {'render': (GObject.SignalFlags.RUN_LAST, bool, (object,))}
 
@@ -78,7 +82,8 @@ class QuartzArea(Gtk.DrawingArea):
                 code = gl.CGLCreateContext(fmt, None, C.byref(self.context))
                 gl.CGLReleasePixelFormat(fmt)
             if code or not self.context:
-                self.error = RuntimeError(f'CGL context unavailable ({code})')
+                error = NoAcceleratedFormat if code == 10002 else RuntimeError
+                self.error = error(f'CGL context unavailable ({code})')
         if not self.error and gl.CGLSetCurrentContext(self.context):
             self.error = RuntimeError('Cannot activate CGL context')
         if self.error:

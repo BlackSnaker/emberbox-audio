@@ -43,7 +43,12 @@ def finish():
         stage = app.fullscreen
         bounds = landscape(stage.window.get_display()).get_geometry()
         assert tuple(stage.window.get_size()) == (bounds.width, bounds.height)
-        if stage.window.get_settings().get_property('gtk-enable-animations'):
+        from platforms.macos.gl_area import NoAcceleratedFormat
+        if isinstance(stage.reveal.area.get_error(), NoAcceleratedFormat):
+            assert stage.reveal.fallback and not stage.reveal.driver
+            assert stage.layout.get_opacity() > .99
+            print('Cairo fallback completed without accelerated CGL')
+        elif stage.window.get_settings().get_property('gtk-enable-animations'):
             assert stage.reveal.driver and not stage.reveal.fallback, stage.reveal.error
             assert stage.motion_image.driver and stage.cover_change.surface.driver
             assert stage.artist_view.entrance.driver

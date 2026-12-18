@@ -4,7 +4,7 @@ import gi
 gi.require_version('Gtk', '3.0')
 gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GdkPixbuf, Gtk
-from platforms.macos.gl_area import QuartzArea
+from platforms.macos.gl_area import QuartzArea, NoAcceleratedFormat
 from platforms.images import CoverImage
 from room_snapshot import snapshot
 from reveal_gl import RevealGL
@@ -31,6 +31,10 @@ def check():
     area.show()
     area.realize()
     area.make_current()
+    if isinstance(area.get_error(), NoAcceleratedFormat):
+        window.destroy()
+        print('Accelerated CGL unavailable (10002), checking Cairo and 2x assets')
+        return check_assets()
     if area.get_error():
         raise area.get_error()
     rect = Gdk.Rectangle()
@@ -75,6 +79,14 @@ def check():
         driver.close()
         window.destroy()
 
+    check_assets()
+
+
+def check_assets():
+    rect = Gdk.Rectangle()
+    rect.width, rect.height = 96, 96
+    pixels = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, 192, 192)
+    pixels.fill(0xff0000ff)
     window = Gtk.Window()
     image = DoubleCover()
     window.add(image)
@@ -87,4 +99,4 @@ def check():
     assert raw[4*96:4*96+4] == b'\x00\x00\xff\xff'
     assert knob_frame(100, False, False, 2).get_width() == 96
     window.destroy()
-    print('2x backing, orientation, alpha, cover and dial OK')
+    print('2x Cairo snapshot, cover and dial OK')

@@ -16,7 +16,30 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let details = NSButton()
     var task: Process?
     var installed = false
-    var needsBrew: Bool { !fm.isExecutableFile(atPath:"/opt/homebrew/bin/brew") }
+    var selectedBrew: String?
+    var brewPath: String? {
+        let home = fm.homeDirectoryForCurrentUser.path
+        let paths = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator:":").map { String($0)+"/brew" }
+        let candidates = [selectedBrew ?? "", "/opt/homebrew/bin/brew", home+"/homebrew/bin/brew",
+                          home+"/.homebrew/bin/brew", "/usr/local/bin/brew", "/usr/local/Homebrew/bin/brew"] + paths
+        return candidates.first { $0.hasPrefix("/") && fm.isExecutableFile(atPath:$0) }
+    }
+    var needsBrew: Bool { brewPath == nil }
+    @objc func selectBrew() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = true
+        panel.message = t("Choose Homebrew’s folder or bin/brew. Use ⌘⇧G to enter a path.",
+                          "Выбери папку Homebrew или файл bin/brew. Ввести путь можно через ⌘⇧G.")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let options = [url, url.appendingPathComponent("bin/brew"), url.appendingPathComponent("brew")]
+        guard let file = options.first(where: { $0.lastPathComponent == "brew" && !$0.hasDirectoryPath && fm.isExecutableFile(atPath:$0.path) }) else {
+            info.stringValue = t("No executable brew found here.", "В этой папке не найден исполняемый файл brew.")
+            return
+        }
+        selectedBrew = file.path
+        refresh()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         window.title = "Ember 2.1   ·   Mac Preview 1"
@@ -60,16 +83,19 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func refresh() {
+        details.isHidden = false
+        details.title = t("Locate Homebrew…","Выбрать Homebrew…")
+        details.action = #selector(selectBrew)
         info.stringValue = needsBrew
-          ? t("Install Homebrew from brew.sh first, then return here. Ember uses Homebrew for Python, GTK and audio tools.",
-              "Установи Homebrew с сайта brew.sh и вернись сюда. Через Homebrew установятся Python, GTK и аудиокомпоненты.")
+          ? t("Homebrew not found. Choose its folder or install it from brew.sh.",
+              "Не удалось найти Homebrew. Если он уже установлен, нажми «Выбрать Homebrew…». Иначе открой brew.sh.")
           : t("Ember will be installed in ~/Applications. Missing packages will be downloaded from Homebrew and PyPI. Allow several minutes and keep this window open.",
               "Ember появится в папке ~/Applications. Установщик загрузит недостающие пакеты из Homebrew и PyPI. Это займёт несколько минут. Оставь окно открытым.")
         button.title = needsBrew ? t("Open brew.sh","Открыть brew.sh") : t("Install Ember","Установить Ember")
     }
 
     func applicationDidBecomeActive(_ notification:Notification) {
-        if task == nil && !installed && details.isHidden { refresh() }
+        if task == nil && !installed && details.action == #selector(selectBrew) { refresh() }
     }
 
     @objc func showLog() { NSWorkspace.shared.open(log) }
@@ -85,6 +111,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         process.executableURL = URL(fileURLWithPath:"/bin/bash")
         process.arguments = [resources.appendingPathComponent("setup.sh").path]
         let pipe = Pipe()
+        var env = ProcessInfo.processInfo.environment
+        env["EMBER_BREW"] = brewPath
+        process.environment = env
         process.standardOutput = pipe
         process.standardError = pipe
         process.standardInput = FileHandle.nullDevice
@@ -95,6 +124,8 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             try process.run()
             task = process
             button.isEnabled = false
+            details.title = t("Show log","Открыть журнал")
+            details.action = #selector(showLog)
             details.isHidden = false
             progress.isHidden = false
             progress.startAnimation(nil)
@@ -116,7 +147,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 try? file.close()
                 process.waitUntilExit()
-                DispatchQueue.main.async { self.finish(process.terminationStatus == 0) }
+                DispatchQueue.main.async { self.finish(process.terminationStatus) }
             }
         } catch { info.stringValue = error.localizedDescription }
     }
@@ -128,13 +159,21 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                      t("Checking graphics and audio","Проверяем графику и звук")]
         info.stringValue = "\(n) / 4    " + steps[n-1] + "…"
     }
-    func finish(_ ok:Bool) {
+    func finish(_ status:Int32) {
+        let ok = status == 0
         installed = ok
         task = nil
         progress.stopAnimation(nil)
         progress.isHidden = true
         button.isEnabled = true
         button.title = ok ? t("Open Ember","Открыть Ember") : t("Try again","Повторить")
+        if status == 13 || status == 14 {
+            refresh()
+            info.stringValue = status == 13
+                ? t("This Homebrew uses Intel. Select an ARM installation.", "Найден Homebrew для Intel. Выбери установку для Apple Silicon.")
+                : t("Cannot read the Homebrew prefix. Choose another brew.", "Не удалось определить путь Homebrew. Выбери другой файл brew.")
+            return
+        }
         info.stringValue = ok ? t("Ready. You can eject the disk image and open Ember from ~/Applications.",
                                   "Готово. Образ диска можно извлечь. Ember находится в папке ~/Applications.")
                               : t("Installation failed. Check your internet connection and the log, then retry.",

@@ -3,7 +3,11 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $(uname -s) == Darwin ]] || { echo "macOS required" >&2; exit 1; }
 [[ -x .venv/bin/python ]] || { echo "Run tools/macos/install.sh first" >&2; exit 1; }
-prefix=$(brew --prefix)
+if [[ -f .brew-prefix ]]; then
+    IFS= read -r prefix < .brew-prefix
+else
+    prefix=$(brew --prefix)
+fi
 export PATH="$PWD/.venv/bin:$prefix/bin:$PATH"
 export DYLD_FALLBACK_LIBRARY_PATH="$prefix/lib:/usr/local/lib:/usr/lib"
 export GI_TYPELIB_PATH="$prefix/lib/girepository-1.0"
