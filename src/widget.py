@@ -287,7 +287,12 @@ class Widget:
         self.local_library=LocalLibrary()
         self.local_audio=LocalAudio(self.on_local_changed,self.local_library)
         self.soundcloud_audio=SoundCloudAudio(self.on_soundcloud_changed)
-        self.soundcloud_web=SoundCloudWeb(self.on_soundcloud_changed)
+        self.soundcloud_web=(WebPlayer('soundcloud',self.on_soundcloud_changed) if MACOS
+                             else SoundCloudWeb(self.on_soundcloud_changed))
+        if MACOS:
+            from platforms.macos.vk import MacVKCatalog
+            self.vk_catalog=MacVKCatalog(self.open_vk_in_browser,self.on_vk_catalog_changed,self.show_vk_collection)
+            self.vk_catalog.player.set_enabled(self.source == VK_SOURCE)
         self.soundcloud_audio.set_enabled(self.soundcloud_native())
         self.soundcloud_web.set_enabled(self.soundcloud_site())
         self.local_audio.set_enabled(self.source=='local')
@@ -295,6 +300,7 @@ class Widget:
         self.accounts_visible = False
         self.accounts = Accounts(self.apple_web,self.on_accounts_changed,self.open_spotify_login,
                                  self.connect_for_discovery,self.account_source,self.yandex_web,self.spotify_web,
+                                 sites={'soundcloud':self.soundcloud_web, VK_SOURCE:self.vk_catalog.player} if MACOS else None,
                                  youtube_updated=self.youtube_session_changed,
                                  soundcloud=self.open_soundcloud_web,soundcloud_ready=lambda:bool(self.soundcloud_web.state.get('title')))
         self.source_picker = SourcePicker(self.select_source, self.launch_apple,self.show_accounts)
@@ -588,7 +594,7 @@ class Widget:
         self.library_stack.add_named(self.soundcloud_panel, 'soundcloud')
         self.local_panel=LocalPanel(self)
         self.library_stack.add_named(self.local_panel,'local')
-        self.vk_catalog = VKCatalog(self.open_vk_in_browser, self.on_vk_catalog_changed, self.show_vk_collection)
+        if not MACOS:self.vk_catalog = VKCatalog(self.open_vk_in_browser, self.on_vk_catalog_changed, self.show_vk_collection)
         if self.source == VK_SOURCE:
             GLib.idle_add(self.prepare_vk_catalog)
         vk_panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=12)
@@ -894,6 +900,8 @@ class Widget:
 
     def account_source(self,source):
         self.select_source(source,soundcloud_site=source=='soundcloud')
+        if MACOS and source in self.accounts.sites:
+            self.accounts.sites[source].action('show')
         self.expanded = True
         self.drawer.set_reveal_child(True)
         self.open_active_panel()
@@ -1051,6 +1059,7 @@ class Widget:
             self.soundcloud_panel.search.cancel()
             self.soundcloud_panel.spinner.stop()
         self.source = source
+        if MACOS:self.vk_catalog.player.set_enabled(source == VK_SOURCE)
         if source == VK_SOURCE and session is None:
             GLib.idle_add(self.prepare_vk_catalog)
         elif source != VK_SOURCE:
@@ -1107,7 +1116,7 @@ class Widget:
         if self.youtube_native() and not self.youtube.current:
             self.show_youtube_search()
         player = self.native_web()
-        if MACOS and getattr(player, 'webkit', False) and not player.state.get('authorized'):
+        if MACOS and source!='soundcloud' and getattr(player, 'webkit', False) and not player.state.get('authorized'):
             self.show_accounts(source)
         elif self.apple_native() and not self.apple_web.state.get('title'):
             self.show_apple_library()
@@ -1130,7 +1139,8 @@ class Widget:
 
     def open_vk_catalog(self):
         if not self.vk_catalog.show():
-            message = text('Signing in to VK requires WebKitGTK 4.1.', 'Для входа в VK нужен WebKitGTK 4.1.')
+            message = (text('Could not open VK. Try again.', 'Не удалось открыть VK. Повтори попытку.') if MACOS
+                       else text('Signing in to VK requires WebKitGTK 4.1.', 'Для входа в VK нужен WebKitGTK 4.1.'))
             self.vk_notice.set_text(message)
             if self.fullscreen and self.fullscreen.visible:
                 self.fullscreen.library_view.notice.set_text(message)

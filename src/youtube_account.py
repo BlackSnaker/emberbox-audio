@@ -1,5 +1,7 @@
 """Opt-in YouTube playback session, isolated from the user's default browser."""
 import shutil
+import sys
+from pathlib import Path
 import subprocess
 from gi.repository import GLib
 from paths import CONFIG_DIR
@@ -30,6 +32,10 @@ class YouTubeAccount:
         description = text(
             'Sign in on YouTube and close the window. Ember uses this separate Firefox profile for playback via yt-dlp. YouTube may restrict your account.',
             'Войди на YouTube и закрой окно. Для музыки yt-dlp использует только этот профиль Firefox. YouTube может ограничить аккаунт.')
+        if sys.platform == 'darwin':
+            description = text(
+                'Sign in, then quit the separate Firefox instance with ⌘Q. Ember uses only this profile for yt-dlp. YouTube may restrict your account.',
+                'Войди и заверши отдельный экземпляр Firefox через ⌘Q. Для yt-dlp Ember использует только этот профиль. YouTube может ограничить аккаунт.')
         return dict(ready=enabled and not busy, busy=busy, details=False,
                     status=text('Signing in', 'Вход') if busy else
                     text('Session enabled', 'Сеанс включён') if enabled else text('Guest', 'Без входа'),
@@ -49,8 +55,15 @@ class YouTubeAccount:
                 raise OSError
             PROFILE.chmod(0o700)
             (PROFILE / 'ember-owned').touch(mode=0o600)
+            browser = 'firefox'
+            if sys.platform == 'darwin':
+                for root in (Path('/Applications'), Path.home()/'Applications'):
+                    executable = root/'Firefox.app/Contents/MacOS/firefox'
+                    if executable.is_file():
+                        browser = str(executable)
+                        break
             self.process = subprocess.Popen(
-                ['firefox', '-no-remote', '-profile', str(PROFILE.absolute()),
+                [browser, '-no-remote', '-profile', str(PROFILE.absolute()),
                  'https://www.youtube.com/signin'],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             self.timer = GLib.timeout_add(500, self._poll)

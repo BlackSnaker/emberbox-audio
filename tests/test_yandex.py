@@ -343,6 +343,14 @@ class APITests(unittest.TestCase):
                 API('private-token').call('account/status')
         self.assertNotIn('private-token', str(error.exception))
 
+    @patch('sys.platform', 'darwin')
+    def test_token_is_passed_to_keychain_only(self):
+        with patch('platforms.macos.keychain.yandex_token') as store, patch('yandex_api.subprocess.run') as run:
+            token_store('private-token')
+            store.assert_called_once_with('private-token')
+            run.assert_not_called()
+
+    @patch('sys.platform', 'linux')
     def test_token_is_passed_on_stdin_only(self):
         with patch('yandex_api.subprocess.run', return_value=SimpleNamespace(returncode=0, stdout='')) as run:
             token_store('private-token')

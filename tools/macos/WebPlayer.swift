@@ -3,14 +3,25 @@ import WebKit
 
 // One child per service. Only the parent has access to the private socket pair.
 let args = CommandLine.arguments
-guard args.count >= 3, ["spotify","apple-music"].contains(args[1]) else { exit(2) }
+let services = [
+    "spotify": ("Spotify", "https://open.spotify.com/collection/playlists", "09CA9FA3-301D-4778-B281-1070DD411010"),
+    "apple-music": ("Apple Music", "https://music.apple.com/", "64C49EFD-23F9-4C66-90A4-84374FB6EB44"),
+    "soundcloud": ("SoundCloud", "https://soundcloud.com/", "CC8164A8-67EF-49BE-9990-67B73CB7C362"),
+    "vk-music": ("VK Музыка", "https://vk.ru/audio", "903E9574-41AC-4821-92C8-1F034A6649F7")
+]
+guard args.count >= 3, services[args[1]] != nil else { exit(2) }
+let (service, address, storeID) = services[args[1]]!
 let spotify = args[1] == "spotify"
-let host = spotify ? "open.spotify.com" : "music.apple.com"
-let service = spotify ? "Spotify" : "Apple Music"
-let home = URL(string: spotify ? "https://open.spotify.com/collection/playlists" : "https://music.apple.com/")!
+let vk = args[1] == "vk-music"
+let site = vk || args[1] == "soundcloud"
+let home = URL(string:address)!
+let host = home.host!
+let hosts = vk ? ["vk.com","vk.ru","music.vk.com"] : site ? ["soundcloud.com","www.soundcloud.com","m.soundcloud.com"] : [host]
 let folder = URL(fileURLWithPath: args[2], isDirectory: true)
-let script = try String(contentsOf: folder.appendingPathComponent("favorite_dom.js"), encoding: .utf8)
-    + "\n" + (try String(contentsOf: folder.appendingPathComponent(spotify ? "spotify.js" : "page.js"), encoding: .utf8))
+func source(_ file:String) throws -> String {
+    try String(contentsOf:folder.appendingPathComponent(file),encoding:.utf8)
+}
+let script = try site ? source("mac_sites.js") : source("favorite_dom.js") + "\n" + source(spotify ? "spotify.js" : "page.js")
 let command = spotify ? "emberboxSpotifyCommand" : "emberboxAppleCommand"
 let ephemeral = args.contains("--ephemeral")
 
@@ -39,7 +50,15 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         if spotify, let version = Bundle(path:"/Applications/Safari.app")?.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String {
             config.applicationNameForUserAgent = "Version/\(version) Safari/605.1.15"
         }
-        let id = UUID(uuidString: spotify ? "09CA9FA3-301D-4778-B281-1070DD411010" : "64C49EFD-23F9-4C66-90A4-84374FB6EB44")!
+        let id = UUID(uuidString:storeID)!
+        if site {
+            let origins = hosts.map { "https://" + $0 }
+            let list = String(data:try! JSONSerialization.data(withJSONObject:origins),encoding:.utf8)!
+            let hooks = (try? source("../vk_media_session.js")) ?? ""
+            let library = vk ? ((try? source("../vk_collections.js")) ?? "") : ""
+            let js = "if (\(list).includes(location.origin)) {\n" + hooks + "\n" + library + "\n}"
+            config.userContentController.addUserScript(WKUserScript(source:js,injectionTime:.atDocumentStart,forMainFrameOnly:true))
+        }
         config.websiteDataStore = ephemeral ? .nonPersistent() : WKWebsiteDataStore(forIdentifier:id)
         main = makeWindow(config, popup:false)
         let login = URL(string:"https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F")!
@@ -119,6 +138,15 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         guard let id = request["id"] as? String, let method = request["method"] as? String else { return }
         let params = request["params"] as? [String:Any] ?? [:]
         switch method {
+        case "open":
+            guard site else { reply(id,error:"UNSUPPORTED"); return }
+            if let raw = params["url"] as? String, !raw.isEmpty {
+                guard let url = URL(string:raw), url.scheme == "https", hosts.contains(url.host ?? ""),
+                      url.user == nil, url.password == nil, url.port == nil else { reply(id,error:"INVALID_URL"); return }
+                main.load(URLRequest(url:url))
+            }
+            present(windows[ObjectIdentifier(main)]!)
+            reply(id); return
         case "show":
             if failed {
                 failed = false
@@ -139,11 +167,11 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         case "enable":
             enabled = params["enabled"] as? Bool ?? false
             if enabled { reply(id); return }
-        case "volume","status","browse","search","tracks","artist","artistSection","release","transport","play","seek","favorite","credits": break
+        case "collection","volume","status","browse","search","tracks","artist","artistSection","release","transport","play","seek","favorite","credits": break
         default: reply(id,error:"UNSUPPORTED"); return
         }
         guard !failed else { reply(id,error:"LOAD_FAILED"); return }
-        guard main.url?.scheme == "https", main.url?.host == host, main.url?.port == nil else {
+        guard main.url?.scheme == "https", let activeHost = main.url?.host, hosts.contains(activeHost), main.url?.port == nil else {
             if method == "status" { reply(id,["ready":false,"authorized":false,"loading":main.url == nil || main.isLoading]) }
             else { reply(id,error:"NOT_READY") }
             return
@@ -153,6 +181,7 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         if (location.origin !== expected) throw Error('origin');
         window.__emberboxPlaybackAllowed = allowed;
         \(script)
+        if (isSite) return await emberSite(request,allowed);
         const spotifyPage = expected === 'https://open.spotify.com';
         if (!spotifyPage && request.method === 'volume') {
             const music = window.MusicKit?.getInstance?.();
@@ -196,7 +225,7 @@ final class Player: NSObject, WKUIDelegate, WKNavigationDelegate, NSWindowDelega
         }
         return result;
         """
-        main.callAsyncJavaScript(code,arguments:["expected":"https://"+host,"allowed":enabled,"request":request],
+        main.callAsyncJavaScript(code,arguments:["expected":"https://"+activeHost,"isSite":site,"allowed":enabled,"request":request],
                                  in:nil,in:.page) { result in
             switch result {
             case .success(let value):

@@ -338,7 +338,7 @@ class VKCatalog:
                               'artist': artist[:250] if isinstance(artist, str) else '',
                               'image': image if allowed_artwork(image) else ''})
             done(items)
-        self._collection_query('scan()', loaded)
+        self.query('scan', None, loaded)
 
     def browse_collection(self, category, done):
         self.cancel_browse()
@@ -403,7 +403,11 @@ class VKCatalog:
         if generation != str(self.load_id) or not key.isascii() or not key.isdecimal():
             done(False)
             return
-        self._collection_query(f'activate({json.dumps(key)})', done)
+        self.query('activate', key, done)
+
+    def query(self, op, value, done):
+        arg = '' if value is None else json.dumps(value)
+        self._collection_query(f'{op}({arg})', done)
 
     def _collection_query(self, command, done):
         if not self._active_media_page():

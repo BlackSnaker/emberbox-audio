@@ -31,10 +31,11 @@ def spotify_command():
 
 class Accounts:
     def __init__(self, apple, changed, open_spotify, open_picks, choose_source, yandex=None, spotify=None,
-                 *, youtube_updated=lambda enabled:None, soundcloud=None, soundcloud_ready=None):
+                 *, sites=None, youtube_updated=lambda enabled:None, soundcloud=None, soundcloud_ready=None):
         self.apple,self.yandex,self.changed = apple,yandex,changed
         self.spotify_web=spotify
         self.youtube=YouTubeAccount(changed,youtube_updated)
+        self.sites=sites or {}
         self.soundcloud=soundcloud
         self.soundcloud_ready=soundcloud_ready
         self.soundcloud_error=False
@@ -44,6 +45,7 @@ class Accounts:
         self.spotify_checked = False
         self.sessions = []
         self.pending = {'spotify':False,'apple-music':False,'yandex-music':False}
+        self.pending.update(dict.fromkeys(self.sites, False))
         self.preparing_source = self.error_source = ''
         self.error = ''
         self.preparing = False
@@ -54,7 +56,7 @@ class Accounts:
 
     def refresh(self):
         if sys.platform == 'darwin':
-            for player in (self.apple, self.spotify_web):
+            for player in (self.apple, self.spotify_web, *self.sites.values()):
                 if getattr(player, 'webkit', False):
                     player.ensure_started()
                     player.poll()
@@ -78,7 +80,7 @@ class Accounts:
         spotify = self.spotify_session()
         if not self.spotify_web and spotify and spotify.metadata.get('xesam:title'):
             self.pending['spotify'] = False
-        for source,service in (('spotify',self.spotify_web),('apple-music',self.apple),('yandex-music',self.yandex)):
+        for source,service in (('spotify',self.spotify_web),('apple-music',self.apple),('yandex-music',self.yandex),*self.sites.items()):
             if not service:continue
             needs_player = source == 'yandex-music' or getattr(service, 'webkit', False)
             if (self.pending[source] and service.connected and service.state.get('authorized')
@@ -94,7 +96,7 @@ class Accounts:
         return next((s for s in self.sessions if s.name.startswith('org.mpris.MediaPlayer2.spotify')),None)
 
     def web_player(self, source):
-        player = {'apple-music': self.apple, 'spotify': self.spotify_web}.get(source)
+        player = {'apple-music': self.apple, 'spotify': self.spotify_web, **self.sites}.get(source)
         return player if getattr(player, 'webkit', False) else None
 
     @staticmethod
@@ -106,7 +108,7 @@ class Accounts:
         player = self.web_player(source)
         if player:
             ready = bool(player.connected and player.state.get('authorized') and player.state.get('ready'))
-            name = 'Spotify' if source == 'spotify' else 'Apple Music'
+            name = {'spotify':'Spotify','apple-music':'Apple Music','vk-music':text('VK Music','VK Музыка'),'soundcloud':'SoundCloud'}[source]
             waiting = not ready and bool(player.state.get('loading'))
             checking = player.checking_since is not None and time.monotonic()-player.checking_since < 8
             if self.retry_loading(player):
@@ -128,15 +130,9 @@ class Accounts:
                      'Жду загрузки плеера. Открой его, чтобы проверить соединение.') if waiting else
                 text('Sign in on the official site in the Ember window.',
                      'Войди на официальном сайте сервиса в окне Ember.'))
-            return dict(ready=ready, busy=checking and not player.error and not self.pending[source], details=False, status=status,
+            return dict(ready=ready, busy=source not in self.sites and checking and not player.error and not self.pending[source], details=False, status=status,
                         description=description, button=text('Open ', 'Открыть ') + name if ready or waiting
                         else text('Sign in to ', 'Войти в ') + name)
-        if sys.platform == 'darwin' and source not in ('yandex-music', 'spotify', 'apple-music'):
-            return dict(ready=False, busy=False, details=False, unavailable=True,
-                        status=text('macOS preview', 'Предварительная версия для macOS'),
-                        description=text('Sign-in is not available in this build.',
-                                         'Вход в аккаунт в этой сборке пока недоступен.'),
-                        button=text('Unavailable', 'Недоступно'))
         if source=='youtube':return self.youtube.state()
         if source=='soundcloud':
             ready=bool(self.soundcloud_ready and self.soundcloud_ready())
@@ -210,8 +206,6 @@ class Accounts:
                 else:
                     player.action('login' if login else 'show')
             self.changed()
-            return
-        if sys.platform == 'darwin' and source not in ('yandex-music', 'spotify', 'apple-music'):
             return
         if self.closed:
             return

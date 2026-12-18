@@ -23,7 +23,7 @@ class ChildBridge(AppleBridge):
 
     def __init__(self, source, methods, callback):
         self.source = source
-        self.methods = (*methods, 'login', 'volume')
+        self.methods = (*methods, 'login', 'volume', 'open', 'collection')
         self.on_connection = callback
         self.connection = self.process = None
         self.pending = {}
@@ -102,6 +102,10 @@ class WebPlayer(AppleWeb):
         future = self.pool.submit(self.bridge.request, 'volume', value=value)
         future.add_done_callback(lambda done: GLib.idle_add(self._send_volume, done))
         return False
+
+    @property
+    def loading(self):
+        return bool(self.state.get('loading'))
 
     def ensure_started(self):
         if self.closed or self.connected:
@@ -190,6 +194,8 @@ class WebPlayer(AppleWeb):
             self.play_generation += 1
         generation = self.play_generation
         if method in ('show','hide','enable','login','status'):
+            return self.bridge.request(method, **params)
+        if self.source in ('soundcloud', 'vk-music') and method in ('open','seek','transport'):
             return self.bridge.request(method, **params)
         if not self.state.get('authorized'):
             raise BridgeUnavailable(text('Sign in from Accounts first.', 'Сначала войди в разделе «Аккаунты».'))

@@ -41,6 +41,8 @@ class AccountPanel(Gtk.ScrolledWindow):
             self._card('youtube','YouTube')
         if accounts.soundcloud:
             self._card('soundcloud','SoundCloud')
+        if 'vk-music' in getattr(accounts,'sites',{}):
+            self._card('vk-music',text('VK Music','VK Музыка'))
         self.content.pack_start(label(text('Sign-in opens in the service’s own window. Return here when you’re done.',
                                   'Вход откроется в окне сервиса. После него возвращайся сюда.'),'caption'),False,False,2)
         self.show_all()
