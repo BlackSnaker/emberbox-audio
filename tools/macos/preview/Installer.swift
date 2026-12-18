@@ -7,6 +7,78 @@ let target = fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications
 let resources = Bundle.main.resourceURL!
 let log = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Ember/install.log")
 
+struct InstallStatus {
+    var stage = 1
+    var component = ""
+    var hint = ""
+    var last = ProcessInfo.processInfo.systemUptime
+    var start: Double?
+    var bytes = 0.0, total = 0.0, rate = 0.0
+    var fraction: Double? { total > 0 ? min(1,bytes/total) : nil }
+
+    mutating func receive(_ line:String, now:Double) {
+        let words = line.split(separator:" ")
+        if words.count == 4, words[0] == "Progress", words[2] == "of",
+           let n = Double(words[1]), let size = Double(words[3]),
+           n.isFinite, size.isFinite, n >= 0, size >= 0 {
+            if start == nil || n < bytes || size != total {
+                start = now
+                rate = 0
+            } else if n == bytes { return }
+            if let start, now-start > 0.2 { rate = n/(now-start) }
+            bytes = n
+            total = size
+            last = now
+            return
+        }
+        let lower = line.lowercased()
+        if lower.contains("no space left") || lower.contains("disk full") {
+            hint = t("Free disk space on your Mac, then retry.", "Освободи место на диске и повтори установку.")
+        } else if lower.contains("permission denied") || lower.contains("not writable") {
+            hint = t("Check write access to Applications and Homebrew. Retry as the Homebrew owner.", "Проверь права записи в папки Applications и Homebrew. Запусти установку из учётной записи владельца Homebrew.")
+        } else if lower.contains("certificate verify failed") || lower.contains("ssl certificate") {
+            hint = t("Check the Mac clock and network certificate settings.", "Проверь дату, время и сертификаты сети на Mac.")
+        } else if hint.isEmpty && ["timed out","could not resolve","network is unreachable","failed to download","connection reset"].contains(where:lower.contains) {
+            hint = t("Check the internet connection or try another network, then retry.", "Проверь интернет или подключись к другой сети и повтори установку.")
+        }
+        if !line.isEmpty { last = now }
+        if let key = ["COMPONENT ","Collecting ","Downloading ","Using cached ","Building wheel for ","==> Installing ","==> Fetching ","==> Pouring ","Installing collected packages: "].first(where:line.hasPrefix) {
+            let name = line.dropFirst(key.count)
+            component = String(name.prefix(62))
+            start = nil
+            bytes = 0
+            total = 0
+            rate = 0
+        }
+    }
+
+    func display(_ now:Double) -> String {
+        let idle = max(0,Int(now-last))
+        if stage == 5 || stage == 7 { return "" }
+        if idle >= 90 {
+            return t("No updates for \(idle) s. Check the log. Compilation may still be running.",
+                     "Нет обновлений \(idle) с. Проверь журнал. Возможно, ещё идёт сборка.")
+        }
+        if start == nil {
+            return t("Last activity \(idle) s ago", "Последняя активность \(idle) с назад")
+        }
+        var result = String(format:"%.1f",bytes/1e6)
+        if let fraction {
+            result = "\(Int(fraction*100))%   ·   " + result + String(format:" / %.1f",total/1e6)
+        }
+        result += t(" MB"," МБ")
+        if idle >= 5 { return result + t("   ·   Waiting for data…","   ·   Ждём данные…") }
+        if rate > 0 {
+            result += String(format:"   ·   %.2f",rate/1e6) + t(" MB/s"," МБ/с")
+            if total > bytes {
+                let seconds = Int(min(86400,ceil((total-bytes)/rate)))
+                result += String(format:"   ·   ≈ %02d:%02d",seconds/60,seconds%60)
+            }
+        }
+        return result
+    }
+}
+
 final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let window = NSWindow(contentRect: NSRect(x:0,y:0,width:580,height:554),
                           styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
@@ -15,6 +87,24 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let button = NSButton()
     let details = NSButton()
     var task: Process?
+    var state = InstallStatus()
+    var timer: Timer?
+    var heading = ""
+
+    func updateMeter() {
+        let now = ProcessInfo.processInfo.systemUptime
+        let text = [heading,state.component,state.display(now)].filter { !$0.isEmpty }
+        info.stringValue = text.joined(separator:"\n")
+        info.textColor = now-state.last >= 90 && state.stage != 5 && state.stage != 7 ? .systemOrange : .labelColor
+        if let fraction = state.fraction {
+            progress.isIndeterminate = false
+            progress.doubleValue = fraction * 100
+        } else if !progress.isIndeterminate {
+            progress.isIndeterminate = true
+            progress.startAnimation(nil)
+        }
+    }
+
     var installed = false
     var selectedBrew: String?
     var brewPath: String? {
@@ -129,6 +219,7 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progress.isHidden = false
             progress.startAnimation(nil)
             step(1)
+            timer = Timer.scheduledTimer(withTimeInterval:1,repeats:true) { [weak self] _ in self?.updateMeter() }
             DispatchQueue.global().async {
                 var pending = ""
                 while true {
@@ -141,6 +232,12 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         pending.removeSubrange(...end)
                         if line.hasPrefix("STEP "), let n = Int(line.dropFirst(5)), (1...7).contains(n) {
                             DispatchQueue.main.async { self.step(n) }
+                        } else {
+                            DispatchQueue.main.async {
+                                self.state.receive(line.trimmingCharacters(in:.whitespacesAndNewlines),
+                                                   now:ProcessInfo.processInfo.systemUptime)
+                                if line.hasPrefix("Progress ") { self.updateMeter() }
+                            }
                         }
                     }
                 }
@@ -152,6 +249,12 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func step(_ n:Int) {
+        state = InstallStatus(stage:n)
+        if n == 6 { state.component = "Homebrew.pkg" }
+        defer {
+            heading = info.stringValue
+            updateMeter()
+        }
         if n == 5 {
             info.stringValue = t("Confirm Apple Command Line Tools in the system dialog. Waiting for installation…", "Подтверди установку инструментов Apple в системном окне. Ждём окончания установки…")
             button.title = t("Stop waiting", "Перестать ждать")
@@ -181,6 +284,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     func finish(_ status:Int32) {
         button.action = #selector(run)
+        timer?.invalidate()
+        timer = nil
+        info.textColor = .labelColor
         let ok = status == 0
         installed = ok
         task = nil
@@ -188,11 +294,15 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         progress.isHidden = true
         button.isEnabled = true
         button.title = ok ? t("Open Ember","Открыть Ember") : t("Try again","Повторить")
+        if !ok && !state.hint.isEmpty && status != 17 {
+            info.stringValue = state.hint + "  " + String(state.component.prefix(35))
+            return
+        }
         if (15...18).contains(status) || status == 9 {
             let failures = [
                 t("Complete Apple tool installation and retry.", "Заверши установку инструментов Apple и повтори попытку."),
                 t("Could not download Homebrew. Check the network and retry.", "Не удалось скачать Homebrew. Проверь интернет и повтори попытку."),
-                t("Homebrew verification failed. Installation stopped.", "Пакет Homebrew не прошёл проверку. Установка остановлена."),
+                t("Homebrew verification failed. Retry on another network, then report the issue if it persists.", "Пакет Homebrew не прошёл проверку. Повтори загрузку через другую сеть. Если ошибка повторится, сообщи разработчику."),
                 t("Homebrew installation was not completed. Please retry.", "Установка Homebrew не завершена. Повтори попытку.")
             ]
             info.stringValue = failures[status == 9 ? 0 : Int(status)-15]
@@ -205,10 +315,19 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 : t("Cannot read the Homebrew prefix. Choose another brew.", "Не удалось определить путь Homebrew. Выбери другой файл brew.")
             return
         }
-        info.stringValue = ok ? t("Ready. You can eject the disk image and open Ember from ~/Applications.",
-                                  "Готово. Образ диска можно извлечь. Ember находится в папке ~/Applications.")
-                              : t("Installation failed. Check your internet connection and the log, then retry.",
-                                  "Установка не завершена. Проверь подключение к интернету и журнал, затем повтори попытку.")
+        if ok {
+            info.stringValue = t("Ready. Eject the image and open Ember from ~/Applications.",
+                                 "Готово. Образ диска можно извлечь. Ember находится в папке ~/Applications.")
+            return
+        }
+        let messages = [
+            t("Check Homebrew access and the failed formula in the log, then retry.", "Проверь доступ к Homebrew и название пакета с ошибкой в журнале. Повтори установку."),
+            t("Check free disk space and write access to ~/Applications.", "Проверь место на диске и права записи в ~/Applications."),
+            t("Check access to PyPI and Apple Command Line Tools, then retry.", "Проверь доступ к PyPI и установку инструментов Apple. Повтори попытку."),
+            t("The launch check failed. Open the log and share the last error with the developer.", "Проверка запуска не пройдена. Открой журнал и передай разработчику последнюю ошибку.")
+        ]
+        let reason = messages[min(state.stage,4)-1]
+        info.stringValue = String(state.component.prefix(42)) + " (\(status))\n" + reason
     }
     func windowShouldClose(_ sender:NSWindow) -> Bool { task == nil }
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply { task == nil ? .terminateNow : .terminateCancel }

@@ -31,9 +31,11 @@ for package in python@3.14 adwaita-icon-theme gtk+3 gobject-introspection pkgcon
     [[ -d "$prefix/opt/$package" ]] || missing+=("$package")
 done
 if (( ${#missing[@]} )); then
+    echo "COMPONENT Homebrew · ${missing[*]}"
     "$brew_bin" install "${missing[@]}"
 fi
 echo 'STEP 2'
+echo 'COMPONENT Ember.app'
 mkdir "$app"
 # Clean up only the fresh directory reserved by this run.
 trap 'rm -rf -- "$app"' EXIT
@@ -42,11 +44,14 @@ cd "$runtime"
 python="$prefix/opt/python@3.14/bin/python3.14"
 [[ $("$python" -c 'import platform; print(platform.machine())') == arm64 ]] || exit 13
 printf '%s\n' "$prefix" > .brew-prefix
+echo 'COMPONENT Python 3.14 · venv'
 "$python" -m venv .venv
 echo 'STEP 3'
-.venv/bin/python -m pip install --no-input -c constraints.txt -r requirements-macos.txt
+.venv/bin/python -m pip install --progress-bar raw --timeout 45 --retries 3 --no-input -c constraints.txt -r requirements-macos.txt
+echo 'COMPONENT pip check'
 .venv/bin/python -m pip check
 echo 'STEP 4'
+echo 'COMPONENT Quartz · CoreAudio'
 "$app/Contents/MacOS/Ember" --check
 trap - EXIT
 echo 'DONE'

@@ -14,8 +14,20 @@ install_homebrew() (
     pkg="$work/Homebrew.pkg"
     echo 'STEP 6'
     /usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-        --retry 2 --connect-timeout 30 --max-time 1200 \
-        https://github.com/Homebrew/brew/releases/download/7.0.21/Homebrew.pkg -o "$pkg" || exit 16
+        --speed-limit 128 --speed-time 90 --retry 2 --connect-timeout 30 --max-time 1200 \
+        https://github.com/Homebrew/brew/releases/download/7.0.21/Homebrew.pkg -o "$pkg" &
+    local pid=$! size=0 last=-1
+    while kill -0 "$pid" 2>/dev/null; do
+        size=$(stat -f %z "$pkg" 2>/dev/null || echo 0)
+        if [[ "$size" != "$last" ]]; then
+            echo "Progress $size of 159396279"
+            last=$size
+        fi
+        sleep 1
+    done
+    wait "$pid" || exit 16
+    echo "Progress $(stat -f %z "$pkg") of 159396279"
+    echo 'COMPONENT Homebrew.pkg · SHA-256'
     verify_homebrew "$pkg" || exit 17
     echo 'STEP 7'
     /usr/bin/open -n -W -a /System/Library/CoreServices/Installer.app "$pkg" || exit 18
