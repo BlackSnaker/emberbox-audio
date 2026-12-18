@@ -6,9 +6,18 @@ owned snapshot and a finite presentation-clock lens animation.
 """
 import ctypes as C
 import math
+import sys
 from gi.repository import Gtk, GLib
-from room_snapshot import snapshot
+from room_snapshot import snapshot, bindings as surface_bindings
 from cover_pause_paint import bindings,gradient,ease
+
+def backing(width, height, scale):
+    cairo = surface_bindings()[0]
+    surface = cairo.cairo_image_surface_create(0, width*scale, height*scale)
+    if scale > 1:
+        cairo.cairo_surface_set_device_scale(surface, scale, scale)
+    return surface
+
 
 CSS=b'''
 popover.ember-search-lens { background: transparent; border: 0; box-shadow: none; padding: 0; }
@@ -204,8 +213,10 @@ class GlassNavigation(Gtk.Overlay):
         try:
             w,h=area.width,area.height
             self.frame_size=(w,h)
-            self.frame=snapshot(self.nav,area,retain=True)
-            self.canvas=self.c.cairo_image_surface_create(0,w,h);self.cr=self.c.cairo_create(self.canvas)
+            scale=self.get_scale_factor() if sys.platform == 'darwin' else 1
+            self.frame=(snapshot(self.nav,area,retain=True,scale=scale) if scale>1
+                        else snapshot(self.nav,area,retain=True))
+            self.canvas=backing(w,h,scale);self.cr=self.c.cairo_create(self.canvas)
         except (OSError,RuntimeError,AttributeError):self.finish();return
         finally:self.nav.size_allocate(allocation)
         self.active=True;self.progress=self.age=0.;self.last=GLib.get_monotonic_time()
@@ -320,7 +331,8 @@ class SearchLensIntro(Gtk.Box):
         w,h=self.get_allocated_width(),self.get_allocated_height()
         c=self.c
         if not self.surface:
-            self.surface=c.cairo_image_surface_create(0,w,h)
+            scale=self.get_scale_factor() if sys.platform == 'darwin' else 1
+            self.surface=backing(w,h,scale)
             ctx=c.cairo_create(self.surface)
             try:self.propagate(self.ptr,self.child_ptr,ctx)
             finally:c.cairo_destroy(ctx)

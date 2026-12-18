@@ -24,7 +24,7 @@ class PendingNowPlaying:
     """Stage 3 placeholder until MediaPlayer is connected."""
     def __init__(self):
         print('Ember macOS preview: Now Playing, external sessions, Linux web engines '
-              'and live spectrum unavailable.', file=sys.stderr)
+              'and streaming spectrum unavailable.', file=sys.stderr)
 
     def publish(self, state):
         pass
@@ -77,3 +77,15 @@ class PlayerVolume:
 
     def close(self):
         self.player = self.current = self.changed = None
+
+
+def landscape(display):
+    """Prefer the primary landscape screen, retaining portrait-only setups."""
+    primary = display.get_primary_monitor()
+    screens = [display.get_monitor(i) for i in range(display.get_n_monitors())]
+    for screen in [primary, *screens]:
+        if screen:
+            rect = screen.get_geometry()
+            if rect.width >= rect.height:
+                return screen
+    return primary or (screens[0] if screens else None)

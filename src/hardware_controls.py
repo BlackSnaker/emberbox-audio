@@ -4,6 +4,7 @@ Vector sprites keep the physical controls antialiased at both widget sizes.
 """
 
 import math
+import sys
 from functools import lru_cache
 
 from gi.repository import Atk, Gdk, GdkPixbuf, Gtk
@@ -28,7 +29,7 @@ def knob_size(compact, large):
 
 
 @lru_cache(maxsize=6)
-def knob_body(compact, large=False):
+def knob_body(compact, large=False, scale=1):
     """Machine the stationary metal once; moving frames only add the pointer."""
     facets = []
     for n in range(120):
@@ -76,11 +77,11 @@ def knob_body(compact, large=False):
       <circle cx="32" cy="29" r="19.6" fill="url(#light)" stroke="#3b2718" stroke-opacity=".4" stroke-width=".3"/>
       <path d="M13 25A19.5 19.5 0 0 1 37 10" fill="none" stroke="#ffe8bf" stroke-opacity=".45" stroke-width=".35"/>
     </svg>'''
-    return pixbuf(svg, *knob_size(compact, large))
+    return pixbuf(svg, *(v*scale for v in knob_size(compact, large)))
 
 
 @lru_cache(maxsize=512)
-def knob_frame(index, compact, large=False):
+def knob_frame(index, compact, large=False, scale=1):
     value = index / 200
     angle = math.radians(135 + 270 * value)
     ticks = []
@@ -100,15 +101,15 @@ def knob_frame(index, compact, large=False):
       <path d="M{x1:.2f} {y1:.2f}L{x2:.2f} {y2:.2f}" stroke="#100e0b" stroke-width="{width*.65}" stroke-linecap="round"/>
       <text x="32" y="64" text-anchor="middle" font-family="monospace" font-size="9" fill="#c4ad89">{round(value*100)}%</text>
     </svg>'''
-    width,height=knob_size(compact,large)
-    result=knob_body(compact,large).copy()
+    width,height=(v*scale for v in knob_size(compact,large))
+    result=knob_body(compact,large,scale).copy()
     overlay=pixbuf(svg,width,height)
     overlay.composite(result,0,0,width,height,0,0,1,1,GdkPixbuf.InterpType.NEAREST,255)
     return result
 
 
 @lru_cache(maxsize=256)
-def switch_frame(index, compact):
+def switch_frame(index, compact, scale=1):
     position = index / 100
     tip = 18 + position * 24
     muted = position > .5
@@ -139,7 +140,13 @@ def switch_frame(index, compact):
       <path d="M17.8 {tip-2.3:.2f}v4.6" stroke="#f6efda" stroke-opacity=".45" stroke-width=".6"/>
       <text x="20" y="60" text-anchor="middle" font-family="monospace" font-size="9" fill="{'#928374' if muted else '#bdae93'}">{'OFF' if muted else 'ON'}</text>
     </svg>'''
-    return pixbuf(svg, 30 if compact else 36, 48 if compact else 58)
+    return pixbuf(svg, (30 if compact else 36)*scale, (48 if compact else 58)*scale)
+
+
+def display_sprite(image, pixels, height, scale):
+    pixels=fit_sprite(pixels,height*scale if height else None)
+    if scale>1:image.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(pixels,scale,None))
+    else:image.set_from_pixbuf(pixels)
 
 
 class VolumeKnob(Gtk.EventBox):
@@ -147,6 +154,7 @@ class VolumeKnob(Gtk.EventBox):
         super().__init__()
         self.changed = changed
         self.sprite_height = sprite_height
+        if sys.platform == 'darwin':self.connect('notify::scale-factor',lambda *_:self._render())
         self.get_style_context().add_class('glass-volume')
         self.set_visible_window(False)
         self.set_can_focus(True)
@@ -189,9 +197,10 @@ class VolumeKnob(Gtk.EventBox):
 
     def _render(self):
         index = round(max(0,min(1,self.shown))*200)
-        key = (index,self.compact,self.large)
+        scale=self.get_scale_factor() if sys.platform == 'darwin' else 1
+        key = (index,self.compact,self.large,scale)
         if key != self.frame:
-            self.image.set_from_pixbuf(fit_sprite(knob_frame(*key),self.sprite_height));self.frame = key
+            display_sprite(self.image,knob_frame(*key),self.sprite_height,scale);self.frame = key
 
     def _animate(self, _widget, clock):
         now = clock.get_frame_time()
@@ -244,6 +253,7 @@ class MuteToggle(Gtk.Button):
         self.get_style_context().add_class('hardware-toggle')
         self.image = Gtk.Image();self.add(self.image)
         self.sprite_height = sprite_height
+        if sys.platform == 'darwin':self.connect('notify::scale-factor',lambda *_:self._render())
         self.set_valign(Gtk.Align.CENTER)
         self.compact=False;self.position=self.target=0.0;self.tick=0;self.last_frame=None
         self.start_position=0.0;self.elapsed=0.0
@@ -267,7 +277,8 @@ class MuteToggle(Gtk.Button):
             self.last_frame=None;self.tick=self.add_tick_callback(self._animate)
 
     def _render(self):
-        self.image.set_from_pixbuf(fit_sprite(switch_frame(round(self.position*100),self.compact),self.sprite_height))
+        scale=self.get_scale_factor() if sys.platform == 'darwin' else 1
+        display_sprite(self.image,switch_frame(round(self.position*100),self.compact,scale),self.sprite_height,scale)
 
     def _animate(self,_widget,clock):
         now=clock.get_frame_time()

@@ -244,14 +244,14 @@ class CoverPainter:
         owner=self.owner()
         if self.closed or not owner or self.surface is None:return False
         c=self.cairo
-        # Keep vector work at the cover's logical resolution even on HiDPI.
-        # GTK composites one finished image at the monitor scale. Both native
-        # allocations are retained for the whole movement, not made per tick.
+        # The cached frame is in device pixels. Composite in GTK points.
+        scale = self.size / owner.size
         c.cairo_set_operator(self.context,1);c.cairo_set_source_rgba(self.context,0,0,0,0)
         c.cairo_paint(self.context);c.cairo_set_operator(self.context,2)
-        paint(c,self.context,self.surface,self.size,owner.radius,owner.depth,owner.wave,self.material,self.well)
+        paint(c,self.context,self.surface,self.size,owner.radius*scale,owner.depth,owner.wave,self.material,self.well)
+        c.cairo_save(cr);c.cairo_scale(cr,1/scale,1/scale)
         c.cairo_set_source_surface(cr,self.buffer,0,0)
-        c.cairo_paint(cr)
+        c.cairo_paint(cr);c.cairo_restore(cr)
         return False
 
     def close(self):

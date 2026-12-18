@@ -7,6 +7,7 @@ import traceback
 profile = tempfile.TemporaryDirectory()
 os.environ['HOME'] = profile.name
 from widget import Widget, Gtk, GLib
+from platforms.macos import landscape
 
 errors = []
 
@@ -22,6 +23,11 @@ app = Widget()
 
 def exercise():
     assert app.window.get_mapped()
+    monitor = landscape(app.window.get_display())
+    bounds = monitor.get_geometry()
+    x, y = app.window.get_position()
+    assert bounds.x <= x < bounds.x + bounds.width
+    assert bounds.y <= y < bounds.y + bounds.height
     assert app.source == 'local'
     print('Widget', app.window.get_size(), app.window.get_scale_factor(), flush=True)
     if app.welcome:
@@ -34,6 +40,13 @@ def finish():
     try:
         assert app.fullscreen and app.fullscreen.window.get_mapped()
         assert not app.fullscreen.reveal.active and app.fullscreen.layout.get_mapped()
+        stage = app.fullscreen
+        bounds = landscape(stage.window.get_display()).get_geometry()
+        assert tuple(stage.window.get_size()) == (bounds.width, bounds.height)
+        if stage.window.get_settings().get_property('gtk-enable-animations'):
+            assert stage.reveal.driver and not stage.reveal.fallback, stage.reveal.error
+            assert stage.motion_image.driver and stage.cover_change.surface.driver
+            assert stage.artist_view.entrance.driver
         print('Listening room', app.fullscreen.window.get_size(), flush=True)
     finally:
         app.quit()

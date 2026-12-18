@@ -144,6 +144,11 @@ class RevealGL:
             self.call('GenTextures',1,C.byref(value));self.room_texture=value.value
             self.call('GenTextures',1,C.byref(value));self.previous_texture=value.value
             self.call('GenTextures',1,C.byref(value));self.backdrop_texture=value.value
+            if sys.platform == 'darwin':
+                # Apple validates every active sampler, even for an absent layer.
+                for texture in (self.texture,self.room_texture,self.previous_texture,self.backdrop_texture):
+                    self.raw_texture(texture,(1,1,bytes(4)))
+                self.call('BindTexture',0x0DE1,0)
             self.uniforms={name:self.call('GetUniformLocation',self.program,name.encode()) for name in
                            ('viewport','shell','artwork','pigment','progress','hasCover','cover','room','hasRoom','previous','hasPrevious','backdrop','hasBackdrop','coverOnly','cornerRadius')+tuple(uniforms)}
         except Exception:
@@ -180,7 +185,7 @@ class RevealGL:
         for name,value in ((0x2801,0x2601),(0x2800,0x2601),(0x2802,0x812F),(0x2803,0x812F)):
             self.call('TexParameteri',0x0DE1,name,value)
         self.call('PixelStorei',0x0CF5,1);self.call('PixelStorei',0x0CF2,0)
-        self.call('TexImage2D',0x0DE1,0,0x8058,w,h,0,0x80E1,0x1401,C.create_string_buffer(data))
+        self.call('TexImage2D',0x0DE1,0,0x8058,w,h,0,0x80E1,0x1401,C.c_char_p(data))
 
     def draw(self,width,height,shell,artwork,pigment,progress,pixels,room=None,previous=None,backdrop=None):
         self.call('Disable',0x0BE2)  # The shader outputs premultiplied alpha.

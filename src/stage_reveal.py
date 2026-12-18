@@ -1,4 +1,6 @@
 """Fixed-geometry transitions with GPU or retained in-window composition."""
+import sys
+from platforms.gl_area import GLArea
 from gi.repository import GLib, Gtk
 from cover_tint import BASE_COLOR
 from reveal_gl import RevealGL
@@ -33,7 +35,7 @@ class StageReveal(Gtk.Overlay):
         self.reversing=False;self.morphing=False;self.completed=None
         from stage_reveal_paint import RevealPaint
         self.paint=RevealPaint(self);self.add(self.paint.area)
-        self.area=Gtk.GLArea();self.area.set_required_version(3,2);self.area.set_use_es(False)
+        self.area=GLArea();self.area.set_required_version(3,2);self.area.set_use_es(False)
         self.area.set_has_alpha(True);self.area.set_auto_render(False)
         self.area.set_no_show_all(True);self.area.set_can_focus(False)
         self.add_overlay(self.area);self.set_overlay_pass_through(self.area,True)
@@ -66,7 +68,7 @@ class StageReveal(Gtk.Overlay):
             self.driver.call('Viewport',0,0,width*self.get_scale_factor(),height*self.get_scale_factor())
             self.driver.draw(width,height,(0,0,width,height),(0,0,100,100),self.pigment,.5,pixels,room)
             self.driver.call('Finish')
-            if monitor:warm_window(self.area,self.window,allocation)
+            if monitor and sys.platform != "darwin":warm_window(self.area,self.window,allocation)
         except (RuntimeError,OSError,AttributeError) as error:
             self.error=str(error)
             if self.driver:self.driver.close();self.driver=None
@@ -89,7 +91,8 @@ class StageReveal(Gtk.Overlay):
             point=image.translate_coordinates(host.window,0,0)
             if point:
                 self.cover_pixels=image.get_pixbuf()
-                w,h=self.cover_pixels.get_width(),self.cover_pixels.get_height()
+                scale = image.density() if hasattr(image,'density') else 1
+                w,h=self.cover_pixels.get_width()/scale,self.cover_pixels.get_height()/scale
                 self.cover_origin=(self.origin[0]+point[0]+(image.get_allocated_width()-w)/2,
                                    self.origin[1]+point[1]+(image.get_allocated_height()-h)/2,w,h)
         self.pigment=tuple(max(26,min(140,67+(value-base)*8))/255 for value,base in zip(palette,BASE_COLOR))
@@ -172,7 +175,10 @@ class StageReveal(Gtk.Overlay):
 
     def scene(self,allocation,without_art=False):
         if without_art:self.art_shell.set_opacity(0.)
-        try:return snapshot(self.layout,allocation)
+        try:
+            scale=getattr(self.area,'pixel_scale',1)
+            if scale>1:return snapshot(self.layout,allocation,scale=scale)
+            return snapshot(self.layout,allocation)
         finally:
             if without_art:self.art_shell.set_opacity(1.)
 

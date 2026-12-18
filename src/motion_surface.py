@@ -1,4 +1,5 @@
 """Fixed-size motion art: update a GL texture without reallocating GTK."""
+from platforms.gl_area import GLArea
 from gi.repository import GdkPixbuf, GLib, Gtk
 from PIL import Image, ImageDraw
 from reveal_gl import RevealGL
@@ -8,7 +9,7 @@ class MotionSurface(Gtk.Overlay):
     def __init__(self):
         super().__init__()
         self.still=Gtk.Image();self.add(self.still)
-        self.area=Gtk.GLArea();self.area.set_required_version(3,2)
+        self.area=GLArea();self.area.set_required_version(3,2)
         self.area.set_use_es(False);self.area.set_has_alpha(True);self.area.set_auto_render(False)
         self.area.set_halign(Gtk.Align.FILL);self.area.set_valign(Gtk.Align.FILL)
         self.area.set_no_show_all(True)

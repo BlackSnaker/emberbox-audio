@@ -1,4 +1,5 @@
 """Cover-local water transition, with a compositor fade on systems without GL."""
+from platforms.gl_area import GLArea
 from gi.repository import GLib,Gtk
 from cover_ripple_gl import CoverRippleGL
 
@@ -21,7 +22,7 @@ class CoverRipple(Gtk.Overlay):
         self.old_image=Gtk.Image();self.add(self.old_image)
         self.new_image=Gtk.Image();self.add_overlay(self.new_image)
         self.set_overlay_pass_through(self.new_image,True)
-        self.area=Gtk.GLArea();self.area.set_required_version(3,2);self.area.set_use_es(False)
+        self.area=GLArea();self.area.set_required_version(3,2);self.area.set_use_es(False)
         self.area.set_has_alpha(True);self.area.set_auto_render(False)
         self.add_overlay(self.area);self.set_overlay_pass_through(self.area,True)
         self.area.connect('render',self.render);self.area.connect('unrealize',self.release)

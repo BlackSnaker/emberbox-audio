@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from concurrent.futures import Future
+import sys
 import threading
 import weakref
 from paths import CACHE_DIR, CONFIG_DIR
@@ -9,6 +10,8 @@ from paths import CACHE_DIR, CONFIG_DIR
 from gi.repository import GdkPixbuf, GLib, GObject, Gtk
 
 
+DENSITY = 2 if sys.platform == 'darwin' else 1
+CACHE_NAME = 'nixie-glass-v4-fluid' + ('-2x' if DENSITY == 2 else '')
 FRAME_COUNT = 384
 WIDTH, HEIGHT = 40, 64
 MINI_WIDTH, MINI_HEIGHT = 28, 45
@@ -22,6 +25,7 @@ def load_frame(index,folder):
     try:return GdkPixbuf.Pixbuf.new_from_file(str(path))
     except GLib.Error:pass
     loader=GdkPixbuf.PixbufLoader.new_with_type('svg')
+    if DENSITY == 2:loader.set_size(WIDTH*2,HEIGHT*2)
     loader.write(tube_svg(index/(FRAME_COUNT-1)));loader.close()
     pixbuf=loader.get_pixbuf()
     try:
@@ -121,7 +125,7 @@ def frames():
     global _FRAMES
     if _FRAMES is not None:
         return _FRAMES
-    folder = CACHE_DIR / 'nixie-glass-v4-fluid'
+    folder = CACHE_DIR / CACHE_NAME
     folder.mkdir(parents=True, exist_ok=True)
     result = []
     for index in range(FRAME_COUNT):
@@ -139,7 +143,7 @@ class NixieSpectrum(Gtk.Box):
         self.get_accessible().set_description('Газоразрядный спектр · 9 частотных полос звука Spotify')
         self.closed=False;self.frames_ready=_FRAMES is not None
         self.connect('destroy',lambda *_:setattr(self,'closed',True))
-        folder=CACHE_DIR/'nixie-glass-v4-fluid';folder.mkdir(parents=True,exist_ok=True)
+        folder=CACHE_DIR/CACHE_NAME;folder.mkdir(parents=True,exist_ok=True)
         self.frames = _FRAMES if self.frames_ready else [load_frame(0,folder)]*FRAME_COUNT
         self.full_frames = self.frames
         self.mini_frames = None
@@ -148,6 +152,7 @@ class NixieSpectrum(Gtk.Box):
         self.indices = [-1] * 9
         self.tubes = []
         self.canvas=None
+        if DENSITY == 2:fixed_canvas=True
         if fixed_canvas:
             # One fixed drawing area avoids nine Gtk.Image size invalidations
             # propagating up through the fullscreen stack on each audio tick.
@@ -172,7 +177,7 @@ class NixieSpectrum(Gtk.Box):
                     except Exception:target.emit('ready');return False
                     target.mini_frames=None
                     target.frames=target.full_frames;target.indices=[-1]*9
-                    if target.compact:
+                    if target.compact and DENSITY == 1:
                         target.mini_frames=[p.scale_simple(MINI_WIDTH,MINI_HEIGHT,GdkPixbuf.InterpType.BILINEAR) for p in target.full_frames]
                         target.frames=target.mini_frames
                     target.set_levels(target.levels);target.emit('ready');return False
@@ -199,6 +204,7 @@ class NixieSpectrum(Gtk.Box):
         if self.compact == compact:
             return
         self.compact = compact
+        if DENSITY == 2:self.mini_frames=self.full_frames
         if compact and self.mini_frames is None:
             self.mini_frames = ([p.scale_simple(MINI_WIDTH, MINI_HEIGHT, GdkPixbuf.InterpType.BILINEAR)
                                  for p in self.full_frames] if self.frames_ready else

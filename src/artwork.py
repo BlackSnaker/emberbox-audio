@@ -37,11 +37,14 @@ class Artwork:
         existing = widget.get_pixbuf() if preserve else None
         height=round(size*9/16) if wide else size
         widget.set_size_request(size, height)
+        density = widget.density() if sys.platform == 'darwin' and hasattr(type(widget),'density') else 1
+        size, radius = size*density, radius*density
         token = (url, size, radius) + (('original-v1',) if high_quality else ())
         # Spotify library rows now supply 64px artwork. Separate the corrected
         # source from already cached, enlarged thumbnails at every view size.
         if '/image/ab67616d' in str(url) and still_candidates(url)[0]!=url:
             token+=('spotify-original-v2',)
+        if density > 1:token+=('hidpi',)
         if sys.platform == 'darwin' and not url:
             token+=('vector-placeholder',)
         if wide:token+=('wide-v1',)
@@ -55,7 +58,7 @@ class Artwork:
             widget._art_destroy_connected = True
         path = self.folder / (hashlib.sha256(repr(token).encode()).hexdigest() + '.png')
         # Large aspect-preserving covers can be decoded while GTK is drawing.
-        if not (high_quality and keep_aspect) and path.exists() and time.time() - path.stat().st_mtime < 86400:
+        if density == 1 and not (high_quality and keep_aspect) and path.exists() and time.time() - path.stat().st_mtime < 86400:
             widget.set_from_file(str(path))
             if on_loaded:
                 on_loaded(widget.get_pixbuf())
@@ -143,7 +146,7 @@ class Artwork:
                 temp = path.with_suffix(f'.{threading.get_ident()}.next.png')
                 image.save(temp)
                 temp.replace(path)
-            if 'original-v1' in token and 'aspect-v1' in token:
+            if 'hidpi' in token or ('original-v1' in token and 'aspect-v1' in token):
                 pixels = GdkPixbuf.Pixbuf.new_from_file(str(path))
                 GLib.idle_add(self._apply_pixels, widget, token, pixels, on_loaded, priority=GLib.PRIORITY_LOW)
             else:

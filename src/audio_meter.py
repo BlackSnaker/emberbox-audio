@@ -75,7 +75,7 @@ class SpotifyAudioMeter:
             self.target = target
 
     def start(self):
-        # No Core Audio tap yet. Leave lamps idle instead of simulating data.
+        # LocalSpectrum overrides this on macOS. Never launch PipeWire there.
         if sys.platform == 'darwin':
             return
         if self.process and self.process.poll() is None:

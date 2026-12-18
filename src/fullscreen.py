@@ -1,4 +1,5 @@
 """An immersive Grunesphism listening room, separate from the desktop widget."""
+import sys
 import math
 import time
 from bisect import bisect_left
@@ -6,6 +7,7 @@ from functools import lru_cache
 import numpy as np
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango
 from artwork import Artwork
+from platforms.images import CoverImage
 from smoked_glass import INK as GLASS_INK, backdrop as glass_backdrop
 from cover_tint import cover_color, BASE_COLOR
 from hardware_controls import MuteToggle, VolumeKnob
@@ -375,7 +377,7 @@ class FullscreenPlayer:
         art_shell=Gtk.Box();self.art_shell=art_shell;art_shell.get_style_context().add_class('stage-art-shell')
         art_shell.set_halign(Gtk.Align.CENTER)
         art_layers=Gtk.Overlay();art_shell.pack_start(art_layers,False,False,0)
-        self.cover=Gtk.Image();art_layers.add(self.cover)
+        self.cover=CoverImage();art_layers.add(self.cover)
         self.motion_image=MotionSurface();self.motion_image.set_no_show_all(True)
         art_layers.add_overlay(self.motion_image);art_layers.set_overlay_pass_through(self.motion_image,True)
         self.motion=MotionCover(self.motion_image)
@@ -851,9 +853,15 @@ class FullscreenPlayer:
         display=self.host.window.get_display()
         native=self.host.window.get_window()
         monitor=display.get_monitor_at_window(native) if native else display.get_primary_monitor()
+        quartz = sys.platform == 'darwin'
+        if quartz:
+            from platforms.macos import landscape
+            monitor = landscape(display)
         if monitor:
             geometry=monitor.get_geometry()
+            if quartz:self.window.move(geometry.x,geometry.y)
             self.window.resize(geometry.width,geometry.height)
+        if quartz:self.warm_quartz(monitor)
         self.reveal.prepare(self.host,monitor,self.palette)
         self.knob.shown=self.host.sound.volume;self.knob._render()
         # Measure the room once before mapping it. Its GTK trees remain hidden
@@ -864,13 +872,17 @@ class FullscreenPlayer:
             allocation=geometry.copy();allocation.x=allocation.y=0
             self.layout.show();self.layout.size_allocate(allocation)
             if self.reveal.active:self.reveal.capture(allocation)
-        if monitor:
+        if not quartz and monitor:
             index=next((i for i in range(display.get_n_monitors()) if display.get_monitor(i)==monitor),0)
             self.window.fullscreen_on_monitor(self.window.get_screen(),index)
-        else:self.window.fullscreen()
+        elif not quartz:self.window.fullscreen()
         self.window.show_all()
         self.retry_button.hide();self.follow.hide()
         self.window.present()
+        if quartz and monitor:
+            # Quartz may reset a realized window's origin on first map.
+            self.window.move(geometry.x,geometry.y)
+            self.window.fullscreen()
         if not self.timer:self.timer=GLib.timeout_add(100,self.update)
         if not self.tick:self.tick=self.window.add_tick_callback(self.animate)
 
@@ -1119,11 +1131,21 @@ class FullscreenPlayer:
         if pixels:self.reveal.cover_pixels=pixels
         self.reveal.completed=self.hide
 
+    def warm_quartz(self, monitor):
+        self.reveal.warmup(self.host.cover.get_pixbuf(),monitor=monitor)
+        self.motion_image.warmup()
+        self.cover_change.surface.warmup()
+        self.artist_view.entrance.warmup()
+
     def prewarm(self):
-        # Prewarming a hidden GLArea leaves a black backing surface on Quartz.
-        if getattr(self.host, 'desktop_mode', None) == 'quartz':
-            import sys
-            print('Quartz: using retained Cairo room transition (hidden GL prewarm unavailable).', file=sys.stderr)
+        if sys.platform == 'darwin':
+            if not self.closed and not self.visible:
+                from platforms.macos import landscape
+                monitor = landscape(self.host.window.get_display())
+                if monitor:
+                    bounds = monitor.get_geometry()
+                    self.window.move(bounds.x,bounds.y)
+                self.warm_quartz(monitor)
             return False
         if not self.visible and not self.closed:
             image=getattr(self.host,'cover',None)
@@ -1354,20 +1376,22 @@ class FullscreenPlayer:
 
     def load_art(self):
         if self.page!='playing':return
+        density = self.cover.density() if hasattr(self.cover,'density') else 1
+        edge = self.art_size*density
         if self.reveal.active or not self.visible:
             existing=self.cover.get_pixbuf()
-            if existing and existing.get_width()!=self.art_size:
-                self.cover.set_from_pixbuf(existing.scale_simple(self.art_size,self.art_size,GdkPixbuf.InterpType.BILINEAR))
+            if existing and existing.get_width()!=edge:
+                self.cover.set_from_pixbuf(existing.scale_simple(edge,edge,GdkPixbuf.InterpType.BILINEAR))
             elif existing is None:
                 image=getattr(self.host,'cover',None)
                 pixels=image.get_pixbuf() if image else None
-                if pixels:self.cover.set_from_pixbuf(pixels.scale_simple(self.art_size,self.art_size,GdkPixbuf.InterpType.BILINEAR))
+                if pixels:self.cover.set_from_pixbuf(pixels.scale_simple(edge,edge,GdkPixbuf.InterpType.BILINEAR))
             self.cover.set_size_request(self.art_size,self.art_size)
             return
         audio=getattr(self.host,'podcast_audio',None)
         podcast=bool(audio and audio.enabled)
         url=((audio.current or {}).get('image') if podcast else self.host.art_url) or ''
-        key=(url,self.art_size,podcast)
+        key=(url,self.art_size,podcast,density)
         if key==self.art_key:return
         switched=self.art_key is not None and self.art_key[2]!=podcast
         if switched or (self.art_key and self.art_key[0]!=url):

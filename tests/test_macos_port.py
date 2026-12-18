@@ -37,3 +37,18 @@ class MacPort(unittest.TestCase):
         volume.set_volume(.9)
         self.assertFalse(volume.available)
         old.command_async.assert_not_called()
+
+
+class LandscapeTests(unittest.TestCase):
+    def test_skip_portrait_primary_when_landscape_available(self):
+        from platforms.macos import landscape
+        portrait, wide, display = Mock(), Mock(), Mock()
+        portrait.get_geometry.return_value = Mock(width=1080, height=1920)
+        wide.get_geometry.return_value = Mock(width=1920, height=1080)
+        display.get_primary_monitor.return_value = portrait
+        display.get_n_monitors.return_value = 2
+        display.get_monitor.side_effect = [portrait, wide]
+        self.assertIs(landscape(display), wide)
+        display.get_n_monitors.return_value = 1
+        display.get_monitor.side_effect = [portrait]
+        self.assertIs(landscape(display), portrait)

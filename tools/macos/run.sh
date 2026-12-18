@@ -14,6 +14,12 @@ if [[ -z ${EMBERBOX_LANGUAGE:-} ]]; then
     if [[ $language == *ru-* ]]; then export EMBERBOX_LANGUAGE=ru; fi
 fi
 export PYTHONPATH="$PWD/src"
+if [[ ${1:-} == --spectrum ]]; then
+    exec .venv/bin/python -B tools/macos/spectrum_test.py
+fi
+if [[ ${1:-} == --benchmark ]]; then
+    exec .venv/bin/python -B -X faulthandler tools/macos/benchmark.py
+fi
 if [[ ${1:-} == --audio ]]; then
     exec .venv/bin/python -B tools/macos/audio.py
 fi

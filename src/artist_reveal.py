@@ -1,5 +1,6 @@
 """A cached, layered artist entrance confined to the catalogue viewport."""
 from PIL import Image
+from platforms.gl_area import GLArea
 from gi.repository import GLib,GdkPixbuf,Gtk
 from reveal_gl import RevealGL
 from room_snapshot import snapshot
@@ -102,7 +103,7 @@ class ArtistReveal(Gtk.Overlay):
         self.hold=Gtk.Image();self.hold.set_no_show_all(True)
         self.hold.set_halign(Gtk.Align.FILL);self.hold.set_valign(Gtk.Align.FILL)
         self.add_overlay(self.hold);self.set_overlay_pass_through(self.hold,True)
-        self.area=Gtk.GLArea();self.area.set_required_version(3,2);self.area.set_use_es(False)
+        self.area=GLArea();self.area.set_required_version(3,2);self.area.set_use_es(False)
         self.area.set_has_alpha(True);self.area.set_auto_render(False);self.area.set_no_show_all(True)
         self.add_overlay(self.area);self.set_overlay_pass_through(self.area,True)
         self.area.connect('render',self.render_scene);self.area.connect('unrealize',self.release)
@@ -198,7 +199,10 @@ class ArtistReveal(Gtk.Overlay):
             if self.driver:
                 banner.get_style_context().add_class('stage-artist-capture')
                 banner.background.set_opacity(0.)
-                try:self.frame=snapshot(self.live,allocation)
+                try:
+                    scale=getattr(self.area,'pixel_scale',1)
+                    self.frame=(snapshot(self.live,allocation,scale=scale) if scale>1
+                                else snapshot(self.live,allocation))
                 finally:
                     banner.background.set_opacity(0. if banner.scene else 1.)
                     banner.get_style_context().remove_class('stage-artist-capture')

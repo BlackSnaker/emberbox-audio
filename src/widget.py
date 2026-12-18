@@ -25,6 +25,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
 import control
 from audio_meter import SpotifyAudioMeter
 from artwork import Artwork
+from platforms.images import CoverImage
 from cover_tint import CoverTint
 from cover_pause import CoverPause
 from discovery_panel import DiscoveryPanel
@@ -246,7 +247,11 @@ class Widget:
         self.play_request = 0
         self.art_url = None
         self.tint_art_url = None
-        self.meter = SpotifyAudioMeter()
+        if MACOS:
+            from platforms.macos.spectrum import LocalSpectrum
+            self.meter = LocalSpectrum(lambda: self.local_audio)
+        else:
+            self.meter = SpotifyAudioMeter()
         self.artwork = Artwork()
         try:
             saved = json.loads(STATE.read_text())
@@ -314,6 +319,7 @@ class Widget:
         self.window.set_default_size(WIDTH, HEIGHT)
         self.window.set_size_request(WIDTH, HEIGHT)
         self.desktop_mode = desktop_window.configure(self.window)
+        if MACOS:self.window.connect('window-state-event', self.on_mac_window_state)
         self.always_on_top = saved.get('always_on_top') is True
         self.apply_window_layer()
         from window_drag import WindowDrag
@@ -395,7 +401,8 @@ class Widget:
         body.set_size_request(-1, 135)
         card.pack_start(body, False, False, 0)
 
-        self.cover = Gtk.Image()
+        self.cover = CoverImage()
+        if MACOS:self.cover.connect('notify::scale-factor',lambda *_: self.load_cover())
         self.load_cover()
         self.cover.get_style_context().add_class('cover')
         cover_surface = Gtk.Box()
@@ -628,6 +635,12 @@ class Widget:
         self.yandex_panel.play_tracks=lambda item,items:self.play_list_track('yandex-music',item,items)
         self.yandex_panel.before_play=self.music.stop
         self.yandex_web.queue_provider=lambda:self.music.queue_snapshot('yandex-music')
+        if MACOS:
+            from platforms.macos import landscape
+            screen = landscape(self.window.get_display())
+            if screen:
+                bounds = screen.get_geometry()
+                self.window.move(bounds.x + 60, bounds.y + 60)
         self.window.show_all()
         self.panel.show_home()
         self.apple_panel.show_home()
@@ -1556,6 +1569,13 @@ class Widget:
             area = desktop_window.usable_area(monitor)
             x = area.x + area.width - self.layout_width() - 30
             y = area.y + area.height - (164 if self.compact else HEIGHT) - 40
+        if MACOS:
+            from platforms.macos import landscape
+            monitor = landscape(self.window.get_display())
+            if monitor:
+                area = desktop_window.usable_area(monitor)
+                width, height = self.window.get_size()
+                x, y = desktop_window.clamp_position(x, y, width, height, area, 30)
         self.window.move(x, y)
         # The window manager finishes placing a new window asynchronously.
         # Wait for the drawer's first layout before enabling position updates.
@@ -1793,6 +1813,15 @@ class Widget:
             blocked=self.length<=0 or self.layout_transition.active or bool(getattr(getattr(self,'music',None),'loading',False)))
         return False
 
+    def on_mac_window_state(self, window, event):
+        if event.changed_mask & Gdk.WindowState.ICONIFIED and hasattr(self, 'frame_health'):
+            hidden = bool(event.new_window_state & Gdk.WindowState.ICONIFIED)
+            self.meter.suspended = hidden
+            self.frame_health.set_suspended(hidden)
+            if hidden:self.meter.stop()
+            elif self.playing:self.meter.start()
+        return False
+
     def on_volume_changed(self, sound):
         self.mute_toggle.set_state(sound.volume, sound.muted, sound.available)
         self.volume_knob.set_state(sound.volume, sound.muted, sound.available)
@@ -1964,7 +1993,7 @@ class Widget:
             return True
         # Resume gently after a hidden window or a stalled compositor.
         elapsed = min(elapsed, 0.05)
-        if self.playing and time.monotonic() - self.meter.last_sample < 0.35:
+        if self.playing and (not MACOS or not self.sound.muted) and time.monotonic() - self.meter.last_sample < 0.35:
             targets = self.meter.levels
         else:
             targets = (0.0,) * 9

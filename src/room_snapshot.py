@@ -13,6 +13,7 @@ def bindings():
     cairo=C.CDLL(find_library('cairo'));gtk=C.CDLL(find_library('gtk-3'))
     for name,(result,*args) in {
         'cairo_image_surface_create':(C.c_void_p,C.c_int,C.c_int,C.c_int),
+        'cairo_surface_set_device_scale':(None,C.c_void_p,C.c_double,C.c_double),
         'cairo_create':(C.c_void_p,C.c_void_p),
         'cairo_translate':(None,C.c_void_p,C.c_double,C.c_double),
         'cairo_surface_flush':(None,C.c_void_p),
@@ -28,10 +29,12 @@ def bindings():
     return cairo,gtk,pointer
 
 
-def snapshot(widget,allocation,*,retain=False):
+def snapshot(widget,allocation,*,retain=False,scale=1):
     """Return a single BGRA premultiplied frame; never save account UI to disk."""
     cairo,gtk,pointer=bindings()
-    surface=cairo.cairo_image_surface_create(0,allocation.width,allocation.height)
+    width,height=allocation.width*scale,allocation.height*scale
+    surface=cairo.cairo_image_surface_create(0,width,height)
+    if scale!=1:cairo.cairo_surface_set_device_scale(surface,scale,scale)
     context=cairo.cairo_create(surface)
     mapped=widget.get_mapped()
     try:
@@ -49,10 +52,10 @@ def snapshot(widget,allocation,*,retain=False):
             surface=None
             return result
         stride=cairo.cairo_image_surface_get_stride(surface)
-        data=C.string_at(cairo.cairo_image_surface_get_data(surface),stride*allocation.height)
-        if stride!=allocation.width*4:
-            data=b''.join(data[y*stride:y*stride+allocation.width*4] for y in range(allocation.height))
-        return allocation.width,allocation.height,data
+        data=C.string_at(cairo.cairo_image_surface_get_data(surface),stride*height)
+        if stride!=width*4:
+            data=b''.join(data[y*stride:y*stride+width*4] for y in range(height))
+        return width,height,data
     finally:
         if not mapped:widget.unmap()
         cairo.cairo_destroy(context)

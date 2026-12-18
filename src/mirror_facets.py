@@ -4,6 +4,7 @@ import weakref
 import math
 import gi
 gi.require_version('Gtk','3.0')
+from platforms.gl_area import GLArea
 from gi.repository import Gtk,Gdk
 from mirror_facet_model import offset, facets
 
@@ -30,7 +31,7 @@ class FacetLayer:
         self.area.set_halign(Gtk.Align.FILL);self.area.set_valign(Gtk.Align.FILL)
         self.fallback=self.area
         owner.overlay.add_overlay(self.area);owner.overlay.set_overlay_pass_through(self.area,True);owner.overlay.reorder_overlay(self.area,1)
-        self.gl=Gtk.GLArea();self.gl.set_required_version(3,2);self.gl.set_use_es(False)
+        self.gl=GLArea();self.gl.set_required_version(3,2);self.gl.set_use_es(False)
         self.gl.set_has_alpha(True);self.gl.set_auto_render(False);self.gl.set_can_focus(False);self.gl.set_no_show_all(True)
         self.gl.set_halign(Gtk.Align.FILL);self.gl.set_valign(Gtk.Align.FILL)
         owner.overlay.add_overlay(self.gl);owner.overlay.set_overlay_pass_through(self.gl,True);owner.overlay.reorder_overlay(self.gl,2)
@@ -79,7 +80,9 @@ class FacetLayer:
         self.age=age
         width,height=self.area.get_allocated_width(),self.area.get_allocated_height()
         band=math.ceil(width*.37);self.damage=band*height*2
-        if self.driver:self.gl.queue_render()
+        if self.driver:
+            if hasattr(self.gl,'queue_edges'):self.gl.queue_edges(band)
+            else:self.gl.queue_render()
         else:
             self.fallback.queue_draw_area(0,0,band,height)
             self.fallback.queue_draw_area(max(0,width-band),0,band,height)

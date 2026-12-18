@@ -16,4 +16,5 @@ jobs:
           persist-credentials: false
       - run: tools/macos/install.sh
       - run: .venv/bin/python -m unittest discover -s tests -p test_macos_port.py
+      - run: tools/macos/run.sh --spectrum
       - run: tools/macos/run.sh --smoke

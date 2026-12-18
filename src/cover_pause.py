@@ -5,10 +5,12 @@ The paused image is static after settling; animated artwork supplies one held
 frame. Cairo draws a cached print and molded well; rest is a plain GTK image.
 """
 import math
+import sys
 import weakref
 import numpy as np
 from PIL import Image,ImageDraw
 from gi.repository import GdkPixbuf,GLib,Gtk
+from platforms.images import CoverImage
 from cover_pause_paint import CoverPainter,settled_frame,well_frame
 
 
@@ -50,7 +52,7 @@ class CoverPause(Gtk.Overlay):
         super().__init__()
         self.pool=pool;self.frame_job=None;self.frame_key=None;self.frame_serial=0
         self.base=Gtk.Box();self.add(self.base)
-        self.rest_image=Gtk.Image();self.add_overlay(self.rest_image)
+        self.rest_image=CoverImage();self.add_overlay(self.rest_image)
         self.set_overlay_pass_through(self.rest_image,True)
         self.canvas=Gtk.DrawingArea();self.canvas.set_no_show_all(True)
         self.add_overlay(self.canvas);self.set_overlay_pass_through(self.canvas,True)
@@ -112,6 +114,18 @@ class CoverPause(Gtk.Overlay):
         if self.tick or self.closed or self.painter.surface is None or not self.get_visible():return
         if self.depth==self.target and self.wave>=self.WAVE_SECONDS:return
         self.last_now=self.wall_start=None;self.tick=self.add_tick_callback(self.advance)
+        if sys.platform == 'darwin':
+            # Spaces can pause delivery of GTK ticks during a resize. Stop
+            # the watchdog as soon as the finite spring has finished.
+            GLib.timeout_add(60,self.recover_clock,self.tick)
+
+    def recover_clock(self, tick):
+        if self.closed or not self.tick or self.tick!=tick:return False
+        if self.last_now is None or GLib.get_monotonic_time()-self.last_now>80000:
+            if not self.advance(self,None):
+                self.remove_tick_callback(tick)
+                return False
+        return True
 
     def set_pixels(self,pixels):
         if pixels is self.pixels:return
@@ -120,14 +134,15 @@ class CoverPause(Gtk.Overlay):
 
     def prepare_frames(self):
         if self.pixels is None:return
-        key=(id(self.pixels),self.size,self.radius)
+        scale = self.rest_image.density() if hasattr(self.rest_image,'density') else 1
+        key=(id(self.pixels),self.size*scale,self.radius*scale,scale)
         if key==self.frame_key:return
         self.frame_key=key
         self.frame_serial+=1;serial=self.frame_serial
         if self.frame_job:self.frame_job.cancel()
         p=self.pixels
         data=(bytes(p.get_pixels()),p.get_width(),p.get_height(),p.get_has_alpha(),p.get_rowstride())
-        try:future=self.pool.submit(cover_frames,data,self.size,self.radius)
+        try:future=self.pool.submit(cover_frames,data,key[1],key[2])
         except RuntimeError:self.reset();return
         self.frame_job=future;owner=weakref.ref(self)
         def done(result):
