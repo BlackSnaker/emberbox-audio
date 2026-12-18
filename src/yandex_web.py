@@ -1,5 +1,6 @@
 """Direct Yandex Music transport (the historical module name is kept for callers)."""
 from concurrent.futures import ThreadPoolExecutor
+import sys
 import threading
 from urllib.parse import quote
 import gi
@@ -41,6 +42,13 @@ class YandexWeb:
         return os.getpid()
 
     def _restore(self):
+        if sys.platform != 'darwin':
+            self._retire_linux_engine()
+        token = token_store()
+        if token:
+            self._connect(token)
+
+    def _retire_linux_engine(self):
         # Retire only the previous Yandex website engine; keep its profile and
         # leave Apple/Spotify services untouched during this migration.
         import subprocess
@@ -54,9 +62,6 @@ class YandexWeb:
         except (OSError, subprocess.SubprocessError):
             raise YandexError(text('Could not stop the old Yandex Music engine. Stop emberbox-audio-yandex.service and reconnect.',
                                    'Не удалось остановить старый движок Яндекса. Останови emberbox-audio-yandex.service и подключись снова.')) from None
-        token = token_store()
-        if token:
-            self._connect(token)
 
     def _connect(self, token):
         api = API(token)

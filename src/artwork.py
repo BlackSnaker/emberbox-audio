@@ -1,5 +1,6 @@
 """Small, rounded artwork thumbnails loaded without blocking GTK."""
 
+import sys
 import hashlib
 import io
 import time
@@ -41,6 +42,8 @@ class Artwork:
         # source from already cached, enlarged thumbnails at every view size.
         if '/image/ab67616d' in str(url) and still_candidates(url)[0]!=url:
             token+=('spotify-original-v2',)
+        if sys.platform == 'darwin' and not url:
+            token+=('vector-placeholder',)
         if wide:token+=('wide-v1',)
         if high_quality and not keep_aspect and str(url).startswith('https://i.ytimg.com/vi/'):
             token+=('youtube-square-v1',)
@@ -107,6 +110,13 @@ class Artwork:
                     if local.stat().st_size > 5_000_000:
                         raise ValueError('Artwork too large')
                     source = Image.open(local)
+                elif 'vector-placeholder' in token:
+                    pixels = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(self.placeholder.with_suffix('.svg')), size, size, True)
+                    icon = Image.frombytes('RGBA', (size, size), pixels.get_pixels(),
+                                           'raw', 'RGBA', pixels.get_rowstride())
+                    source = Image.new('RGBA', icon.size, '#3c3836')
+                    source.alpha_composite(icon)
                 else:
                     source = Image.open(self.placeholder)
                 source = ImageOps.exif_transpose(source).convert('RGBA')

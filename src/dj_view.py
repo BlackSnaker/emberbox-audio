@@ -12,6 +12,7 @@ from dj_signal import DJSignal,gradient
 from cover_pause_paint import bindings,rounded
 from math import sin,pi
 import ctypes as C
+from ctypes.util import find_library
 
 CSS=b'''
 .ember-stage .small-screen .stage-top-nav button.stage-tab { padding:7px 9px;font-size:10px; }
@@ -237,7 +238,7 @@ class BubbleEntrance:
         if not rows or not self.box.get_mapped() or not self.motion():return
         c,signals,pointer=bindings()
         p=C.c_void_p
-        self.paint_child=C.CDLL('libgtk-3.so.0').gtk_container_propagate_draw
+        self.paint_child=C.CDLL(find_library('gtk-3') or 'libgtk-3.so.0').gtk_container_propagate_draw
         self.paint_child.argtypes=[p,p,p]
         self.paint_child.restype=None
         c.cairo_clip_extents.argtypes=[p]+[C.POINTER(C.c_double)]*4

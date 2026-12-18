@@ -4,6 +4,7 @@ KWin makes DESKTOP surfaces opaque and treats them as the wallpaper layer.
 An ordinary, below-applications window preserves our alpha and input handling.
 Other desktops retain the original desktop-surface mode.
 """
+import sys
 import os
 import re
 from collections import namedtuple
@@ -25,6 +26,9 @@ def desktop_mode(environ=None, wm_name=''):
 
 def configure(window):
     from gi.repository import Gdk
+    if sys.platform == 'darwin':
+        window.set_type_hint(Gdk.WindowTypeHint.NORMAL)
+        return 'quartz'
     wm_name = ''
     try:
         from gi.repository import GdkX11

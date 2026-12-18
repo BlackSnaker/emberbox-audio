@@ -1,0 +1,19 @@
+name: Ember macOS
+on:
+  push:
+    branches: ['macos/**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  quartz:
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: tools/macos/install.sh
+      - run: .venv/bin/python -m unittest discover -s tests -p test_macos_port.py
+      - run: tools/macos/run.sh --smoke

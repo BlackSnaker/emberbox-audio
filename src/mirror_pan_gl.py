@@ -31,7 +31,7 @@ try:
     area.set_required_version(3,2);area.set_use_es(False);window.add(area)
     window.realize();area.realize();area.make_current()
     if area.get_error():sys.exit(2)
-    lib=C.CDLL(find_library('GL'));query=lib.glGetString
+    lib=C.CDLL(find_library('OpenGL' if sys.platform == 'darwin' else 'GL'));query=lib.glGetString
     query.restype=C.c_char_p;query.argtypes=[C.c_uint]
     name=(query(0x1F01) or b'').decode(errors='replace').lower()
     if not name:sys.exit(2)

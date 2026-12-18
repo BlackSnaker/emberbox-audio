@@ -1,0 +1,6 @@
+-r requirements.txt
+pycairo>=1.25
+PyGObject>=3.50
+python-mpv>=1.0.6
+yt-dlp[default]
+keyring>=25

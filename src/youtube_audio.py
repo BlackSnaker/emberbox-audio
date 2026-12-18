@@ -1,4 +1,5 @@
 """Audio-only YouTube transport. Optional dedicated YouTube session."""
+import sys
 import json
 import re
 from pathlib import Path
@@ -100,7 +101,7 @@ class YouTubeAudio:
             config=False, idle=True, keep_open=True, **self.display_options(),
             audio_display='no', force_window=False, input_default_bindings=False,
             terminal=False, osd_level=0,
-            ao='pulse', volume=100, volume_max=100, mute=False,
+            ao='coreaudio' if sys.platform == 'darwin' else 'pulse', volume=100, volume_max=100, mute=False,
             audio_client_name=self.client_name,
             demuxer_max_bytes=16*1024*1024,demuxer_max_back_bytes=1024*1024,
             **self.player_options())

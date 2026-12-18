@@ -1120,6 +1120,11 @@ class FullscreenPlayer:
         self.reveal.completed=self.hide
 
     def prewarm(self):
+        # Prewarming a hidden GLArea leaves a black backing surface on Quartz.
+        if getattr(self.host, 'desktop_mode', None) == 'quartz':
+            import sys
+            print('Quartz: using retained Cairo room transition (hidden GL prewarm unavailable).', file=sys.stderr)
+            return False
         if not self.visible and not self.closed:
             image=getattr(self.host,'cover',None)
             pixels=image.get_pixbuf() if image else None

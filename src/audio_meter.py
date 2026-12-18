@@ -2,6 +2,7 @@
 
 import json
 import math
+import sys
 import os
 import select
 import subprocess
@@ -74,6 +75,9 @@ class SpotifyAudioMeter:
             self.target = target
 
     def start(self):
+        # No Core Audio tap yet. Leave lamps idle instead of simulating data.
+        if sys.platform == 'darwin':
+            return
         if self.process and self.process.poll() is None:
             return
         self.stop()

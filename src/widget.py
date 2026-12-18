@@ -2,6 +2,9 @@
 """A draggable, directly clickable Gruvbox music desktop widget."""
 
 import os
+import sys
+
+MACOS = sys.platform == 'darwin'
 import json
 import math
 import subprocess
@@ -227,8 +230,12 @@ class Widget:
         self.spotify_was_connected=False
         self.yandex_web = YandexWeb(self.on_yandex_changed)
         self.apple_was_connected = False
-        self.connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-        self.mpris = EmberMpris(self.connection,self.system_action,self.seek_to,self.system_volume)
+        if MACOS:
+            from platforms.macos import LocalSessions, PendingNowPlaying, PlayerVolume
+            self.mpris = PendingNowPlaying()
+        else:
+            self.connection = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            self.mpris = EmberMpris(self.connection,self.system_action,self.seek_to,self.system_volume)
         self.player = None
         self.session = None
         self.sessions = []
@@ -245,7 +252,7 @@ class Widget:
             saved = json.loads(STATE.read_text())
         except (OSError, ValueError):
             saved = {}
-        self.source = saved.get('source', 'spotify')
+        self.source = saved.get('source', 'local' if MACOS else 'spotify')
         if self.source not in ('spotify', 'apple-music', 'youtube', 'yandex-music', VK_SOURCE, 'local', 'soundcloud'):
             self.source = 'spotify'
         self.spotify_mode='desktop' if saved.get('spotify_mode')=='desktop' else 'native'
@@ -272,7 +279,7 @@ class Widget:
         self.soundcloud_audio.set_enabled(self.soundcloud_native())
         self.soundcloud_web.set_enabled(self.soundcloud_site())
         self.local_audio.set_enabled(self.source=='local')
-        self.monitor = Monitor(self.connection, self.on_sessions)
+        self.monitor = LocalSessions(self.on_sessions) if MACOS else Monitor(self.connection, self.on_sessions)
         self.accounts_visible = False
         self.accounts = Accounts(self.apple_web,self.on_accounts_changed,self.open_spotify_login,
                                  self.connect_for_discovery,self.account_source,self.yandex_web,self.spotify_web,
@@ -485,7 +492,9 @@ class Widget:
         controls = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
         self.controls = controls
         details.pack_end(controls, False, False, 0)
-        self.sound = SpotifyVolume(self.on_volume_changed)
+        self.sound = (PlayerVolume(self.on_volume_changed,
+                                   lambda: self.native_web() or (self.youtube if self.youtube_native() else None))
+                      if MACOS else SpotifyVolume(self.on_volume_changed))
         self.mute_toggle = MuteToggle(self.sound.toggle_mute)
         self.volume_knob = VolumeKnob(self.sound.set_volume)
         controls.pack_start(self.mute_toggle, False, False, 0)
@@ -642,7 +651,8 @@ class Widget:
         self.fullscreen_prewarm=GLib.timeout_add(900,self.prepare_fullscreen)
         if self.desktop_mode == 'normal':
             self.kwin_desktop = KWinDesktop()
-        self.widget_control=WidgetControl(self.show_widget,self.hide_widget,self.quit)
+        if not MACOS:
+            self.widget_control=WidgetControl(self.show_widget,self.hide_widget,self.quit)
         self.quest_bridge=start_quest_bridge(self)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, self.quit)
         GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, self.quit)
@@ -670,7 +680,8 @@ class Widget:
         self.settings.dismiss_for(self.window)
         if self.source_picker.popover:self.source_picker.popover.dismiss()
         if self.fullscreen:self.fullscreen.hide()
-        self.window.hide()
+        if MACOS:self.window.iconify()
+        else:self.window.hide()
         return False
 
     def show_widget(self):
@@ -1593,8 +1604,8 @@ class Widget:
 
     def apply_window_layer(self):
         enabled = self.always_on_top
-        self.window.set_keep_below(not enabled)
-        self.window.set_type_hint(Gdk.WindowTypeHint.NORMAL if enabled or self.desktop_mode == 'normal'
+        self.window.set_keep_below(not enabled and not MACOS)
+        self.window.set_type_hint(Gdk.WindowTypeHint.NORMAL if enabled or MACOS or self.desktop_mode == 'normal'
                                   else Gdk.WindowTypeHint.DESKTOP)
         self.window.set_keep_above(enabled)
 
@@ -1987,6 +1998,7 @@ if __name__ == '__main__':
     from paths import instance_lock
     try:_instance = instance_lock()
     except SystemExit:
+        if MACOS:raise
         from widget_control import send
         if send('Show'):raise SystemExit(0)
         raise

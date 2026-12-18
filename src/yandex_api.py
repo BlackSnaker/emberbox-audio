@@ -27,6 +27,10 @@ class YandexError(RuntimeError):
 
 def token_store(token=None):
     """Use the desktop Secret Service; never fall back to plaintext files."""
+    import sys
+    if sys.platform == 'darwin':
+        from platforms.macos.keychain import yandex_token
+        return yandex_token(token)
     command = ['secret-tool', 'lookup' if token is None else 'store',
                *([] if token is None else ['--label=Emberbox Yandex Music']),
                'application', 'emberbox', 'service', 'yandex-music']

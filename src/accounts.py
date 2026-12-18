@@ -1,5 +1,6 @@
 """Account connection flow. Authentication stays in the services' official UI."""
 from concurrent.futures import ThreadPoolExecutor
+import sys
 import shutil
 import subprocess
 import time
@@ -85,6 +86,12 @@ class Accounts:
         return next((s for s in self.sessions if s.name.startswith('org.mpris.MediaPlayer2.spotify')),None)
 
     def state(self,source):
+        if sys.platform == 'darwin' and source != 'yandex-music':
+            return dict(ready=False, busy=False, details=False, unavailable=True,
+                        status=text('macOS preview', 'Предварительная версия для macOS'),
+                        description=text('Sign-in is not available in this build.',
+                                         'Вход в аккаунт в этой сборке пока недоступен.'),
+                        button=text('Unavailable', 'Недоступно'))
         if source=='youtube':return self.youtube.state()
         if source=='soundcloud':
             ready=bool(self.soundcloud_ready and self.soundcloud_ready())
@@ -145,6 +152,8 @@ class Accounts:
                 'details':bool(error) and not is_yandex}
 
     def connect(self,source):
+        if sys.platform == 'darwin' and source != 'yandex-music':
+            return
         if self.closed:
             return
         if source=='youtube':return self.youtube.connect()

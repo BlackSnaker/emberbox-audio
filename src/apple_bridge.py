@@ -1,4 +1,5 @@
 """Private local transport for the native player and optional Firefox companion."""
+import sys
 import json
 import os
 from pathlib import Path
@@ -26,6 +27,12 @@ class AppleBridge:
         self.methods = methods
         self.on_connection=on_connection
         self.path = socket_path(filename=filename)
+        if sys.platform == 'darwin':
+            # Linux native hosts require SO_PEERCRED. Do not listen without it.
+            self.connection = None
+            self.pid = 0
+            self.closed = True
+            return
         self.path.unlink(missing_ok=True)
         self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.server.bind(str(self.path))
@@ -93,6 +100,8 @@ class AppleBridge:
             if disconnected and not self.closed and self.on_connection:self.on_connection()
 
     def request(self, method, **params):
+        if self.closed:
+            raise BridgeUnavailable('Bridge unavailable')
         if method not in self.methods:
             raise ValueError('Unsupported Apple Music operation')
         ident = uuid.uuid4().hex
@@ -118,6 +127,7 @@ class AppleBridge:
                 self.pending.pop(ident, None)
 
     def close(self):
+        if self.closed:return
         self.closed = True
         if self.connection:
             self.connection.close()

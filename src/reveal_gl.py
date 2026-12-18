@@ -4,6 +4,7 @@ No PyOpenGL dependency. GTK owns the context and framebuffer. All calls happen
 on GTK's thread with that context current; failure selects the plain fade.
 """
 import ctypes as C
+import sys
 from ctypes.util import find_library
 
 
@@ -88,7 +89,7 @@ void main(){
 
 class RevealGL:
     def __init__(self,allow_software=False,fragment=FRAGMENT,uniforms=()):
-        name=find_library('GL')
+        name=find_library('OpenGL' if sys.platform == 'darwin' else 'GL')
         if not name:raise RuntimeError('System OpenGL unavailable')
         self.lib=C.CDLL(name)
         renderer=self.lib.glGetString

@@ -123,7 +123,7 @@ class AccountPanel(Gtk.ScrolledWindow):
             card['status'].set_text(('✓  ' if state['ready'] else '')+state['status'])
             card['description'].set_text(state['description'])
             card['connect'].set_label(state['button'])
-            card['connect'].set_sensitive(not state['busy'])
+            card['connect'].set_sensitive(not state['busy'] and not state.get('unavailable'))
             card['listen'].set_visible(state['ready'])
             card['spinner'].set_visible(state['busy'])
             card['spinner'].start() if state['busy'] else card['spinner'].stop()

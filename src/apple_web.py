@@ -129,6 +129,9 @@ class AppleWeb:
         return self.bridge.pid
 
     def ensure_started(self):
+        if sys.platform == 'darwin':
+            self.error = text('Web engine unavailable on macOS', 'Веб-плеер пока недоступен на macOS')
+            return
         if self.closed or self.starting or self.connected:
             return
         self.starting = True
@@ -176,6 +179,8 @@ class AppleWeb:
 
     def request(self, method, **params):
         self.ensure_started()
+        if sys.platform == 'darwin':
+            raise BridgeUnavailable(self.error)
         until = time.monotonic()+20
         while not self.connected and not self.closed and time.monotonic()<until:
             if self.error:
