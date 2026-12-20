@@ -368,7 +368,7 @@ class MusicService:
                     h.youtube.prime(value)
                 return False
             if value and h.youtube_mode=='native':
-                self.prime_timer=GLib.timeout_add(220,prepare_youtube)
+                self.prime_timer=GLib.timeout_add(145,prepare_youtube)
             return
         if self.closed or self.loading or self.album_listening or h.source!='apple-music' or h.apple_mode!='native':return
         value=track(item,h.source)
@@ -380,7 +380,7 @@ class MusicService:
                 h.apple_web.action('spatial',operation='prime',kind='songs' if value.get('catalogId') else value['kind'],
                                    id=value.get('catalogId') or value['id'])
             return False
-        self.prime_timer=GLib.timeout_add(180,prepare)
+        self.prime_timer=GLib.timeout_add(120,prepare)
 
     def play_now(self,item,context=None,*,album=False):
         source=self.host.source;value=track(item,source)
@@ -543,8 +543,9 @@ class MusicService:
         if getattr(self.host, 'exit_apple_podcast', None):self.host.exit_apple_podcast()
         self.play_generation+=1;generation=self.play_generation
         if self.play_future:self.play_future.cancel()
-        self.loading=True;self.error='';self.started=time.monotonic();self.watch.reset();self.changed()
+        self.loading=True;self.error='';self.started=time.monotonic();self.watch.reset()
         alive=lambda:not self.closed and generation==self.play_generation and self.host.source==source
+        if source in ('local','soundcloud','youtube'):self.changed()
         if source in ('local','soundcloud'):
             player=self.host.local_audio if source=='local' else self.host.soundcloud_audio
             player.play(item,start=position)
@@ -558,6 +559,8 @@ class MusicService:
             self.loading=False;self.changed();return
         options={'web_fallback':web_fallback,'position':position} if web_fallback or position else {}
         future=self.play_pool.submit(self.repository.play,item,alive,**options);self.play_future=future
+        # Start transport before listeners update artwork and queue controls.
+        self.changed()
         def complete(result):
             if self.closed:return False
             if not alive():

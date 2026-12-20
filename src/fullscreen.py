@@ -251,6 +251,8 @@ class FullscreenPlayer:
         self.levels=[0.]*9;self.velocities=[0.]*9;self.frame_time=None
         self.current_line=-2;self.line_buttons=[];self.line_labels=[];self.lyric_state=None
         self.lyric_scroll_motion=None;self.manual_until=0.;self.pending_center=False;self.snap_lyrics=False;self.last_fade=0.
+        self.bg_cache={}
+        self.bg_job=None
         self.artwork=Artwork()
         self.lyrics=LyricsClient(self.on_lyrics)
         self.window=Gtk.Window(title='Emberbox Audio · '+text('Listening room','Комната прослушивания'))
@@ -651,6 +653,7 @@ class FullscreenPlayer:
         tone=(6,8,24) if self.appearance.cosmos else GLASS_INK if self.appearance.smoked_glass else (18,20,27) if self.appearance.psychedelic else (27,13,20) if self.appearance.velvet else (12,16,21) if self.appearance.mirrorball else (18,20,20) if self.appearance.nocturne else (18,34,28) if self.appearance.christmas else (23,27,24)
         ink=GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB,True,8,1,1)
         ink.fill((tone[0]<<24)|(tone[1]<<16)|(tone[2]<<8)|255);self.background.set_from_pixbuf(ink)
+        self.bg_cache.clear()
         self.bg_key=None;self.paint_background()
 
     def button(self,value,callback,*styles):
@@ -926,7 +929,7 @@ class FullscreenPlayer:
         self.search_hint.set_visible(not entry.get_text())
         self.clear_search_results()
         if entry.get_text().strip() and self.search_lens.get_visible():
-            delay=390 if self.search_intro.tick else 260
+            delay=390 if self.search_intro.tick else 165
             self.search_delay=GLib.timeout_add(delay,self.run_search)
 
     def submit_search(self, *_):
@@ -987,7 +990,10 @@ class FullscreenPlayer:
             self.search_process.start(term)
         else:
             # Do not cancel the collection's own pending requests.
-            self.search_job=self.music.browse_pool.submit(self.music.repository.load,source,'search',term)
+            # The native bridge multiplexes request IDs, so a slow library
+            # fetch need not hold up the quick search.
+            pool=self.music.album_pool if source=='apple-music' and self.host.apple_mode=='native' else self.music.browse_pool
+            self.search_job=pool.submit(self.music.repository.load,source,'search',term)
             def complete(job):
                 if job.cancelled():return
                 try:
@@ -1017,7 +1023,7 @@ class FullscreenPlayer:
         row.pack_end(Gtk.Label(label='▶'),False,False,5)
         button.add(row)
         button.connect('clicked',lambda *_:self.play_search_result(item))
-        if self.host.source=='youtube':
+        if self.host.source in ('youtube','apple-music'):
             from listening_library import prime_on_hover
             prime_on_hover(button,self.music,item)
         reveal=Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,transition_duration=260)
@@ -1200,7 +1206,7 @@ class FullscreenPlayer:
         self.lyrics.close()
         self.motion_lookup.close()
         self.glass_navigation.close()
-        self.artwork.pool.shutdown(wait=False,cancel_futures=True)
+        self.artwork.close()
         Gtk.StyleContext.remove_provider_for_screen(self.window.get_screen(),self.provider)
         Gtk.StyleContext.remove_provider_for_screen(self.window.get_screen(),self.glass_provider)
         self.window.destroy()
@@ -1332,17 +1338,26 @@ class FullscreenPlayer:
         smoked_glass=bool(self.appearance and self.appearance.smoked_glass)
         cosmos=bool(self.appearance and self.appearance.cosmos)
         palette=BASE_COLOR if smoked_glass or cosmos else self.palette
-        listen=self.page=="playing" and bool(self.spread)
+        listen=self.page=="playing" and bool(self.spread) and not (
+            christmas or nocturne or mirrorball or velvet or psychedelic or smoked_glass or cosmos)
         key=(width,height,palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos,listen)
         if key==self.bg_key:return
         self.bg_key=key
+        if self.bg_job:self.bg_job.cancel()
+        # Switching between the player and a list only changes the last flag.
+        if key in self.bg_cache:
+            self.background.set_from_pixbuf(self.bg_cache[key])
+            return
+        self.bg_cache={k:v for k,v in self.bg_cache.items() if k[:-1]==key[:-1]}
         # SVG parsing/rasterisation must not block the first animation frames.
-        future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos,listen)
+        self.bg_job=future=self.artwork.pool.submit(background,max(1,width),max(1,height),palette,christmas,nocturne,mirrorball,velvet,psychedelic,smoked_glass,cosmos,listen)
         def completed(result):
             try:pixels=result.result()
             except Exception:return
             def apply():
-                if not self.closed and self.bg_key==key:self.background.set_from_pixbuf(pixels)
+                if not self.closed and self.bg_key==key:
+                    if pixels.get_byte_length()<=16*1024*1024:self.bg_cache[key]=pixels
+                    self.background.set_from_pixbuf(pixels)
                 return False
             GLib.idle_add(apply,priority=GLib.PRIORITY_DEFAULT)
         future.add_done_callback(completed)
@@ -1372,7 +1387,7 @@ class FullscreenPlayer:
             self.cover_change.reset()
         self.art_key=key
         self.artwork.load(self.cover,url,self.art_size,22,preserve=not (switched or podcast),
-                          on_loaded=lambda pixels,k=key:self.on_art(pixels,k),high_quality=True)
+                          on_loaded=lambda pixels,k=key:self.on_art(pixels,k),high_quality=True,foreground=True)
         if self.motion_url:self.motion.set_source(self.motion_url,self.art_size,playing=self.host.playing and not self.cover_pause.get_visible())
 
     def motion_page(self):

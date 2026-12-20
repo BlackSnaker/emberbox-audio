@@ -9,6 +9,9 @@ from paths import CACHE_DIR, CONFIG_DIR
 from gi.repository import GdkPixbuf, GLib, GObject, Gtk
 
 
+ATLAS = Path(__file__).with_name("nixie-glass-v4.png")
+IDLE_LAMP = ATLAS.with_name("nixie-idle.png")
+COLUMNS = 16
 FRAME_COUNT = 384
 WIDTH, HEIGHT = 40, 64
 MINI_WIDTH, MINI_HEIGHT = 28, 45
@@ -121,11 +124,18 @@ def frames():
     global _FRAMES
     if _FRAMES is not None:
         return _FRAMES
-    folder = CACHE_DIR / 'nixie-glass-v4-fluid'
-    folder.mkdir(parents=True, exist_ok=True)
-    result = []
-    for index in range(FRAME_COUNT):
-        result.append(load_frame(index,folder))
+    # A single bundled raster avoids hundreds of SVG parses and cache
+    # writes competing with playback during a cold start.
+    try:
+        atlas=GdkPixbuf.Pixbuf.new_from_file(str(ATLAS))
+        if (atlas.get_width(),atlas.get_height())!=(COLUMNS*WIDTH,FRAME_COUNT//COLUMNS*HEIGHT):
+            raise ValueError('Unexpected lamp atlas dimensions')
+        result=[atlas.new_subpixbuf(i%COLUMNS*WIDTH,i//COLUMNS*HEIGHT,WIDTH,HEIGHT)
+                for i in range(FRAME_COUNT)]
+    except (GLib.Error,ValueError):
+        folder = CACHE_DIR / 'nixie-glass-v4-fluid'
+        folder.mkdir(parents=True, exist_ok=True)
+        result=[load_frame(index,folder) for index in range(FRAME_COUNT)]
     _FRAMES = result
     return result
 
@@ -139,8 +149,15 @@ class NixieSpectrum(Gtk.Box):
         self.get_accessible().set_description('Газоразрядный спектр · 9 частотных полос звука Spotify')
         self.closed=False;self.frames_ready=_FRAMES is not None
         self.connect('destroy',lambda *_:setattr(self,'closed',True))
-        folder=CACHE_DIR/'nixie-glass-v4-fluid';folder.mkdir(parents=True,exist_ok=True)
-        self.frames = _FRAMES if self.frames_ready else [load_frame(0,folder)]*FRAME_COUNT
+        if self.frames_ready:
+            self.frames = _FRAMES
+        else:
+            try:idle = GdkPixbuf.Pixbuf.new_from_file(str(IDLE_LAMP))
+            except GLib.Error:
+                folder = CACHE_DIR/'nixie-glass-v4-fluid'
+                folder.mkdir(parents=True,exist_ok=True)
+                idle = load_frame(0,folder)
+            self.frames = [idle]*FRAME_COUNT
         self.full_frames = self.frames
         self.mini_frames = None
         self.compact = False

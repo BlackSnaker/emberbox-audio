@@ -6,33 +6,23 @@
   <p><a href="#get-started">Get started</a> · <a href="#system-requirements">System requirements</a> · <a href="docs/DESIGN.md">Grunesphism</a> · <a href="README.ru.md">Русский</a> · <a href="https://github.com/BlackSnaker/emberbox-video">Emberbox Video</a></p>
 </div>
 
-## Ember 2.1 RC 4 · After Sunset
+## Ember 2.1 · In the Groove
 
-![Ember · After Sunset](docs/media/preview/after-sunset.png)
+![Ember 2.1](docs/media/2.1.0/cover.png)
 
-**Eight tracks, 26 minutes, one ride home.** Open After Sunset and the cool moonlight from its cover spills across the glass. A vinyl record peeks out from behind the sleeves. That’s our demo playlist in Ember 2.1 RC 4.
+**Back to your playlist in 7 ms.** Check the queue, pick the next song and jump back into your mix. Ember keeps existing rows ready and loads artwork in the background. All nine glowing tubes now draw their 384 frames from a single file.
 
-**Every playlist has its own light.** Ember picks a tint from the cover. On wider screens, up to three distinct sleeves from the playlist fan out alongside it. Play the set, queue it or tune your EmberFlow transitions right below the title.
+| UI timing | RC 4 | Ember 2.1 |
+|:---|---:|---:|
+| First queue open | 237 ms | **92 ms** |
+| Return to playlist | 146 ms | **7.2 ms** |
+| Track selection to command dispatch | 167 ms | **0.95 ms** |
 
-**Whose voice caught your ear?** Click the names on a collaboration and watch the portraits appear one by one. Hover over a portrait and Ember starts loading the artist page while you decide.
+<sub>Local GTK benchmark under Xvfb with 80 tracks and synthetic artwork. One first open per version, medians of three trials for the other rows. Timings exclude screen presentation, network latency and audio startup.</sub>
 
-**A story in glass.** Click “About the artist” to unfold the biography. Close it with × to bring the portrait back into focus. Your tracks and albums stay in place.
+**Also in 2.1** · Playlists glow in the colors of their sleeves. Hover over either artist in a duet and Ember starts loading their page. Sign in once for YouTube and watch video podcasts right inside the player.
 
-[**Get the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.4)
-
----
-
-## Ember 2.1 RC 2 · Daft Punk in neon
-
-![Daft Punk on YouTube in Ember](docs/media/preview/youtube-daft-punk.png)
-
-**Human After All or a Robot Rock remix?** Play Daft Punk from YouTube in Ember and click the duo’s name. The red neon sign lights up above a shelf of videos, studio recordings and remixes. Click a cover to listen or tap **+** to queue it for later.
-
-**Ember gets a head start.** The player prepares the first search result and the next track in your queue. Hover over another cover to prepare that track instead. Clicking twice keeps the existing request alive. A cold start can still take several seconds.
-
-**Sign in once, listen in Ember.** Choose YouTube under Accounts & sign-in, sign in with Google and close the Firefox window. Sign-in is optional. Playback uses yt-dlp with a dedicated Firefox profile. YouTube may ask you to sign in again or restrict your account.
-
-[**Get the Linux release candidate →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0-rc.2)
+[**Get Ember 2.1 for Linux →**](https://github.com/BlackSnaker/emberbox-audio/releases/tag/v2.1.0)
 
 ---
 

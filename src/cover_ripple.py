@@ -62,6 +62,10 @@ class CoverRipple(Gtk.Overlay):
             self.old_image.hide();self.new_image.hide();self.area.show();self.area.queue_render()
         else:
             self.area.hide();self.paint_fallback()
+        # Include the time to the first paint, even if uploading the cover
+        # consumes a frame. Keep the same presentation clock throughout.
+        clock=self.get_frame_clock()
+        if clock:self.last_now=clock.get_frame_time()
         self.tick=self.add_tick_callback(self.advance)
         return True
 

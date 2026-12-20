@@ -33,6 +33,28 @@ def drain(predicate, seconds=2):
 
 
 class Covers(unittest.TestCase):
+    def test_shared_download_survives_navigation_and_reuses_decoded_pixels(self):
+        loader=Artwork()
+        with tempfile.TemporaryDirectory() as folder:
+            loader.folder=Path(folder)
+            first,second,third=[Mock(_art_destroy_connected=False) for _ in range(3)]
+            received=[]
+            raw=io.BytesIO()
+            Image.new('RGB',(80,80),'red').save(raw,format='PNG')
+            raw.seek(0)
+            try:
+                with patch('artwork.urllib.request.urlopen',return_value=raw) as download:
+                    for widget in (first,second):
+                        loader.load(widget,'https://example.org/shared',48,on_loaded=received.append)
+                    loader._detach(first)
+                    self.assertTrue(drain(lambda:bool(received)))
+                    loader.load(third,'https://example.org/shared',48,on_loaded=received.append)
+                    self.assertEqual(len(received),2)
+                    self.assertIs(received[0],received[1])
+                    download.assert_called_once()
+                    first.set_from_pixbuf.assert_called_once()  # placeholder only
+            finally:loader.close()
+
     def test_known_sizes_upgrade_without_corrupting_signed_or_unknown_urls(self):
         url='https://is1-ssl.mzstatic.com/image/thumb/Music123/fixture/cover.jpg/180x180bb.webp?test=1'
         result=still_candidates(url)
@@ -64,17 +86,17 @@ class Covers(unittest.TestCase):
                 old=loader.folder/(hashlib.sha256(repr((url,280,0)).encode()).hexdigest()+'.png')
                 Image.new('RGB',(280,280),'red').save(old)
                 widget=SimpleNamespace(set_size_request=Mock(),connect=Mock(),set_from_file=Mock(),set_from_pixbuf=Mock())
-                with patch.object(loader.pool,'submit'):
-                    loader.load(widget,url,280,0)
+                raw=io.BytesIO();Image.new('RGB',(640,640),'green').save(raw,format='PNG');raw.seek(0)
+                ready=[]
+                with patch('artwork.urllib.request.urlopen',return_value=raw) as request:
+                    loader.load(widget,url,280,0,on_loaded=ready.append)
+                    self.assertTrue(drain(lambda:bool(ready)))
                 widget.set_from_file.assert_not_called()
                 self.assertIn('spotify-original-v2',widget._art_token)
-                raw=io.BytesIO();Image.new('RGB',(640,640),'green').save(raw,format='PNG');raw.seek(0)
-                with patch('artwork.urllib.request.urlopen',return_value=raw) as request,patch('artwork.GLib.idle_add'):
-                    loader._fetch(widget,widget._art_token,None)
                 self.assertEqual(request.call_args.args[0],still_candidates(url)[0])
                 new=next(path for path in loader.folder.glob('*.png') if path!=old)
                 with Image.open(new) as image:self.assertEqual(image.getpixel((140,140))[:3],(0,128,0))
-        finally:loader.pool.shutdown(wait=False,cancel_futures=True)
+        finally:loader.close()
 
     def test_soundcloud_thumbnail_resolves_on_worker_and_caches_image(self):
         from soundcloud_artist import track_artwork
@@ -89,24 +111,24 @@ class Covers(unittest.TestCase):
         widget._art_destroy_connected=False
         loader=Artwork()
         try:
-            with tempfile.TemporaryDirectory() as folder, patch.object(loader.pool,'submit') as submit, \
+            with tempfile.TemporaryDirectory() as folder, patch.object(loader.thumbnails,'submit',wraps=loader.thumbnails.submit) as submit, \
                     patch('soundcloud_artist.urlopen',return_value=page) as metadata, \
-                    patch('artwork.urllib.request.urlopen',return_value=raw) as download, patch('artwork.GLib.idle_add'):
+                    patch('artwork.urllib.request.urlopen',return_value=raw) as download:
                 loader.folder=Path(folder)
-                loader.load(widget,track,30,6,resolve_url=track_artwork)
-                metadata.assert_not_called()
-                worker,*arguments=submit.call_args.args
-                worker(*arguments)
+                ready=[]
+                loader.load(widget,track,30,6,resolve_url=track_artwork,on_loaded=ready.append)
+                self.assertTrue(drain(lambda:bool(ready)))
                 self.assertEqual(metadata.call_args.args[0].full_url,track)
                 self.assertEqual(download.call_args.args[0],cover)
                 with Image.open(next(loader.folder.glob('*.png'))) as image:
                     self.assertEqual(image.getpixel((15,15))[:3],(0,128,0))
                 submit.reset_mock()
                 loader.load(widget,track,30,6,resolve_url=track_artwork)
-                widget.set_from_file.assert_called_once()
+                widget.set_from_file.assert_not_called()
+                self.assertIs(widget.set_from_pixbuf.call_args.args[0],ready[0])
                 submit.assert_not_called()
         finally:
-            loader.pool.shutdown(wait=False,cancel_futures=True)
+            loader.close()
 
     def test_public_url_checks_and_song_schema_ignore_recommendations(self):
         page=ApplePage()
@@ -197,14 +219,13 @@ https://unrelated.invalid/injected.m3u8
                     for x in range(200):photo.putpixel((x,y),(255,0,0));photo.putpixel((x,399-y),(0,0,255))
                 path=Path(folder)/'portrait.png';photo.save(path)
                 token=(path.as_uri(),400,0,'original-v1','aspect-v1')
-                widget=SimpleNamespace(_art_token=token)
-                with patch('artwork.GLib.idle_add'):loader._fetch(widget,token,None)
+                loader._fetch(token)
                 saved=next(loader.folder.glob('*.png'))
                 with Image.open(saved) as output:
                     self.assertEqual(output.size,(200,400))
                     self.assertEqual(output.getpixel((100,0)),(255,0,0,255))
                     self.assertEqual(output.getpixel((100,399)),(0,0,255,255))
-        finally:loader.pool.shutdown(wait=False,cancel_futures=True)
+        finally:loader.close()
 
     def test_high_quality_fetch_uses_original_and_falls_back_to_larger_response(self):
         def png(size,color):
@@ -221,14 +242,14 @@ https://unrelated.invalid/injected.m3u8
                 # A 200 response may still be a missing-HD thumbnail.
                 return io.BytesIO(png((120,90),'red') if 'maxresdefault' in candidate else png((640,480),'green'))
             with patch('artwork.urllib.request.urlopen',side_effect=request),patch('artwork.GLib.idle_add'):
-                loader._fetch(image,token,None)
+                loader._fetch(token)
             self.assertEqual(len(requested),2)
             saved=next(Path(folder).glob('*.png'))
             with Image.open(saved) as output:
                 self.assertEqual(output.size,(400,400))
                 self.assertEqual(output.getpixel((200,200))[:3],(0,128,0))
                 self.assertEqual(output.getpixel((0,0))[3],0)
-            loader.pool.shutdown(wait=False,cancel_futures=True)
+            loader.close()
 
     def test_high_resolution_aspect_request_does_not_enlarge_a_small_original(self):
         loader = Artwork()
@@ -238,14 +259,23 @@ https://unrelated.invalid/injected.m3u8
                 path = Path(folder)/'small.png'
                 Image.new('RGB', (144, 120), 'blue').save(path)
                 token = (path.as_uri(), 1280, 0, 'original-v1', 'aspect-v1')
-                widget = SimpleNamespace(_art_token=token)
-                with patch('artwork.GLib.idle_add') as publish:
-                    loader._fetch(widget, token, None)
-                callback, target, received, pixels, _ = publish.call_args.args
-                self.assertEqual((callback, target, received), (loader._apply_pixels, widget, token))
+                widget = Mock(_art_destroy_connected=False)
+                result=[]
+                threads=[]
+                fetch=loader._fetch
+                def traced(*args):
+                    threads.append(threading.get_ident())
+                    return fetch(*args)
+                with patch.object(loader,'_fetch',side_effect=traced):
+                    loader.load(widget,path.as_uri(),1280,0,high_quality=True,keep_aspect=True,on_loaded=result.append)
+                    self.assertTrue(drain(lambda:bool(result)))
+                self.assertEqual(len(threads),1)
+                self.assertNotIn(threading.get_ident(),threads)
+                self.assertEqual(widget._art_token,token)
+                pixels=result[0]
                 self.assertEqual((pixels.get_width(), pixels.get_height()), (144, 120))
         finally:
-            loader.pool.shutdown(wait=False, cancel_futures=True)
+            loader.close()
 
 
 if __name__=='__main__':unittest.main()

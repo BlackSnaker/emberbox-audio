@@ -93,7 +93,7 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
         view.items=items;view.selected={'uri':'apple:library-playlists:fixture','kind':'library-playlists',
            'title':text('In the warm light','В тёплом свете'),'artist':'Ember Sessions','image':'fixture:record:5'}
         view.open_artist=lambda item:artists.append(item['uri'])
-        view.render();settle(.3)
+        view.render();wait(lambda:len(view.track_table.rows)==len(items));settle(.1)
         table=view.track_table
         assert len(table.rows)==80
         assert table.rows[2].get_style_context().has_class('record-current')
@@ -143,5 +143,21 @@ with patch('urllib.request.urlopen',side_effect=AssertionError('Unexpected netwo
                 shot(stage,'records-1920')
             elif width==1024:shot(stage,'records-1024')
         assert len(plays)==2 and len(artists)==1,'Layout and current-track updates must not change playback'
+        # Play while only the first screen of the queue exists. The discarded
+        # batch must never append rows to its replacement.
+        stage.music.book.replace('apple-music',items)
+        stage.show_page('queue')
+        queue=stage.queue_view
+        assert 0<len(queue.rows)<len(items)
+        queue.rows[2][0].clicked()
+        wait(lambda:not stage.music.loading and len(queue.rows)==77)
+        assert [row[-1]['id'] for row in queue.rows]==[item['id'] for item in items[3:]]
+        reused=queue.rows[1][0]
+        queue.rows[0][0].clicked()
+        wait(lambda:not stage.music.loading)
+        assert queue.rows[0][0] is reused and not queue.rows[0][1].get_sensitive()
+        assert queue.track_table.rows[0].rank.get_child_by_name('number').get_text()=='01'
+        queue.rows[0][3].clicked()
+        assert stage.music.book.upcoming('apple-music')[0][1]['id']==items[5]['id']
         print('PASS record list: 80 rows, responsive columns, independent row/artist/queue actions, keyboard navigation, current-song updates without rebuild or scroll jumps')
     finally:stage.close();host.window.destroy()

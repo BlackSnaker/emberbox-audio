@@ -122,6 +122,17 @@ class Playback(unittest.TestCase):
         self.addCleanup(self.service.close)
         self.calls=[];self.service.repository.play=lambda item,alive:self.calls.append(item['id']) if alive() else None
 
+    def test_playback_dispatched_before_expensive_ui_listeners(self):
+        service=self.service
+        started=threading.Event()
+        service.repository.play=lambda item,alive:started.set()
+        def listener():
+            if service.loading:self.assertTrue(started.wait(1))
+        service.subscribe(listener)
+        service.play_now(song('A'))
+        self.assertTrue(drain(lambda:not service.loading))
+        self.assertTrue(started.is_set())
+
     def test_album_only_advances_on_natural_end_and_preserves_queue(self):
         s=self.service;h=self.host
         s.add([song('D')]);ordinary=s.book

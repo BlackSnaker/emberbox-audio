@@ -1,5 +1,6 @@
 """Readable record lists with independent play, artist and queue controls."""
-from gi.repository import Gtk,Pango
+from time import perf_counter
+from gi.repository import GLib,Gtk,Pango
 from source_picker import text
 from listening_queue import track,matches
 
@@ -142,7 +143,7 @@ class RecordList(Gtk.Box):
     def __init__(self,action_count=1,*,album=False):
         super().__init__(orientation=Gtk.Orientation.VERTICAL)
         self.get_style_context().add_class('record-panel')
-        self.rows=[];self.layout_key=None;self.album_mode=album
+        self.rows=[];self.layout_key=None;self.album_mode=album;self.playback=None
         if album:self.get_style_context().add_class('album-records')
         self.header=Gtk.Box(spacing=14);self.header.get_style_context().add_class('record-header')
         number=Gtk.Label(label='#');number.get_style_context().add_class('record-heading')
@@ -164,7 +165,29 @@ class RecordList(Gtk.Box):
         self.list.connect('row-activated',lambda _list,row:row.play() if row.get_activatable() else None)
         self.pack_start(self.list,False,False,0)
 
-    def append(self,row):self.rows.append(row);self.list.add(row)
+    def append(self,row):
+        self.rows.append(row)
+        self.list.add(row)
+        if self.layout_key:
+            album,_,size=self.layout_key
+            row.album.set_size_request(size,-1)
+            row.album.set_visible(album)
+        if self.playback:self.update_row(row,*self.playback)
+
+    def populate(self,items,build):
+        """Show the first screen immediately, yielding to input between batches."""
+        first=12 if len(items)>24 else len(items)
+        for i in range(first):build(i,items[i])
+        if first==len(items):return
+        remaining=iter(enumerate(items[first:],first))
+        def more():
+            if not self.get_parent():return False
+            deadline=perf_counter()+.005
+            for index,item in remaining:
+                build(index,item)
+                if perf_counter()>=deadline:return True
+            return False
+        GLib.idle_add(more,priority=GLib.PRIORITY_DEFAULT_IDLE)
 
     def resize(self,width):
         key=(not self.album_mode and width>=1120,width<1000,max(200,min(340,round(width*.23))))
@@ -176,10 +199,14 @@ class RecordList(Gtk.Box):
             widget.set_size_request(size,-1);widget.set_visible(album)
 
     def set_state(self,state,pending=None):
-        for row in self.rows:
-            current=bool(row.record and state.get('valid') and matches(row.record,state))
-            if row.page_playable and state.get('valid'):
-                current=(row.item['title'].strip().casefold()==str(state.get('title') or '').strip().casefold()
-                         and (not row.item.get('artist') or row.item['artist'].strip().casefold()==str(state.get('artist') or '').strip().casefold()))
-            starting=bool(row.record and pending and matches(row.record,pending))
-            row.state(current,bool(state.get('playing')),starting)
+        self.playback=(state,pending)
+        for row in self.rows:self.update_row(row,state,pending)
+
+    @staticmethod
+    def update_row(row,state,pending):
+        current=bool(row.record and state.get('valid') and matches(row.record,state))
+        if row.page_playable and state.get('valid'):
+            current=(row.item['title'].strip().casefold()==str(state.get('title') or '').strip().casefold()
+                     and (not row.item.get('artist') or row.item['artist'].strip().casefold()==str(state.get('artist') or '').strip().casefold()))
+        starting=bool(row.record and pending and matches(row.record,pending))
+        row.state(current,bool(state.get('playing')),starting)

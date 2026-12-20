@@ -721,7 +721,7 @@ class Widget:
         self.monitor.close()
         self.meter.stop()
         self.sound.close()
-        self.artwork.pool.shutdown(wait=False, cancel_futures=True)
+        self.artwork.close()
 
     def show_fullscreen(self):
         if self.fullscreen is None:self.fullscreen=FullscreenPlayer(self)
@@ -1765,7 +1765,7 @@ class Widget:
             self.tint_art_url = None
         self.artwork.load(self.cover, self.art_url or '', 64 if self.compact else 112,
                           10 if self.compact else 13, preserve=preserve,
-                          on_loaded=self.on_cover_loaded)
+                          on_loaded=self.on_cover_loaded,foreground=True)
 
     def on_cover_loaded(self, pixbuf):
         self.sync_cover_pause()

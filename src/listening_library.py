@@ -487,6 +487,10 @@ class LibraryView(Gtk.Box):
         if self.selected and self.selected.get('kind')=='ember-playlist':
             self.request+=1;self.service.cancel_browse();self.busy=False;self.spinner.stop()
             self.connect_button.hide();self.notice.set_text('')
+            if (not refresh and self.track_table and self.rendered_key==self.key()
+                    and self.items==self.selected['tracks'] and self.rendered_imports==self.import_cards()):
+                self.update_playback()
+                return
             self.items=self.selected['tracks'];self.next_offset=None
             self.render()
             return
@@ -651,6 +655,7 @@ class LibraryView(Gtk.Box):
         values=self.songs()
         if not self.is_playlist() or len(values)<2:return
         self.close_editor(render=False);clear(self.content);self.track_table=None;self.song_buttons=[]
+        self.rendered_key=None
         self.editor=FlowEditor(self.service,self.artwork,playlist_key(self.source,self.selected),values,self.close_editor)
         self.hero.hide();self.filters.hide();self.context.hide()
         self.editor.resize(self.dense)
@@ -998,7 +1003,7 @@ class LibraryView(Gtk.Box):
         if tracks and (collections or picks):self.content.pack_start(label(text('TRACKS','ТРЕКИ'),'stage-section-label'),False,False,10)
         if tracks:
             self.track_table=RecordList(action_count=0 if vk else 2 if self.source=='local' else 1);self.content.pack_start(self.track_table,False,False,0)
-            for index,item in enumerate(tracks):
+            def build_row(index,item):
                 actions=[('list-add-symbolic',text('Add to queue: ','Добавить в очередь: ')+item.get('title',''),
                           lambda value=item:self.add([value]),bool(track(item,self.source)))]
                 if self.source=='local':actions.append(('insert-image-symbolic',text('Change cover','Изменить обложку'),lambda value=item:self.service.host.edit_local_cover(value,self.get_toplevel()),True))
@@ -1011,6 +1016,7 @@ class LibraryView(Gtk.Box):
                 prime_on_hover(row,self.service,item)
                 self.track_table.append(row)
                 if not vk:self.song_buttons.append((row.play_button,row.action_buttons[0],item))
+            self.track_table.populate(tracks,build_row)
         if not self.items and not picks and not self.busy:
             empty=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12);empty.set_margin_top(25)
             empty.pack_start(label('✦','stage-queue-empty'),False,False,0)
@@ -1184,13 +1190,32 @@ class QueueView(Gtk.Box):
                                    '▶ '+text('Play queue','Слушать очередь'))
         self.play_button.set_sensitive(not locked and bool(pending or self.service.error) and not self.service.loading and not (running and h.playing))
         self.clear_button.set_sensitive(bool(pending) and not locked);self.notice.set_text(self.service.error)
-        rows_key=(id(book),book.revision,source)
+        rows_key=(id(book),book.revision,source,locked)
         if not force and rows_key==self.rows_key:return
+        previous=self.rows_key
         self.rows_key=rows_key
+        # Advancing the queue only consumes its prefix. Existing callbacks still
+        # address the same absolute indices, including for duplicate songs.
+        if (pending and not force and previous and previous[0]==id(book)
+                and previous[2:]==rows_key[2:] and self.queue_end==len(book.queues[source])
+                and len(self.rows)>=len(pending)
+                and all(row[-1] is item for row,(_,item) in zip(self.rows[-len(pending):],pending))):
+            consumed=len(self.rows)-len(pending)
+            table=self.track_table
+            for row in table.rows[:consumed]:row.destroy()
+            del table.rows[:consumed]
+            del self.rows[:consumed]
+            for i,row in enumerate(table.rows):
+                row.index=i
+                row.rank.get_child_by_name('number').set_text(f'{i+1:02}')
+            self.rows[0][1].set_sensitive(False)
+            return
+        self.queue_end=len(book.queues[source])
         clear(self.content);self.rows=[]
         table=self.track_table=RecordList(action_count=3) if pending else None
         if table:self.content.pack_start(table,False,False,0)
-        for number,(index,item) in enumerate(pending):
+        def build_row(number,entry):
+            index,item=entry
             actions=[('go-up-symbolic',text('Move up','Выше'),lambda i=index:self.edit(i,-1),not locked and number>0),
                      ('go-down-symbolic',text('Move down','Ниже'),lambda i=index:self.edit(i,1),not locked and number<len(pending)-1),
                      ('list-remove-symbolic',text('Remove from queue','Убрать из очереди'),lambda i=index:self.edit(i,0),not locked)]
@@ -1198,6 +1223,7 @@ class QueueView(Gtk.Box):
                           (lambda value=item:self.open_artist(value)) if self.open_artist else None,actions)
             table.append(row);up,down,remove=row.action_buttons
             self.rows.append((row.play_button,up,down,remove,item))
+        if table:table.populate(pending,build_row)
         if not pending:
             box=Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12);box.set_margin_top(25)
             box.pack_start(label('＋','stage-queue-empty'),False,False,0)

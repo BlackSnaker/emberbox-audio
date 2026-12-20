@@ -2,6 +2,12 @@
 
 **English** · [Русский](CHANGELOG.ru.md)
 
+## [2.1.0](docs/releases/2.1.0.md) · 2026-12-20
+
+**Back to your playlist in 7 ms.** Check the queue, pick the next song and jump back into your mix. Ember keeps existing rows ready and loads artwork in the background. All nine glowing tubes now draw their 384 frames from a single file.
+
+**Also in 2.1** · Playlists glow in the colors of their sleeves. Hover over either artist in a duet and Ember starts loading their page. Sign in once for YouTube and watch video podcasts right inside the player.
+
 ## [2.1.0-rc.4](docs/releases/2.1.0-rc.4.md) · 2026-12-17
 
 Resizing the playlist header now preserves the track list and its rows.
